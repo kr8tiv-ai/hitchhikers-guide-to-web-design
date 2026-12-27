@@ -3,7 +3,7 @@
  * No network and no paid Imagine call.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,7 @@ import {
   blueprintsReadyForExport,
   chooseHandoverFallback,
   ensureSectionLineup,
+  removeLineupSection,
   estimateSceneBatch,
   estimateTransitionBatch,
   exportBlueprintSpec,
@@ -153,6 +154,54 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(prompt, /never|not a background|Do not use the blueprint as a background image/);
     assert.equal(spec.includes("xai-"), false);
     assert.equal(readFileSync(path.join(dir, BLUEPRINTS_REL), "utf8").includes("XAI_API_KEY"), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("approving a jpeg scene keeps the jpeg bytes and extension", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const uploaded = addSceneCandidateBytes(dir, "hero", jpeg, ".jpg");
+    const approved = approveScene(dir, "hero", uploaded.file, WHEN);
+    assert.equal(approved.file, "reference/scenes/hero/approved.jpg");
+    assert.deepEqual(readFileSync(path.join(dir, approved.file)), jpeg);
+    assert.equal(sceneSourcesFor(dir, "path")[0], "reference/scenes/hero/approved.jpg");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("exporting again drops prompts for sections that left the lineup", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    for (const id of ["hero", "path"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    chooseHandoverFallback(dir, "hero", "path", WHEN);
+    exportBlueprintSpec(dir);
+    assert.equal(existsSync(path.join(dir, "spec", "prompts", "02-path.md")), true);
+    removeLineupSection(dir, "path");
+    exportBlueprintSpec(dir);
+    const names = readdirSync(path.join(dir, "spec", "prompts")).sort();
+    assert.deepEqual(names, ["01-hero.md"]);
   } finally {
     removeTempDir(dir);
   }

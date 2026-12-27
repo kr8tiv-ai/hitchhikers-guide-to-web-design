@@ -17,6 +17,7 @@ import {
   assertReadyForTransitionGeneration,
   defaultSeamPrompt,
   designSectionBody,
+  listOwnerReferences,
   readBlueprints,
   recordSceneCandidates,
   recordSeamCandidates,
@@ -202,11 +203,12 @@ export async function tweakSceneOption(
   const quote = quoteSceneTweak(projectDir, sectionId, candidateFile);
   requireConfirm(deps.confirmed, quote);
   const http = await httpDeps(deps);
+  const sourceFiles = tweakSources(projectDir, sectionId, candidateFile);
   const sources = [];
-  for (const file of tweakSources(projectDir, sectionId, candidateFile)) {
+  for (const file of sourceFiles) {
     sources.push(await fileToDataUri(path.join(projectDir, ...file.split("/"))));
   }
-  const prompt = `${scenePrompt(projectDir, sectionId)}\nChange request: ${words}`;
+  const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
   const images = await editImage(
     { model: SCENE_MODEL, prompt, sources, n: 1, aspect: "16:9" },
     http,
@@ -243,12 +245,12 @@ export async function generateTransitionBatch(
   return drawn;
 }
 
-export function scenePrompt(projectDir: string, sectionId: string): string {
+export function scenePrompt(projectDir: string, sectionId: string, sourceFiles?: readonly string[]): string {
   const doc = syncBlueprintLineup(projectDir);
   const section = doc.sections.find((item) => item.id === sectionId);
   if (section === undefined) throw new BlueprintError("That section is not in the lineup.");
   const design = readDesign(projectDir);
-  const refs = sceneSourcesFor(projectDir, sectionId);
+  const refs = sourceFiles ?? sceneSourcesFor(projectDir, sectionId);
   const lines = [
     "Website scene blueprint, desktop 16:9 first screen.",
     NO_TEXT,
@@ -260,8 +262,28 @@ export function scenePrompt(projectDir: string, sectionId: string): string {
   ];
   if (refs.length > 0) {
     lines.push("Use the attached pictures as references. The first attached picture is the locked hero when it is present.");
+    lines.push(...describeAttachedPictures(projectDir, refs));
   }
   return lines.filter((line) => line !== "").join("\n");
+}
+
+function describeAttachedPictures(projectDir: string, files: readonly string[]): string[] {
+  const owners = new Map(listOwnerReferences(projectDir).map((row) => [row.file, row]));
+  const doc = readBlueprints(projectDir);
+  const heroFile = doc.sections[0]?.approved?.file;
+  return files.map((file, index) => {
+    const n = index + 1;
+    if (heroFile !== undefined && file === heroFile) {
+      return `Picture ${n} is the locked hero scene. Match its light, palette, and materials.`;
+    }
+    const owner = owners.get(file);
+    if (owner === undefined) {
+      return `Picture ${n} is the option to change.`;
+    }
+    const role = owner.role === "verbatim" ? "must appear" : "inspiration";
+    const notes = owner.notes.trim() === "" ? "" : ` Notes: ${owner.notes.trim()}`;
+    return `Picture ${n} is ${role}.${notes}`;
+  });
 }
 
 async function drawSection(

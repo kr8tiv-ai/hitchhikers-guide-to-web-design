@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  addOwnerReferenceBytes,
+  addSceneCandidateBytes,
   approveScene,
   recordSceneCandidates,
   sceneCandidateRel,
@@ -18,8 +20,9 @@ import {
   generateTransitionBatch,
   quoteSceneBatch,
   quoteTransitionBatch,
+  scenePrompt,
 } from "../src/blueprint-generate.ts";
-import { startVideo } from "../src/imagine-http.ts";
+import { fileToDataUri, startVideo } from "../src/imagine-http.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const KEY = "xai-test-key-blueprints-do-not-leak";
@@ -210,6 +213,34 @@ test("transition generate polls, saves clips, and stays unapproved", async () =>
       seams: { approved?: unknown }[];
     };
     assert.equal(state.seams[0]?.approved, undefined);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("scene prompt names each attached picture role and notes", () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    addOwnerReferenceBytes(dir, "bottle.png", PNG, "verbatim", "the real bottle");
+    addOwnerReferenceBytes(dir, "mood.png", PNG, "inspiration", "soft light");
+    const prompt = scenePrompt(dir, "hero");
+    assert.match(prompt, /Picture 1 is must appear\. Notes: the real bottle/);
+    assert.match(prompt, /Picture 2 is inspiration\. Notes: soft light/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("an approved jpeg hero can be read back as a later scene source", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const uploaded = addSceneCandidateBytes(dir, "hero", jpeg, ".jpg");
+    approveScene(dir, "hero", uploaded.file, WHEN);
+    const uri = await fileToDataUri(path.join(dir, "reference", "scenes", "hero", "approved.jpg"));
+    assert.match(uri, /^data:image\/jpeg;base64,/);
   } finally {
     removeTempDir(dir);
   }

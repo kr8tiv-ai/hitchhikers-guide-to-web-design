@@ -4,7 +4,7 @@
  * every step so a project resumes where it stopped.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences, rankedOwnerReferenceFiles } from "./owner-references.ts";
@@ -91,8 +91,9 @@ export function sceneUploadRel(sectionId: string, index: number, ext: string): s
   return `reference/scenes/${sectionId}/upload-${index}${safe}`;
 }
 
-export function sceneApprovedRel(sectionId: string): string {
-  return `reference/scenes/${sectionId}/approved.png`;
+export function sceneApprovedRel(sectionId: string, ext = ".png"): string {
+  const safe = ext.toLowerCase() === ".jpeg" ? ".jpg" : ext.toLowerCase();
+  return `reference/scenes/${sectionId}/approved${safe}`;
 }
 
 export function transitionCandidateRel(from: string, to: string, index: number): string {
@@ -281,9 +282,10 @@ export function approveScene(projectDir: string, sectionId: string, candidateFil
   if (candidate === undefined) throw new BlueprintError("Pick one of the scene options for this section.");
   const source = absFromRel(projectDir, candidate.file);
   if (!existsSync(source)) throw new BlueprintError("That scene option is missing.");
-  const approvedRel = sceneApprovedRel(sectionId);
+  const approvedRel = sceneApprovedRel(sectionId, path.extname(candidate.file));
   const approvedAbs = absFromRel(projectDir, approvedRel);
   mkdirSync(path.dirname(approvedAbs), { recursive: true });
+  clearApprovedSceneFiles(projectDir, sectionId, approvedRel);
   copyFileSync(source, approvedAbs);
   const approval: SceneApproval = {
     file: approvedRel,
@@ -610,6 +612,15 @@ function hashedCandidate(projectDir: string, item: BlueprintCandidate): Blueprin
   const abs = absFromRel(projectDir, item.file);
   if (!existsSync(abs)) return { ...item };
   return { ...item, sha256: sha256File(abs) };
+}
+
+function clearApprovedSceneFiles(projectDir: string, sectionId: string, keepRel: string): void {
+  for (const ext of [".png", ".jpg", ".jpeg", ".webp"]) {
+    const rel = sceneApprovedRel(sectionId, ext);
+    if (rel === keepRel) continue;
+    const abs = absFromRel(projectDir, rel);
+    if (existsSync(abs)) unlinkSync(abs);
+  }
 }
 
 function absFromRel(projectDir: string, rel: string): string {

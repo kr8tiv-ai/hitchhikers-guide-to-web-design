@@ -4,7 +4,7 @@
  * or background video dumps. Words stay live HTML.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences } from "./owner-references.ts";
@@ -44,7 +44,9 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   }
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
-  mkdirSync(path.join(projectDir, SPEC_PROMPTS_DIR), { recursive: true });
+  const promptsDir = path.join(projectDir, SPEC_PROMPTS_DIR);
+  rmSync(promptsDir, { recursive: true, force: true });
+  mkdirSync(promptsDir, { recursive: true });
   const designSrc = path.join(projectDir, "DESIGN.md");
   copyFileSync(designSrc, path.join(projectDir, SPEC_DESIGN_REL));
   writeFileSync(path.join(projectDir, SPEC_STACK_REL), renderStack(), "utf8");
