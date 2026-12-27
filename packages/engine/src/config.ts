@@ -100,6 +100,10 @@ export interface CompConfig {
   model: CompImageModel;
   /** Draw the tall desktop sketch as well as the fold and the phone. */
   long: boolean;
+  /** Draw every required view before the owner picks a home desktop. */
+  explore: boolean;
+  /** Primary route used as the design reference when the sitemap has no home. */
+  referenceRoute: string;
 }
 
 /**
@@ -233,7 +237,7 @@ const MEDIA_KEYS = ["maxVariantsPerImage", "maxRunBytes", "maxWidth"] as const;
 
 const DESIGN_KEYS = ["minReferenceImages", "optical", "comps", "motionRefs", "compare"] as const;
 
-const COMP_KEYS = ["candidates", "model", "long"] as const;
+const COMP_KEYS = ["candidates", "model", "long", "explore", "referenceRoute"] as const;
 
 const MOTION_REF_KEYS = ["enabled", "model", "seconds", "resolution", "max", "mode"] as const;
 const MOTION_MODES = ["animate", "guide", "loop"] as const;
@@ -637,7 +641,23 @@ function readComps(value: unknown): CompConfig {
     long: Object.hasOwn(checked, "long")
       ? readBoolean("design.comps.long", rejectNull("design.comps.long", checked.long))
       : defaults.long,
+    explore: Object.hasOwn(checked, "explore")
+      ? readBoolean("design.comps.explore", rejectNull("design.comps.explore", checked.explore))
+      : defaults.explore,
+    referenceRoute: Object.hasOwn(checked, "referenceRoute")
+      ? readReferenceRoute(checked.referenceRoute)
+      : defaults.referenceRoute,
   };
+}
+
+function readReferenceRoute(value: unknown): string {
+  if (typeof value !== "string") fail("design.comps.referenceRoute", "expected a string.");
+  const route = value.trim();
+  if (route === "") return "";
+  if (!route.startsWith("/") || route.includes("..") || route.includes("\\")) {
+    fail("design.comps.referenceRoute", "expected a site route.");
+  }
+  return route;
 }
 
 function readOptical(value: unknown): OpticalConfig {
@@ -743,6 +763,8 @@ export function defaultConfig(): GuideConfig {
         // Keep this id in step with RENDER_MODEL in spec/page-renders.ts.
         model: "grok-imagine-image",
         long: true,
+        explore: false,
+        referenceRoute: "",
       },
       motionRefs: {
         enabled: true,

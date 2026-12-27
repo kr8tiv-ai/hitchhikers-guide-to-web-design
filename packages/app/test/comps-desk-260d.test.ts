@@ -723,3 +723,21 @@ test("an approved motion clip plays muted and Use this motion records it", async
     removeTempDir(dir);
   }
 });
+
+test("the look step keeps more options and the staged sketch plan", async () => {
+  const dir = tempDir();
+  let handle: ServerHandle | undefined;
+  try {
+    seedLook(dir, homeSitemap());
+    plantSketches(dir);
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await request(handle.port, "GET", "/approve");
+    const look = section(page.body, "look");
+    assert.match(look, /More options/);
+    assert.match(look, /Home desktop sketches come first/);
+    assert.match(look, /Draw every view now/);
+  } finally {
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
+});

@@ -23,6 +23,7 @@ import {
   redact,
   chooseShortlist,
   dealRound,
+  draftComps,
   draftThread,
   emptyWalk,
   guideThinkFromScript,
@@ -112,6 +113,9 @@ import {
   approveRender,
   compsWaiting,
   isCompView,
+  moreCompOptions,
+  setCompExplore,
+  setCompReferenceRoute,
   quoteMotionMode,
   redrawCompView,
   requestCompChange,
@@ -2272,13 +2276,23 @@ async function handleApproveForm(
       res.end();
       return;
     }
-    if (action === "approve-comp" || action === "comp-change" || action === "approve-motion") {
+    if (
+      action === "approve-comp" ||
+      action === "comp-change" ||
+      action === "approve-motion" ||
+      action === "comp-more" ||
+      action === "comp-explore" ||
+      action === "comp-reference"
+    ) {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
       try {
         if (action === "approve-comp") {
           if (!isCompView(compView)) throw new Error("That sketch is not on the desk.");
           if (candidate.trim() === "") throw new Error("Pick a sketch first.");
           approveComp(projectDir, renderRoute, compView, candidate);
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await draftComps(projectDir, drawDeps);
           if (compsWaiting(projectDir).length === 0) {
             const brief = readBriefDesk(projectDir);
             const markdown = brief.draft !== null ? renderSiteBrief(brief.draft) : (readSiteBrief(projectDir) ?? "");
@@ -2294,6 +2308,21 @@ async function handleApproveForm(
               ? { ...(await deskImagineDeps(projectDir)), selectedCandidate: selected, revision }
               : { provider, selectedCandidate: selected, revision };
           await redrawCompView(projectDir, renderRoute, compView, drawDeps);
+        } else if (action === "comp-more") {
+          if (!isCompView(compView)) throw new Error("That sketch is not on the desk.");
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await moreCompOptions(projectDir, renderRoute, compView, drawDeps);
+        } else if (action === "comp-explore") {
+          await setCompExplore(projectDir, direction === "on");
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await draftComps(projectDir, drawDeps);
+        } else if (action === "comp-reference") {
+          await setCompReferenceRoute(projectDir, renderRoute);
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await draftComps(projectDir, drawDeps);
         } else {
           if (sectionId.trim() === "") throw new Error("That motion is not on the desk.");
           approveMotionRef(projectDir, renderRoute, sectionId);

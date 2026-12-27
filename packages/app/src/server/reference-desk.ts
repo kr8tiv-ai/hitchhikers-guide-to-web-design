@@ -106,9 +106,39 @@ export function renderCompsDesk(projectDir: string, token: string): string {
   return `<section data-design-stage="look">
       <h2>Look and feel</h2>
       <p>${escapeHtml(LOOK_INTRO)}</p>
+      ${renderCompPlan(projectDir, token, pages)}
       ${renderMotionMode(projectDir, token)}
       ${blocks}
     </section>`;
+}
+
+function renderCompPlan(projectDir: string, token: string, pages: readonly PrimaryPage[]): string {
+  const settings = loadConfig(projectDir).design.comps;
+  const csrf = escapeHtml(token);
+  const explore = settings.explore ? "on" : "off";
+  const next = settings.explore ? "off" : "on";
+  const label = settings.explore ? "Draw dependent sketches after approval" : "Draw every view now";
+  const home = pages.some((page) => page.route === "/");
+  const chooser =
+    home || settings.referenceRoute !== ""
+      ? ""
+      : `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="comp-reference" />
+        <label>This sitemap has no home page. Choose the page that sets the design
+          <select name="route" required>
+            ${pages.map((page) => `<option value="${escapeHtml(page.route)}">${escapeHtml(page.title)}</option>`).join("")}
+          </select>
+        </label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Use this page</button>
+      </form>`;
+  return `${chooser}<form method="post" action="/approve">
+      <input type="hidden" name="csrf" value="${csrf}" />
+      <input type="hidden" name="action" value="comp-explore" />
+      <input type="hidden" name="direction" value="${next}" />
+      <p data-comp-explore="${explore}">${escapeHtml(settings.explore ? "Every required view is drawn together." : "Home desktop sketches come first.")}</p>
+      <button class="hh-btn hh-btn--secondary" type="submit">${escapeHtml(label)}</button>
+    </form>`;
 }
 
 function renderCompPage(
@@ -186,6 +216,13 @@ function renderCompView(
           <textarea id="${escapeHtml(changeId)}" name="changes" rows="3" required></textarea>
         </label>
         <button class="hh-btn hh-btn--secondary" type="submit">Try again with these changes</button>
+      </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="comp-more" />
+        <input type="hidden" name="route" value="${route}" />
+        <input type="hidden" name="view" value="${viewValue}" />
+        <button class="hh-btn hh-btn--secondary" type="submit">More options</button>
       </form>
       <form method="post" action="${escapeHtml(uploadAction)}" enctype="multipart/form-data">
         <label for="${escapeHtml(uploadId)}">Upload my own

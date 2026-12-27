@@ -188,6 +188,7 @@ test("three views and three candidates are drafted with the right aspects and pr
   try {
     writeSitemap(dir, HOME);
     writeDesign(dir);
+    writeCompsConfig(dir, { explore: true });
     const calls: DrawnCall[] = [];
     const expected: string[] = [];
     for (const view of ["desktop", "desktop-long", "mobile"] as const) {
@@ -264,6 +265,7 @@ test("after the home desktop approval the next request starts with that comp", a
   try {
     writeSitemap(dir, HOME_AND_VISIT);
     writeDesign(dir);
+    writeCompsConfig(dir, { explore: true });
     const photos = [
       "src/assets/photos/north.jpg",
       "src/assets/photos/shore.jpg",
@@ -297,9 +299,8 @@ test("after the home desktop approval the next request starts with that comp", a
     const before = calls.length;
     await draftComps(dir, { provider });
     const next = calls.slice(before);
-    assert.equal(next.length, 6);
-    const homeMobile = next.filter((call) => call.prompt.includes("1. still water"));
-    const visitMobile = next.filter((call) => call.prompt.includes("1. arrival"));
+    const homeMobile = next.filter((call) => call.aspect === "9:19.5" && call.prompt.includes("1. still water"));
+    const visitMobile = next.filter((call) => call.aspect === "9:19.5" && call.prompt.includes("1. arrival"));
     assert.equal(homeMobile.length, 3);
     assert.equal(visitMobile.length, 3);
     for (const call of homeMobile) {
@@ -435,6 +436,7 @@ test("a change request stores the words and the next draft includes them", async
   try {
     writeSitemap(dir, HOME);
     writeDesign(dir);
+    writeCompsConfig(dir, { explore: true });
     const calls: DrawnCall[] = [];
     const provider = drawingProvider(calls);
     await draftComps(dir, { provider });
@@ -470,7 +472,7 @@ test("design.comps.long false skips the long view", async () => {
   try {
     writeSitemap(dir, HOME);
     writeDesign(dir);
-    writeCompsConfig(dir, { long: false });
+    writeCompsConfig(dir, { long: false, explore: true });
     const loaded = loadConfig(dir);
     assert.equal(loaded.design.comps.long, false);
     assert.equal(loaded.design.comps.candidates, 3);
@@ -531,7 +533,7 @@ test("design.comps model and candidate count come from config", async () => {
   try {
     writeSitemap(dir, HOME);
     writeDesign(dir);
-    writeCompsConfig(dir, { candidates: 1, model: "grok-imagine-image-quality", long: false });
+    writeCompsConfig(dir, { candidates: 1, model: "grok-imagine-image-quality", long: false, explore: true });
     const calls: DrawnCall[] = [];
     await draftComps(dir, { provider: drawingProvider(calls) });
     assert.deepEqual(
@@ -577,6 +579,7 @@ test("a provider without editImage records a text-only note", async () => {
   try {
     writeSitemap(dir, HOME);
     writeDesign(dir);
+    writeCompsConfig(dir, { explore: true });
     writeBytes(dir, "reference/refs/aesop.png", "aesop");
     writeBytes(dir, "reference/refs/logo.png", "logo");
     const calls: DrawnCall[] = [];
@@ -671,7 +674,7 @@ test("a URL-only sketch result is downloaded and saved", async () => {
   try {
     writeSitemap(dir, HOME);
     writeDesign(dir);
-    writeCompsConfig(dir, { candidates: 1, long: false });
+    writeCompsConfig(dir, { candidates: 1, long: false, explore: true });
     const bytes = png("from-url");
     let downloads = 0;
     const written = await draftComps(dir, {
@@ -690,6 +693,92 @@ test("a URL-only sketch result is downloaded and saved", async () => {
     assert.equal(written.length, 2);
     assert.equal(downloads, 2);
     for (const rel of written) assert.deepEqual(readFileSync(projectPath(dir, rel)), bytes);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("cold start of the two-page fixture draws 3 home desktop sketches and stops", async () => {
+  const dir = tempDir();
+  try {
+    writeSitemap(dir, HOME_AND_VISIT);
+    writeDesign(dir);
+    const calls: DrawnCall[] = [];
+    const written = await draftComps(dir, { provider: drawingProvider(calls) });
+    assert.equal(calls.length, 3);
+    assert.equal(written.length, 3);
+    assert.deepEqual(
+      written,
+      [1, 2, 3].map((index) => compCandidateRel("/", "desktop", index)),
+    );
+    assert.equal(existsSync(projectPath(dir, compCandidateRel("/", "mobile", 1))), false);
+    assert.equal(existsSync(projectPath(dir, compCandidateRel("/visit", "desktop", 1))), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("after the staged approvals every required view still has an owner approval", async () => {
+  const dir = tempDir();
+  try {
+    writeSitemap(dir, HOME_AND_VISIT);
+    writeDesign(dir);
+    const provider = drawingProvider([]);
+    await draftComps(dir, { provider });
+    approveComp(dir, "/", "desktop", compCandidateRel("/", "desktop", 1));
+    await draftComps(dir, { provider });
+    assert.equal(existsSync(projectPath(dir, compCandidateRel("/visit", "desktop", 1))), true);
+    assert.equal(existsSync(projectPath(dir, compCandidateRel("/", "mobile", 1))), true);
+    assert.equal(existsSync(projectPath(dir, compCandidateRel("/", "desktop-long", 1))), true);
+    approveComp(dir, "/visit", "desktop", compCandidateRel("/visit", "desktop", 1));
+    approveComp(dir, "/", "mobile", compCandidateRel("/", "mobile", 1));
+    approveComp(dir, "/", "desktop-long", compCandidateRel("/", "desktop-long", 1));
+    await draftComps(dir, { provider });
+    approveComp(dir, "/visit", "mobile", compCandidateRel("/visit", "mobile", 1));
+    approveComp(dir, "/visit", "desktop-long", compCandidateRel("/visit", "desktop-long", 1));
+    for (const route of ["/", "/visit"]) {
+      for (const view of ["desktop", "desktop-long", "mobile"] as const) {
+        assert.equal(isCompApproved(dir, route, view), true, `${route} ${view}`);
+      }
+    }
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("replacing a reference redraws affected drafts and a second run draws nothing", async () => {
+  const dir = tempDir();
+  try {
+    writeSitemap(dir, HOME_AND_VISIT);
+    writeDesign(dir);
+    writeBytes(dir, "reference/refs/aesop.png", "aesop");
+    const calls: DrawnCall[] = [];
+    const provider = drawingProvider(calls);
+    await draftComps(dir, { provider });
+    assert.equal(calls.length, 3);
+    const homeBefore = readFileSync(projectPath(dir, compCandidateRel("/", "desktop", 1)));
+    writeBytes(dir, "reference/refs/aesop.png", "aesop-changed");
+    await draftComps(dir, { provider });
+    assert.equal(calls.length, 6);
+    assert.equal(readFileSync(projectPath(dir, compCandidateRel("/", "desktop", 1))).equals(homeBefore), false);
+    assert.equal(existsSync(projectPath(dir, compCandidateRel("/visit", "desktop", 1))), false);
+    const before = calls.length;
+    await draftComps(dir, { provider });
+    assert.equal(calls.length, before);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("the full exploration switch still draws the previous set", async () => {
+  const dir = tempDir();
+  try {
+    writeSitemap(dir, HOME_AND_VISIT);
+    writeDesign(dir);
+    writeCompsConfig(dir, { explore: true });
+    const calls: DrawnCall[] = [];
+    await draftComps(dir, { provider: drawingProvider(calls) });
+    assert.equal(calls.length, 18);
   } finally {
     removeTempDir(dir);
   }

@@ -106,6 +106,8 @@ test("towel sample walks the imagine-first chain with fake providers", { timeout
     setPageRenderRunner(dir, async (projectDir) => {
       await draftKeyPageRenders(projectDir, { provider });
     });
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "config.json"), `${JSON.stringify({ design: { comps: { explore: true } } })}\n`);
     passStagesUntilLock(dir, brief);
     assert.equal(designLockMatches(dir), true);
 
@@ -136,11 +138,15 @@ test("towel sample walks the imagine-first chain with fake providers", { timeout
     const beforeRedraw = draws.length;
 
     requestCompChange(dir, home.route, "mobile", CHANGE);
-    const redrawn = await redrawCompView(dir, home.route, "mobile", { provider });
+    const redrawn = await redrawCompView(dir, home.route, "mobile", {
+      provider,
+      selectedCandidate: compCandidateRel(home.route, "mobile", 1),
+    });
     assert.equal(redrawn.length, k);
     assert.equal(draws.length - beforeRedraw, k);
     for (const call of draws.slice(beforeRedraw)) assert.equal(call.aspect, "9:19.5");
-    const mobilePrompt = readFileSync(path.join(dir, compCandidateRel(home.route, "mobile", 1).replace(/\.png$/i, ".prompt.txt")), "utf8");
+    const redrawnRel = redrawn[0] ?? "";
+    const mobilePrompt = readFileSync(path.join(dir, redrawnRel.replace(/\.png$/i, ".prompt.txt")), "utf8");
     assert.match(mobilePrompt, new RegExp(CHANGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     const noted = listComps(dir).pages.find((page) => page.route === home.route);
     assert.ok(noted?.views.mobile.notes.includes(CHANGE));
