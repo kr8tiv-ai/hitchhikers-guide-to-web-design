@@ -46,20 +46,19 @@ test("the owner picks a sketch, asks for a change, and approves motion at 375 wi
     await expect(radio).toBeChecked();
     await look.locator("[data-comp-view='desktop']").getByRole("button", { name: "Use this one" }).click();
     await expect(look.locator("[data-comp-view='desktop'] [data-comp-status]")).toHaveText("Approved");
+    const afterApproval = readLog(logFile);
+    expect(afterApproval.some((row) => row.aspect === "9:19.5")).toBe(true);
+    expect(afterApproval.some((row) => row.aspect === "1:2")).toBe(true);
+    expect(afterApproval.every((row) => !row.prompt.includes("Make the header calmer"))).toBe(true);
 
     const words = "Make the header calmer";
     await look.locator("[data-comp-view='mobile'] textarea").fill(words);
     await look.locator("[data-comp-view='mobile']").getByRole("button", { name: "Try again with these changes" }).click();
     await expect(look).toBeVisible();
-    const lines = readFileSync(logFile, "utf8")
-      .split(/\n/)
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
-    expect(lines.length).toBe(2);
-    for (const line of lines) {
-      const row = JSON.parse(line) as { aspect: string; prompt: string };
+    const changed = readLog(logFile).filter((row) => row.prompt.includes(words));
+    expect(changed.length).toBe(2);
+    for (const row of changed) {
       expect(row.aspect).toBe("9:19.5");
-      expect(row.prompt).toContain(words);
     }
 
     const video = page.locator("[data-comp-motion] video");
@@ -74,6 +73,14 @@ test("the owner picks a sketch, asks for a change, and approves motion at 375 wi
     await removeTempDir(projectDir);
   }
 });
+
+function readLog(logFile: string): Array<{ aspect: string; prompt: string }> {
+  return readFileSync(logFile, "utf8")
+    .split(/\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as { aspect: string; prompt: string });
+}
 
 function briefDraft(): SiteBrief {
   const line = "The site helps a visitor book a visit.";
