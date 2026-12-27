@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/hitch-banner.gif" alt="Hitchhiker's Guide to Web Design ($HITCH)" width="100%" /></p>
+
 [banner]: docs/assets/banner.svg "Don't Panic."
 
 <div align="center">
