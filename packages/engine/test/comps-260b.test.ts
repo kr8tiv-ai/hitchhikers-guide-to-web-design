@@ -26,6 +26,7 @@ import {
   pagesWaitingForRender,
   parseConfig,
   prepareSiteBuild,
+  redrawCompView,
   requestCompChange,
   syncCompApprovals,
   writeDesignLock,
@@ -602,6 +603,64 @@ test("a provider without editImage records a text-only note", async () => {
     }
     const readme = readFileSync(path.join(dir, "reference", "comps", "README.md"), "utf8");
     assert.equal(readme.split(TEXT_ONLY).length - 1, 1);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a redraw edits the selected sketch and keeps the earlier candidates", async () => {
+  const dir = tempDir();
+  try {
+    writeSitemap(dir, HOME);
+    writeDesign(dir);
+    writeCompsConfig(dir, { candidates: 2 });
+    const third = compCandidateRel("/", "mobile", 3);
+    writeBytes(dir, compCandidateRel("/", "mobile", 1), "one");
+    writeBytes(dir, compCandidateRel("/", "mobile", 2), "two");
+    writeBytes(dir, third, "three");
+    const docPath = path.join(dir, ".hitchhiker", "comps.json");
+    writeFileSync(
+      docPath,
+      `${JSON.stringify({
+        pages: [
+          {
+            route: "/",
+            views: {
+              desktop: { aspect: "16:9", viewport: [1440, 900], candidates: [], notes: [] },
+              mobile: {
+                aspect: "9:19.5",
+                viewport: [390, 844],
+                candidates: [
+                  compCandidateRel("/", "mobile", 1),
+                  compCandidateRel("/", "mobile", 2),
+                  third,
+                ],
+                notes: [],
+              },
+            },
+            sections: [],
+            notes: [],
+          },
+        ],
+      })}\n`,
+    );
+    const calls: DrawnCall[] = [];
+    requestCompChange(dir, "/", "mobile", "Make the header calmer");
+    await redrawCompView(dir, "/", "mobile", {
+      provider: drawingProvider(calls),
+      selectedCandidate: third,
+    });
+    assert.equal(calls.length, 2);
+    for (const call of calls) {
+      assert.equal(call.kind, "edit");
+      const source = call.sources[0];
+      assert.ok(source);
+      assert.deepEqual(readFileSync(projectPath(dir, source)), png("three"));
+    }
+    const mobile = listComps(dir).pages.find((page) => page.route === "/")?.views.mobile;
+    assert.ok(mobile?.candidates.includes(third));
+    assert.equal(existsSync(projectPath(dir, third)), true);
+    assert.deepEqual(readFileSync(projectPath(dir, third)), png("three"));
   } finally {
     removeTempDir(dir);
   }

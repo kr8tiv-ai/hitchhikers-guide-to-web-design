@@ -539,6 +539,8 @@ export {
   compCandidateRel,
   compReferenceFiles,
   compRenderRel,
+  compViewRevision,
+  resolveCompRedrawSelection,
   compSlug,
   compViewFacts,
   compsWaiting,

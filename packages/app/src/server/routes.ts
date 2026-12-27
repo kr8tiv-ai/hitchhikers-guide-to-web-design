@@ -114,6 +114,7 @@ import {
   isCompView,
   redrawCompView,
   requestCompChange,
+  resolveCompRedrawSelection,
   saveReferenceUpload,
   saveRenderUpload,
   addOwnerReferenceBytes,
@@ -191,6 +192,7 @@ import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } f
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
 import { approveMain, brandBriefMain, dashboardBriefNote, type ApproveStage } from "./brief-page.ts";
 import { deskCompProvider } from "./comp-provider.ts";
+import { deskImagineDeps } from "./desk-imagine.ts";
 import { approveDesignStage, presentDesignStage, renderDesignStagePanel, reviseDesignStage } from "./design-stage-desk.ts";
 import { issueToken, tokensMatch } from "./csrf.ts";
 import { applyProjectChrome, projectChrome, runProjectPost } from "./project-desk.ts";
@@ -2097,6 +2099,7 @@ async function handleApproveForm(
   let renderRoute = "";
   let compView = "";
   let candidate = "";
+  let revision = "";
   let changes = "";
   let sectionId = "";
   let confirmSpend = false;
@@ -2116,6 +2119,7 @@ async function handleApproveForm(
         if (typeof body.route === "string") renderRoute = body.route;
         if (typeof body.view === "string") compView = body.view;
         if (typeof body.candidate === "string") candidate = body.candidate;
+        if (typeof body.revision === "string") revision = body.revision;
         if (typeof body.changes === "string") changes = body.changes;
         if (typeof body.section === "string") sectionId = body.section;
         if (typeof body.from === "string") seamFrom = body.from;
@@ -2139,6 +2143,7 @@ async function handleApproveForm(
     renderRoute = params.get("route") ?? "";
     compView = params.get("view") ?? "";
     candidate = params.get("candidate") ?? "";
+    revision = params.get("revision") ?? "";
     changes = params.get("changes") ?? "";
     sectionId = params.get("section") ?? "";
     seamFrom = params.get("from") ?? "";
@@ -2280,9 +2285,14 @@ async function handleApproveForm(
           }
         } else if (action === "comp-change") {
           if (!isCompView(compView)) throw new Error("That sketch is not on the desk.");
+          const selected = resolveCompRedrawSelection(projectDir, renderRoute, compView, candidate, revision);
           requestCompChange(projectDir, renderRoute, compView, changes);
           const provider = deskCompProvider(projectDir);
-          await redrawCompView(projectDir, renderRoute, compView, provider === undefined ? {} : { provider });
+          const drawDeps =
+            provider === undefined
+              ? { ...(await deskImagineDeps(projectDir)), selectedCandidate: selected, revision }
+              : { provider, selectedCandidate: selected, revision };
+          await redrawCompView(projectDir, renderRoute, compView, drawDeps);
         } else {
           if (sectionId.trim() === "") throw new Error("That motion is not on the desk.");
           approveMotionRef(projectDir, renderRoute, sectionId);

@@ -10,12 +10,10 @@ import {
   draftKeyPageRenders,
   packagedModule,
   recordReferenceCaptureFailure,
-  resolveGrokCommand,
   setPageRenderRunner,
   setReferenceCaptureRunner,
-  type SpawnLike,
 } from "@hitchhiker/engine";
-import { spawnGrok } from "./section-stills-hook.ts";
+import { deskImagineDeps } from "./desk-imagine.ts";
 
 interface ReferenceBrowser {
   openPage(viewport: { width: number; height: number }): Promise<{
@@ -38,10 +36,6 @@ interface CrawlerModule {
     },
   ): Promise<Array<{ kind: "fold" | "full"; pageUrl: string; bytes: Uint8Array }>>;
   openReferenceBrowser(): Promise<ReferenceBrowser>;
-}
-
-interface MediaModule {
-  readMediaSettings(projectDir: string): { browser: boolean };
 }
 
 /** Installs both runners and returns before any browser or image call. */
@@ -77,21 +71,5 @@ async function captureProject(projectDir: string): Promise<void> {
 }
 
 async function draftProject(projectDir: string): Promise<void> {
-  const href = pathToFileURL(packagedModule("assets", "src/section-generate.ts")).href;
-  const media = (await import(href)) as MediaModule;
-  const settings = media.readMediaSettings(projectDir);
-  let command = "grok";
-  try {
-    command = resolveGrokCommand(process.env);
-  } catch {
-    command = "grok";
-  }
-  const spawn: SpawnLike = (request) => spawnGrok({ ...request, command });
-  if (settings.browser) {
-    const browser = await import("./imagine-browser.ts");
-    const browserDriver = await browser.embeddedImagineDriver(projectDir);
-    await draftKeyPageRenders(projectDir, { spawn, env: process.env, browserDriver });
-    return;
-  }
-  await draftKeyPageRenders(projectDir, { spawn, env: process.env });
+  await draftKeyPageRenders(projectDir, await deskImagineDeps(projectDir));
 }

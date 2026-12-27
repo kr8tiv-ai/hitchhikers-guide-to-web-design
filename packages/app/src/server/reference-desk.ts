@@ -8,6 +8,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
   compViewFacts,
+  compViewRevision,
   isCompApproved,
   isRenderApproved,
   listComps,
@@ -149,6 +150,16 @@ function renderCompView(
   const uploadId = fieldId(page.route, view, "upload");
   const uploadAction = `/api/comp-upload?csrf=${encodeURIComponent(token)}&route=${encodeURIComponent(page.route)}&view=${encodeURIComponent(view)}`;
   const disabled = files.length === 0 ? " disabled" : "";
+  const revision = escapeHtml(compViewRevision(projectDir, page.route, view));
+  const changePick =
+    files.length === 1 && files[0] !== undefined
+      ? `<input type="hidden" name="candidate" value="${escapeHtml(files[0])}" />`
+      : files
+          .map((file, index) => {
+            const alt = `${page.title.trim() === "" ? "This page" : page.title} ${facts.label} sketch ${index + 1}`;
+            return `<label><input type="radio" name="candidate" value="${escapeHtml(file)}" required /> ${escapeHtml(alt)}</label>`;
+          })
+          .join("");
   return `<div data-comp-view="${viewValue}">
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -167,6 +178,8 @@ function renderCompView(
         <input type="hidden" name="action" value="comp-change" />
         <input type="hidden" name="route" value="${route}" />
         <input type="hidden" name="view" value="${viewValue}" />
+        <input type="hidden" name="revision" value="${revision}" />
+        ${changePick}
         <label for="${escapeHtml(changeId)}">Try again with these changes
           <textarea id="${escapeHtml(changeId)}" name="changes" rows="3" required></textarea>
         </label>

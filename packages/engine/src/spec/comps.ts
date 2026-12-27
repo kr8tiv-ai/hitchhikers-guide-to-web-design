@@ -6,6 +6,7 @@
  * Drafting runs from the design-lock runner. It does not attach the billed API.
  */
 
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.ts";
@@ -174,7 +175,14 @@ export interface CompWaiting {
 
 export interface CompDraftDeps extends DraftRenderDeps {
   provider?: RenderDeskProvider;
+  /** Sketch the owner picked for this redraw. */
+  selectedCandidate?: string;
+  /** Revision the desk showed when the owner submitted the change. */
+  revision?: string;
 }
+
+const SIGN_IN_NOTE =
+  "Grok is signed out or no sketch provider could draw. Check the Grok sign-in, or upload a sketch.";
 
 export type { MotionRefDeps, MotionVideoProvider, SectionBand } from "./motion-refs.ts";
 
@@ -254,8 +262,8 @@ export async function draftComps(projectDir: string, deps: CompDraftDeps = {}): 
 
 /**
  * Draws one view again after the owner asks for a change.
- * Numbered sketches are replaced. An uploaded sketch on that view stays.
- * Other views are not requested and their files stay as they are.
+ * New sketches are written beside the earlier ones. The previous approval stays
+ * until the owner approves a replacement. Other views are not requested.
  */
 export async function redrawCompView(
   projectDir: string,
@@ -266,15 +274,103 @@ export async function redrawCompView(
   if (!isCompView(view)) throw new Error(`No sketch view matches ${String(view)}.`);
   if (!designLockMatches(projectDir)) throw new Error("DESIGN.md is not locked.");
   const page = requirePrimary(projectDir, route);
+  const selected = resolveCompRedrawSelection(
+    projectDir,
+    page.route,
+    view,
+    deps.selectedCandidate ?? "",
+    deps.revision ?? "",
+  );
   refreshReferenceReadme(projectDir);
   const settings = loadConfig(projectDir).design.comps;
   const seeded = readDoc(projectDir);
   ensurePage(seeded, page);
   writeDoc(projectDir, seeded);
+  const previous = readCandidates(projectDir, page.route, view);
+  const stored = readDoc(projectDir).pages.find((item) => sameRoute(item.route, page.route));
+  const approval = stored === undefined ? undefined : viewRecord(stored, view)?.approved;
+  const sourceRel = copyRedrawSource(projectDir, page.route, view, selected);
+  const sources = redrawReferenceFiles(projectDir, page.route, view, sourceRel);
   const draw = openDrawer(projectDir, deps);
-  const written = await drawViewCandidates(projectDir, page, view, settings, draw.useProvider, draw.state, true);
-  if (draw.state.providerDown && written.length === 0) throw new Error("The sketch did not redraw.");
+  const written: string[] = [];
+  for (let index = 0; index < settings.candidates; index += 1) {
+    if (draw.state.providerDown) break;
+    const rel = nextCandidateRel(projectDir, page.route, view, [...previous, ...written]);
+    const abs = absFromRel(projectDir, rel);
+    const prompt = buildCompPrompt(projectDir, page.route, view);
+    try {
+      const current = await draw.useProvider();
+      const images = await requestImage(projectDir, current, {
+        model: settings.model,
+        prompt,
+        aspect: VIEW_SPEC[view].aspect,
+        sources,
+      });
+      const bytes = firstBytes(images);
+      if (bytes === null || bytes.byteLength === 0) {
+        recordCompNote(projectDir, sketchNote(page, view, "Imagine returned no image."));
+        continue;
+      }
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, bytes);
+      writeFileSync(absFromRel(projectDir, promptRel(rel)), prompt, "utf8");
+      written.push(rel);
+      saveCandidates(projectDir, page, view, mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view)));
+    } catch (error) {
+      const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Sketch draft failed.";
+      const note = sketchNote(page, view, message);
+      recordCompNote(projectDir, note);
+      recordRenderNotes(projectDir, [note]);
+      draw.state.providerDown = true;
+    }
+  }
+  const kept = mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view));
+  saveCandidates(projectDir, page, view, kept);
+  if (approval !== undefined) restoreApproval(projectDir, page, view, approval);
+  if (draw.state.providerDown && written.length === 0) {
+    recordCompNote(projectDir, SIGN_IN_NOTE);
+    throw new Error(SIGN_IN_NOTE);
+  }
   return written;
+}
+
+/** Hash of the sketches currently on one view. A redraw rejects a stale value. */
+export function compViewRevision(projectDir: string, route: string, view: CompView): string {
+  const hash = createHash("sha256");
+  for (const rel of currentCandidates(projectDir, route, view)) {
+    hash.update(rel);
+    hash.update("\0");
+    hash.update(sha256File(absFromRel(projectDir, rel)));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * The sketch a change request may edit.
+ * A missing pick is allowed only when this view has exactly one candidate.
+ */
+export function resolveCompRedrawSelection(
+  projectDir: string,
+  route: string,
+  view: CompView,
+  candidate: string,
+  revision: string,
+): string {
+  if (!isCompView(view)) throw new Error(`No sketch view matches ${String(view)}.`);
+  const page = requirePrimary(projectDir, route);
+  const candidates = currentCandidates(projectDir, page.route, view);
+  const wantedRevision = revision.trim();
+  if (wantedRevision !== "" && wantedRevision !== compViewRevision(projectDir, page.route, view)) {
+    throw new Error("That sketch list changed. Pick the sketch again.");
+  }
+  const wanted = candidate.trim().replace(/\\/g, "/");
+  if (wanted === "") {
+    if (candidates.length === 1 && candidates[0] !== undefined) return candidates[0];
+    throw new Error("Pick the sketch to change.");
+  }
+  if (!candidates.includes(wanted)) throw new Error("That sketch is not on this view.");
+  return wanted;
 }
 
 /** Adds an owner upload as a sketch to pick. It does not approve it. */
@@ -858,6 +954,54 @@ function saveCandidates(projectDir: string, page: PrimaryPage, view: CompView, c
   const row = ensurePage(doc, page);
   const record = ensureView(row, view);
   record.candidates = [...candidates];
+  writeDoc(projectDir, doc);
+}
+
+function currentCandidates(projectDir: string, route: string, view: CompView): string[] {
+  return readCandidates(projectDir, route, view).filter((rel) => existsSync(absFromRel(projectDir, rel)));
+}
+
+function copyRedrawSource(projectDir: string, route: string, view: CompView, selected: string): string {
+  const source = absFromRel(projectDir, selected);
+  const digest = sha256File(source);
+  const ext = path.extname(selected).toLowerCase() || ".png";
+  const rel = `reference/comps/${compSlug(route)}/.redraw/${view}-${digest}${ext}`;
+  const dest = absFromRel(projectDir, rel);
+  mkdirSync(path.dirname(dest), { recursive: true });
+  copyFileSync(source, dest);
+  return rel;
+}
+
+function redrawReferenceFiles(projectDir: string, route: string, view: CompView, sourceRel: string): string[] {
+  const ordered = [sourceRel];
+  for (const rel of compReferenceFiles(projectDir, route, view)) {
+    if (ordered.includes(rel)) continue;
+    ordered.push(rel);
+  }
+  return ordered.slice(0, MAX_REFERENCES);
+}
+
+function nextCandidateRel(projectDir: string, route: string, view: CompView, taken: readonly string[]): string {
+  let index = 1;
+  let rel = compCandidateRel(route, view, index);
+  while (taken.includes(rel) || existsSync(absFromRel(projectDir, rel))) {
+    index += 1;
+    if (index > 1000) throw new Error("Too many sketches for this view.");
+    rel = compCandidateRel(route, view, index);
+  }
+  return rel;
+}
+
+function restoreApproval(
+  projectDir: string,
+  page: PrimaryPage,
+  view: CompView,
+  approval: NonNullable<CompViewRecord["approved"]>,
+): void {
+  const doc = readDoc(projectDir);
+  const row = ensurePage(doc, page);
+  const record = ensureView(row, view);
+  record.approved = approval;
   writeDoc(projectDir, doc);
 }
 
