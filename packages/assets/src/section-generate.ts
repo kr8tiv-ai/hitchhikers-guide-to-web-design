@@ -18,6 +18,8 @@ import { DEFAULT_VARIANT_WIDTHS, variantWidthsForProject } from "./media-budget.
 import {
   ImagineHttpError,
   createImagineClient,
+  fetchBytes,
+  projectImageDataUri,
   type EditRequest,
   type GeneratedImage,
   type ImagineClient,
@@ -320,12 +322,14 @@ export function apiMediaProvider(deps: {
       );
     },
     async editImage(req) {
+      const sources: string[] = [];
+      for (const source of req.sources) sources.push(await projectImageDataUri(deps.projectDir, source));
       const images = await paidMedia(deps.projectDir, bill, quoteEditRequest(req), () =>
         client.editImage(
           {
             model: req.model,
             prompt: req.prompt,
-            sources: req.sources,
+            sources,
             n: req.n,
             ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
             ...(req.resolution === undefined ? {} : { resolution: req.resolution }),
@@ -431,6 +435,7 @@ export async function generateSectionStills(
       continue;
     }
     const saved = await writeArrival(projectDir, slot, attempt.images, options.fetchImpl);
+    await clearJob(projectDir, `section:${slot.id}`);
     count += 1;
     credits.push(generatedCredit(slot, saved.rel));
     pictures.push(pictureFor(projectDir, slot.id, slot.aspect, saved.rel));
@@ -560,7 +565,6 @@ async function drawPaidImage(
     ...http,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
-  if (req.renderKey !== undefined) await clearJob(projectDir, req.renderKey);
   return images;
 }
 
@@ -767,7 +771,6 @@ async function tryGenerate(
           at: new Date().toISOString(),
         });
       }
-      await clearJob(projectDir, renderKey);
       if (images.length > 0) return { images, error: "" };
       return { images: null, error: "Imagine image response had no images." };
     }
@@ -793,26 +796,50 @@ async function writeArrival(
   images: readonly GeneratedImage[],
   fetchImpl: typeof fetch | undefined,
 ): Promise<{ rel: string }> {
-  const image = images[0];
-  if (image === undefined) throw new Error("Imagine image response had no images.");
-  const bytes = await imageBytes(image, fetchImpl);
-  const ext = extensionFor(bytes);
-  const rel = `src/assets/generated/${slot.id}${ext}`;
-  const abs = path.join(projectDir, ...rel.split("/"));
-  await mkdir(path.dirname(abs), { recursive: true });
-  await writeFile(abs, bytes);
-  const copy = path.join(generatedDir(projectDir), `${slot.id}${ext}`);
-  await mkdir(path.dirname(copy), { recursive: true });
-  await writeFile(copy, bytes);
-  return { rel };
+  if (images.length === 0) throw new Error("Imagine image response had no images.");
+  const missing: number[] = [];
+  let first = "";
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index];
+    if (image === undefined) {
+      missing.push(index);
+      continue;
+    }
+    try {
+      const bytes = await imageBytes(image, fetchImpl);
+      const ext = extensionFor(bytes);
+      const stem = index === 0 ? slot.id : `${slot.id}-${index + 1}`;
+      const rel = `src/assets/generated/${stem}${ext}`;
+      const abs = path.join(projectDir, ...rel.split("/"));
+      await mkdir(path.dirname(abs), { recursive: true });
+      await writeFile(abs, bytes);
+      const copy = path.join(generatedDir(projectDir), `${stem}${ext}`);
+      await mkdir(path.dirname(copy), { recursive: true });
+      await writeFile(copy, bytes);
+      if (first === "") first = rel;
+    } catch {
+      missing.push(index);
+    }
+  }
+  if (missing.length > 0) {
+    await appendNote(projectDir, `Imagine image download missed ${slot.id} indexes ${missing.join(", ")}.`);
+  }
+  if (first === "" || missing.length > 0) {
+    throw new Error(first === "" ? "Imagine image response had no bytes." : `Imagine image download missed ${slot.id}.`);
+  }
+  return { rel: first };
 }
 
 async function imageBytes(image: GeneratedImage, fetchImpl: typeof fetch | undefined): Promise<Uint8Array> {
-  if (image.b64 !== undefined && image.b64.length > 0) return Buffer.from(image.b64, "base64");
-  if (image.url === undefined || fetchImpl === undefined) throw new Error("Imagine image response had no bytes.");
-  const response = await fetchImpl(image.url);
-  if (!response.ok) throw new Error("Imagine image download failed.");
-  return new Uint8Array(await response.arrayBuffer());
+  let bytes: Uint8Array;
+  if (image.b64 !== undefined && image.b64.length > 0) bytes = Buffer.from(image.b64, "base64");
+  else if (image.url === undefined || fetchImpl === undefined) throw new Error("Imagine image response had no bytes.");
+  else {
+    const downloaded = await fetchBytes(image.url, { key: "", fetchImpl });
+    bytes = downloaded.bytes;
+  }
+  if (stillExtension(bytes) === null) throw new Error("Imagine image bytes are not a png, jpeg, or webp.");
+  return bytes;
 }
 
 async function writeFallback(
@@ -1022,11 +1049,15 @@ function readOrder(value: unknown): MediaSettings["order"] {
   return order.length > 0 ? order : [...DEFAULT_SETTINGS.order];
 }
 
-function extensionFor(bytes: Uint8Array): string {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return ".png";
+function stillExtension(bytes: Uint8Array): string | null {
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return ".png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return ".jpg";
   if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return ".webp";
-  return ".png";
+  return null;
+}
+
+function extensionFor(bytes: Uint8Array): string {
+  return stillExtension(bytes) ?? ".png";
 }
 
 function redact(text: string): string {

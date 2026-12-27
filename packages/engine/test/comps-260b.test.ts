@@ -665,3 +665,32 @@ test("a redraw edits the selected sketch and keeps the earlier candidates", asyn
     removeTempDir(dir);
   }
 });
+
+test("a URL-only sketch result is downloaded and saved", async () => {
+  const dir = tempDir();
+  try {
+    writeSitemap(dir, HOME);
+    writeDesign(dir);
+    writeCompsConfig(dir, { candidates: 1, long: false });
+    const bytes = png("from-url");
+    let downloads = 0;
+    const written = await draftComps(dir, {
+      provider: {
+        async generateImage() {
+          return [{ url: "https://cdn.example/sketch.png" }];
+        },
+      },
+      fetchImpl: async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        assert.equal(url, "https://cdn.example/sketch.png");
+        downloads += 1;
+        return new Response(bytes, { status: 200, headers: { "content-type": "image/png" } });
+      },
+    });
+    assert.equal(written.length, 2);
+    assert.equal(downloads, 2);
+    for (const rel of written) assert.deepEqual(readFileSync(projectPath(dir, rel)), bytes);
+  } finally {
+    removeTempDir(dir);
+  }
+});

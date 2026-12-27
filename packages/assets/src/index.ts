@@ -44,6 +44,7 @@ export {
   editImage,
   fetchBytes,
   fileToDataUri,
+  projectImageDataUri,
   generateImage,
   pollVideo,
   startVideo,

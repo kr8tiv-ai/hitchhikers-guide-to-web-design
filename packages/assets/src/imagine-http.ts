@@ -266,6 +266,30 @@ export function startEdit(req: EditRequest, deps: HttpDeps): Promise<ImageStart>
   return postJson(editUrl(), body, deps).then(readImageStart);
 }
 
+/**
+ * Turn one edit source into an http(s) URL or a data:image URI.
+ * A local path must stay inside the project. Magic bytes and the size cap
+ * are checked by fileToDataUri.
+ */
+export async function projectImageDataUri(projectDir: string, source: string): Promise<string> {
+  if (typeof source !== "string" || source.trim() === "") {
+    throw new ImagineHttpError(0, "Imagine edit source must be an http(s) URL or a data:image URI.");
+  }
+  const value = source.trim();
+  if (value.startsWith("data:image/")) return value;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
+    throw new ImagineHttpError(0, "Imagine edit source must be an http(s) URL or a data:image URI.");
+  }
+  const root = path.resolve(projectDir);
+  const abs = path.resolve(root, value);
+  const rel = path.relative(root, abs);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new ImagineHttpError(0, "Imagine edit source is outside the project.");
+  }
+  return fileToDataUri(abs);
+}
+
 /** Read a local png, jpeg, or webp and return a data:image URI. */
 export async function fileToDataUri(filePath: string): Promise<string> {
   const ext = path.extname(filePath).toLowerCase();
@@ -333,7 +357,13 @@ export async function fetchBytes(
     try {
       response = await deps.fetchImpl(url, { method: "GET", redirect: "follow" });
     } catch (error) {
-      throw new ImagineHttpError(0, redact(networkMessage(error), deps.key));
+      lastStatus = 0;
+      if (attempt === HTTP_RETRIES) {
+        throw new ImagineHttpError(0, redact(networkMessage(error), deps.key));
+      }
+      await sleep(delay);
+      delay = Math.min(delay * 2, HTTP_RETRY_MAX_MS);
+      continue;
     }
     if (!response.ok) {
       await discard(response);

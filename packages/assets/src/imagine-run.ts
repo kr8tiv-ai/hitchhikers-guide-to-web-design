@@ -320,13 +320,24 @@ function finish(slot: AssetSlot, usd: number): void {
 async function writeImages(deps: RunBatchDeps, slot: AssetSlot, images: readonly GeneratedImage[]): Promise<string> {
   if (images.length === 0) throw new ImagineHttpError(200, "Imagine image response had no images.");
   let first = "";
+  const missing: number[] = [];
   for (let index = 0; index < images.length; index += 1) {
     const image = images[index];
-    if (image === undefined) continue;
-    const saved = await writeOneImage(deps, slot.id, image, index);
-    if (first.length === 0) first = saved;
+    if (image === undefined) {
+      missing.push(index);
+      continue;
+    }
+    try {
+      const saved = await writeOneImage(deps, slot.id, image, index);
+      if (first.length === 0) first = saved;
+    } catch {
+      missing.push(index);
+    }
   }
   if (first.length === 0) throw new ImagineHttpError(200, "Imagine image response had no images.");
+  if (missing.length > 0) {
+    throw new ImagineHttpError(200, `Imagine image download missed indexes ${missing.join(", ")}.`);
+  }
   return first;
 }
 
@@ -338,6 +349,7 @@ async function writeOneImage(
 ): Promise<string> {
   if (image.b64 !== undefined) {
     const bytes = decodeB64(image.b64);
+    assertStillBytes(bytes);
     return writeBytes(deps.projectDir, slotId, bytes, "", "still", index);
   }
   if (image.url === undefined) throw new ImagineHttpError(200, "Imagine image response had no url or base64.");
@@ -352,6 +364,7 @@ async function writeDownload(
   index: number,
 ): Promise<string> {
   const downloaded = await fetchBytes(url, httpDeps(deps));
+  if (kind === "still") assertStillBytes(downloaded.bytes);
   return writeBytes(deps.projectDir, slotId, downloaded.bytes, downloaded.contentType, kind, index);
 }
 
@@ -517,6 +530,13 @@ function extensionFor(bytes: Uint8Array, contentType: string, kind: "still" | "v
     return ".webp";
   }
   return ".jpg";
+}
+
+function assertStillBytes(bytes: Uint8Array): void {
+  const png = bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const webp = bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  if (!png && !jpeg && !webp) throw new ImagineHttpError(200, "Imagine image bytes are not a png, jpeg, or webp.");
 }
 
 function decodeB64(value: string): Uint8Array {

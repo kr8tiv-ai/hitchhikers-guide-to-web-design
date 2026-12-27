@@ -35,7 +35,7 @@ import {
   ImagineHttpError,
   editImage,
   fetchBytes,
-  fileToDataUri,
+  projectImageDataUri,
   pollImage,
   pollVideo,
   startEdit,
@@ -211,7 +211,7 @@ export async function tweakSceneOption(
   const sourceFiles = tweakSources(projectDir, sectionId, candidateFile);
   const sources: string[] = [];
   for (const file of sourceFiles) {
-    sources.push(await fileToDataUri(path.join(projectDir, ...file.split("/"))));
+    sources.push(await projectImageDataUri(projectDir, file));
   }
   const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
   const images = await paidCall(projectDir, `blueprint:tweak:${sectionId}:${Date.now().toString(36)}`, quote.usd, () =>
@@ -319,7 +319,6 @@ async function drawSection(
       key: http.key,
       sleep: http.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     });
-    await clearJob(projectDir, renderKey);
   } else if (sources.length === 0) {
     images = await paidCall(projectDir, holdId, quoteUsd, () =>
       drawDeferredImage(projectDir, renderKey, holdId, quoteUsd, http, () =>
@@ -328,7 +327,7 @@ async function drawSection(
     );
   } else {
     const uris: string[] = [];
-    for (const file of sources) uris.push(await fileToDataUri(path.join(projectDir, ...file.split("/"))));
+    for (const file of sources) uris.push(await projectImageDataUri(projectDir, file));
     images = await paidCall(projectDir, holdId, quoteUsd, () =>
       drawDeferredImage(projectDir, renderKey, holdId, quoteUsd, http, () =>
         startEdit({ model: SCENE_MODEL, prompt, sources: uris, n: count, aspect: "16:9" }, http),
@@ -342,10 +341,16 @@ async function drawSection(
     const rel = sceneCandidateRel(sectionId, index + 1);
     const abs = path.join(projectDir, ...rel.split("/"));
     mkdirSync(path.dirname(abs), { recursive: true });
-    writeFileSync(abs, await imageBytes(image, http));
+    try {
+      writeFileSync(abs, await imageBytes(image, http));
+    } catch (error) {
+      if (candidates.length === 0) throw error;
+      throw new BlueprintError(`Imagine scene download missed ${sectionId} option ${index + 1}.`);
+    }
     candidates.push({ file: rel, sha256: sha256Hex(abs), prompt });
   }
   if (candidates.length === 0) throw new BlueprintError("Imagine returned no scene options.");
+  await clearJob(projectDir, renderKey);
   recordSceneCandidates(projectDir, sectionId, candidates);
   return candidates.map((item) => item.file);
 }
@@ -365,8 +370,8 @@ async function drawSeam(
   }
   const seam = doc.seams.find((item) => item.from === from && item.to === to);
   const prompt = seam?.prompt.trim() || defaultSeamPrompt(left, right);
-  const image = await fileToDataUri(path.join(projectDir, ...left.approved.file.split("/")));
-  const lastFrame = await fileToDataUri(path.join(projectDir, ...right.approved.file.split("/")));
+  const image = await projectImageDataUri(projectDir, left.approved.file);
+  const lastFrame = await projectImageDataUri(projectDir, right.approved.file);
   const candidates: BlueprintCandidate[] = [];
   const clipUsd = quote({
     kind: "video",
@@ -460,10 +465,19 @@ async function imageBytes(
   image: GeneratedImage,
   http: { fetchImpl: typeof fetch; key: string },
 ): Promise<Uint8Array> {
-  if (image.b64 !== undefined && image.b64 !== "") return Uint8Array.from(Buffer.from(image.b64, "base64"));
-  if (image.url === undefined || image.url === "") throw new ImagineHttpError(200, "Imagine image response had no url or base64.");
-  const downloaded = await fetchBytes(image.url, http);
-  return downloaded.bytes;
+  let bytes: Uint8Array;
+  if (image.b64 !== undefined && image.b64 !== "") bytes = Uint8Array.from(Buffer.from(image.b64, "base64"));
+  else if (image.url === undefined || image.url === "") {
+    throw new ImagineHttpError(200, "Imagine image response had no url or base64.");
+  } else {
+    const downloaded = await fetchBytes(image.url, http);
+    bytes = downloaded.bytes;
+  }
+  const png = bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const webp = bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  if (!png && !jpeg && !webp) throw new ImagineHttpError(200, "Imagine image bytes are not a png, jpeg, or webp.");
+  return bytes;
 }
 
 async function drawDeferredImage(
@@ -489,7 +503,6 @@ async function drawDeferredImage(
     key: http.key,
     sleep: http.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   });
-  await clearJob(projectDir, renderKey);
   return images;
 }
 

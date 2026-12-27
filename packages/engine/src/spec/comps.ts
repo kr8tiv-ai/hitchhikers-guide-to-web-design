@@ -259,7 +259,16 @@ export async function draftComps(projectDir: string, deps: CompDraftDeps = {}): 
     writeDoc(projectDir, seeded);
     for (const view of views) {
       if (draw.state.providerDown) break;
-      const files = await drawViewCandidates(projectDir, page, view, settings, draw.useProvider, draw.state, false);
+      const files = await drawViewCandidates(
+        projectDir,
+        page,
+        view,
+        settings,
+        draw.useProvider,
+        draw.state,
+        false,
+        deps.fetchImpl ?? fetch,
+      );
       written.push(...files);
     }
   }
@@ -312,7 +321,7 @@ export async function redrawCompView(
         aspect: VIEW_SPEC[view].aspect,
         sources,
       });
-      const bytes = firstBytes(images);
+      const bytes = await firstBytes(images, deps.fetchImpl ?? fetch);
       if (bytes === null || bytes.byteLength === 0) {
         recordCompNote(projectDir, sketchNote(page, view, "Imagine returned no image."));
         continue;
@@ -901,6 +910,7 @@ async function drawViewCandidates(
   useProvider: () => Promise<RenderDeskProvider>,
   state: DrawState,
   keepExtras: boolean,
+  fetchImpl: typeof fetch,
 ): Promise<string[]> {
   const extras = keepExtras ? keptUploadCandidates(projectDir, page.route, view) : [];
   const kept: string[] = [];
@@ -924,7 +934,7 @@ async function drawViewCandidates(
         aspect: VIEW_SPEC[view].aspect,
         sources,
       });
-      const bytes = firstBytes(images);
+      const bytes = await firstBytes(images, fetchImpl);
       if (bytes === null || bytes.byteLength === 0) {
         recordCompNote(projectDir, sketchNote(page, view, "Imagine returned no image."));
         continue;
@@ -1095,10 +1105,29 @@ function alreadyDrawn(pngAbs: string, promptAbs: string, prompt: string): boolea
   return readOptional(promptAbs) === prompt;
 }
 
-function firstBytes(images: readonly RenderImage[] | undefined): Uint8Array | null {
+async function firstBytes(
+  images: readonly RenderImage[] | undefined,
+  fetchImpl: typeof fetch,
+): Promise<Uint8Array | null> {
   const image = images?.[0];
-  if (image === undefined || typeof image.b64 !== "string" || image.b64.trim() === "") return null;
-  return Buffer.from(image.b64, "base64");
+  if (image === undefined) return null;
+  let bytes: Uint8Array | null = null;
+  if (typeof image.b64 === "string" && image.b64.trim() !== "") {
+    bytes = Buffer.from(image.b64, "base64");
+  } else if (typeof image.url === "string" && image.url.trim() !== "") {
+    const response = await fetchImpl(image.url);
+    if (!response.ok) return null;
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  if (bytes === null || !stillBytes(bytes)) return null;
+  return bytes;
+}
+
+function stillBytes(bytes: Uint8Array): boolean {
+  const png = bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const webp = bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  return png || jpeg || webp;
 }
 
 function recordCompNote(projectDir: string, note: string): void {
