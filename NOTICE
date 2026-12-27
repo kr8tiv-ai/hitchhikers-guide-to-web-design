@@ -277,11 +277,11 @@ and describe. We do not reproduce their content.
 - Refero (https://refero.design/): third-party screens. Link only.
 - Codrops (https://tympanus.net/codrops/): per article licence. Link only.
 
-Imagine price card (2026-09-29)
+Imagine price card (2026-12-27)
 -------------------------------
 
-packages/assets/src/prices.ts holds Imagine output prices from the official
-xAI card dated 2026-09-29:
+packages/assets/src/prices.ts holds Imagine output and media-input prices from the official
+xAI card dated 2026-12-27:
 https://docs.x.ai/developers/pricing
 
 The table is a snapshot, not a live feed. The package does not read prices

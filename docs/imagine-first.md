@@ -107,7 +107,7 @@ Section stills do read the key when `api` is true, and they can put that provide
 
 ## What one 5-page site costs on the API path
 
-These figures are the card in `packages/assets/src/prices.ts`, dated 2026-09-29. Rates are integer cents. The signed-in CLI path is not on this card, so this is not the invoice for the default desk. The vision pass in the compare is a Grok CLI `think()` call, and it is not on this card either.
+These figures are the card in `packages/assets/src/prices.ts`, dated 2026-12-27. The signed-in CLI path is not on this card, so this is not the invoice for the default desk. The vision pass in the compare is a Grok CLI `think()` call, and it is not on this card either.
 
 The worked site is five primary pages, the defaults, and the API path actually billing:
 
@@ -116,17 +116,17 @@ The worked site is five primary pages, the defaults, and the API path actually b
 - The model is `grok-imagine-image`. On this card that model is 2 cents at the default resolution, at 1k low, and at 2k medium. One still is $0.02.
 - Sketch count: 5 pages times 3 views times 3 candidates = 45 stills.
 
-An edit is the output still plus one input still per source picture. The sender caps sources at five. At the cap, one sketch is 1 output plus 5 inputs = 6 times $0.02 = $0.12. Forty-five sketches are 45 times $0.12 = $5.40.
+An edit bills the output still and each source picture at that model's input rate. For `grok-imagine-image`, an input is $0.002 and an output is $0.02. The sender caps sources at five. At the cap, one sketch is $0.02 plus 5 times $0.002 = $0.030. Forty-five sketches are 45 times $0.030 = $1.35.
 
 The first draft happens before any sketch is approved, so the sources are owner photos and reference shots, not the home sketch. Later pages can include the approved home desktop and still stop at five. The $5.40 figure is that cap on every sketch. If the provider cannot take pictures, each sketch is a plain still: 45 times $0.02 = $0.90.
 
-Motion at the site cap is `grok-imagine-video-1.5-lite` at 480p, which is 2 cents a second. Three clips times 6 seconds times $0.02 = $0.36. The video quote does not add an input surcharge. That quote also has to fit under `imagineBudgetUsd`. The default 0 does not fit, so these clips are not drafted on the API path until the cap is raised above the quote.
+Motion at the site cap is `grok-imagine-video-1.5-lite` at 480p, which is $0.02 a second, plus $0.01 for the starting image. Three clips times ($0.12 + $0.01) = $0.39. That quote also has to fit under `imagineBudgetUsd`. The default 0 does not fit, so these clips are not drafted on the API path until the cap is raised above the quote.
 
 Adding the motion cap to the stills:
 
-- With five billed inputs on every sketch: $5.40 + $0.36 = $5.76.
-- With plain stills: $0.90 + $0.36 = $1.26.
+- With five billed inputs on every sketch: $1.35 + $0.39 = $1.74.
+- With plain stills: $0.90 + $0.39 = $1.29.
 
-One redraw of one view is three more sketches. At the five-input cap that is 3 times $0.12 = $0.36. As plain stills it is 3 times $0.02 = $0.06.
+One redraw of one view is three more sketches. At the five-input cap that is 3 times $0.030 = $0.090. As plain stills it is 3 times $0.02 = $0.06.
 
 Other rates on the same card, if you change the model: `grok-imagine-image-quality` is a floor of 5 cents a still. `grok-imagine-image-2.0` is 4 cents at 1k low and 8 cents at 2k medium, and the default resolution token has no listed price. `grok-imagine-video-1.5` is 8, 14, and 25 cents a second at 480p, 720p, and 1080p. `grok-imagine-video-1.5-lite` at 720p is 3 cents a second and at 1080p is 14. `grok-imagine-video` is 5 cents a second at 480p and 7 at 720p, and it has no 1080p price.

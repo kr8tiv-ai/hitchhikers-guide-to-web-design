@@ -141,6 +141,7 @@ export function quoteTransitionBatch(
       resolution,
       seconds: TRANSITION_SECONDS,
       prompt: "seam",
+      inputs: 2,
     });
     const part = quoted.usd * TRANSITION_OPTIONS;
     usd += part;

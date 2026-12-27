@@ -251,9 +251,9 @@ test("scene and transition quotes use the price card and stay offline", () => {
     recordSceneCandidates(dir, "hero", [{ file: first, sha256: "x", prompt: "hero" }]);
     approveScene(dir, "hero", first, WHEN);
     const afterHero = estimateSceneBatch(dir);
-    assert.equal(afterHero.usd, 0.18);
+    assert.equal(afterHero.usd, 0.162);
     const clips = estimateTransitionBatch(dir, "480p");
-    assert.equal(clips.usd, 1.44);
+    assert.equal(clips.usd, 1.5);
   } finally {
     removeTempDir(dir);
   }

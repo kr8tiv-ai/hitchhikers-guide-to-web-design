@@ -174,7 +174,7 @@ test("transition generate polls, saves clips, and stays unapproved", async () =>
       approveScene(dir, id, rel, WHEN);
     }
     const quote = quoteTransitionBatch(dir, { resolution: "480p" });
-    assert.equal(quote.usd, 1.44);
+    assert.equal(quote.usd, 1.5);
     await assert.rejects(() => generateTransitionBatch(dir, { key: KEY }), /Pass --yes/);
     let starts = 0;
     const fetchImpl: typeof fetch = async (input, init) => {

@@ -29,7 +29,7 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 
 ## Cost and keys
 
-A scene still on `grok-imagine-image` is $0.02. An edit bills the output and each input. A `grok-imagine-video-1.5` clip is $0.08 a second at 480p and $0.14 a second at 720p. The desk and `hh imagine` show the batch total before any paid call.
+A scene still on `grok-imagine-image` is $0.02. An edit bills the $0.02 output and $0.002 for each input. A `grok-imagine-video-1.5` clip is $0.08 a second at 480p and $0.14 a second at 720p, plus $0.01 for each starting image, last frame, and reference image. The desk and `hh imagine` show the batch total before any paid call. The signed-in Grok CLI stays the default and is not on this card.
 
 The key is `XAI_API_KEY`, then the OS keychain. It travels only in the Authorization header. It is not written into the spec, the blueprint state, or the logs.
 

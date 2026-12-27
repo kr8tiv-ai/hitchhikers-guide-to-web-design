@@ -412,34 +412,33 @@ export function blueprintsReadyForExport(projectDir: string): boolean {
   return doc.seams.every((seam) => seamApprovalHolds(projectDir, seam));
 }
 
-/** Integer-cent estimates that match the assets price card dated 2026-09-29. */
+/** Estimates that match the assets price card dated 2026-12-27. */
 export function estimateSceneBatch(projectDir: string, sectionId?: string): { usd: number; lines: string[] } {
   const doc = syncBlueprintLineup(projectDir);
   const sections = sectionsForSceneDraw(projectDir, sectionId);
   const lines: string[] = [];
-  let cents = 0;
+  let micros = 0;
   for (const section of sections) {
     const sources = sceneSourcesFor(projectDir, section.id).length;
-    const billed = sources === 0 ? doc.sceneOptions : doc.sceneOptions + sources;
-    const part = billed * 2;
-    cents += part;
-    lines.push(`${section.id}: ${doc.sceneOptions} options, ${sources} inputs, $${(part / 100).toFixed(2)}`);
+    const part = doc.sceneOptions * 20_000 + sources * 2_000;
+    micros += part;
+    lines.push(`${section.id}: ${doc.sceneOptions} options, ${sources} inputs, $${(part / 1_000_000).toFixed(3)}`);
   }
-  return { usd: cents / 100, lines };
+  return { usd: micros / 1_000_000, lines };
 }
 
 export function estimateTransitionBatch(projectDir: string, resolution?: TransitionResolution): { usd: number; lines: string[] } {
   const doc = syncBlueprintLineup(projectDir);
   const picked = resolution ?? doc.transitionResolution;
-  const perSecond = picked === "720p" ? 14 : 8;
+  const perSecond = picked === "720p" ? 140_000 : 80_000;
   const lines: string[] = [];
-  let cents = 0;
+  let micros = 0;
   for (const seam of doc.seams) {
-    const part = TRANSITION_OPTIONS * TRANSITION_SECONDS * perSecond;
-    cents += part;
-    lines.push(`${seam.from} to ${seam.to}: ${TRANSITION_OPTIONS} clips, $${(part / 100).toFixed(2)}`);
+    const part = TRANSITION_OPTIONS * (TRANSITION_SECONDS * perSecond + 2 * 10_000);
+    micros += part;
+    lines.push(`${seam.from} to ${seam.to}: ${TRANSITION_OPTIONS} clips, $${(part / 1_000_000).toFixed(3)}`);
   }
-  return { usd: cents / 100, lines };
+  return { usd: micros / 1_000_000, lines };
 }
 
 export function blueprintStatusLines(projectDir: string): string[] {

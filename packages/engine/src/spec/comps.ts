@@ -523,6 +523,7 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
         resolution: request.resolution,
         seconds: request.seconds,
         prompt,
+        inputs: motionInputCount(request),
       });
       if (!quote.ok) {
         recordCompNote(projectDir, redactMotionKey(clipNote(item.page, item.title, quote.note), deps.key));
@@ -913,6 +914,14 @@ async function drawViewCandidates(
   }
   saveCandidates(projectDir, page, view, mergeCandidates(kept, extras));
   return written;
+}
+
+function motionInputCount(request: MotionVideoRequest): number {
+  let count = 0;
+  if (request.image !== undefined) count += 1;
+  if (request.lastFrame !== undefined) count += 1;
+  if (request.referenceImages !== undefined) count += request.referenceImages.length;
+  return count;
 }
 
 function motionVideoRequest(settings: MotionRefConfig, prompt: string, still: string): MotionVideoRequest {

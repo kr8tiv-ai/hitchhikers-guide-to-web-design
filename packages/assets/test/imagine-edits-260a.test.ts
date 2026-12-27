@@ -567,8 +567,8 @@ test("an edit quote is the output price plus one input price per source", () => 
     count: 1,
     sources: 1,
   });
-  assert.equal(single.usd, 0.04);
-  assert.equal(single.usd, unit * 2);
+  assert.equal(single.usd, 0.022);
+  assert.equal(single.usd, unit + 0.002);
   assert.match(single.line, /grok-imagine-image/);
   assert.match(single.line, /count 1/);
   assert.match(single.line, /inputs 1/);
@@ -582,7 +582,7 @@ test("an edit quote is the output price plus one input price per source", () => 
     count: 2,
     sources: 3,
   });
-  assert.equal(many.usd, 0.1);
+  assert.equal(many.usd, 0.046);
   assert.match(many.line, /inputs 3/);
 
   const sharp = quoteEdit({
@@ -593,19 +593,21 @@ test("an edit quote is the output price plus one input price per source", () => 
     count: 1,
     sources: 2,
   });
-  assert.equal(sharp.usd, stillImageUsd("grok-imagine-image-2.0", "2k-medium") * 3);
-  assert.equal(sharp.usd, 0.24);
+  assert.equal(sharp.usd, stillImageUsd("grok-imagine-image-2.0", "2k-medium") + 0.02);
+  assert.equal(sharp.usd, 0.1);
 
-  const floor = quoteEdit({
-    kind: "edit",
-    model: "grok-imagine-image-quality",
-    resolution: "default",
-    prompt: PROMPT,
-    count: 1,
-    sources: 4,
-  });
-  assert.equal(floor.usd, 0.25);
-  assert.match(floor.line, /floor/);
+  assert.throws(
+    () =>
+      quoteEdit({
+        kind: "edit",
+        model: "grok-imagine-image-quality",
+        resolution: "default",
+        prompt: PROMPT,
+        count: 1,
+        sources: 4,
+      }),
+    /No listed input price/,
+  );
 
   assert.throws(
     () =>

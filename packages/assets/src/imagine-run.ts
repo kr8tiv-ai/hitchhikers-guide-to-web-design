@@ -354,6 +354,7 @@ function slotToJob(slot: AssetSlot): ImagineJob {
     seconds: slot.seconds,
     prompt: slot.prompt,
   };
+  if (slot.image !== undefined) job.inputs = 1;
   return job;
 }
 

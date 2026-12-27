@@ -620,7 +620,7 @@ test("the API path quotes the clip, sends the comp as a data URI, and keeps audi
     const spend = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "assets", "spend.json"), "utf8")) as {
       spentUsd: number;
     };
-    assert.equal(spend.spentUsd, 0.12);
+    assert.equal(spend.spentUsd, 0.13);
     assert.equal(readFileSync(projectPath(dir, motionClipRel("/", "still-water"))).toString(), "api-video");
     assert.equal(notes(dir).includes(KEY), false);
   } finally {

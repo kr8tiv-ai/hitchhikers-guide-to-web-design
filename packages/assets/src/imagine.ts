@@ -1,7 +1,7 @@
 /**
  * Budget gate for Imagine jobs.
  *
- * Prices come from prices.ts (card 2026-09-29). This file does not read
+ * Prices come from prices.ts (card 2026-12-27). This file does not read
  * a price from the network and does not treat SuperGrok as a billing
  * source. The key is deps.apiKey, passed by the caller.
  *

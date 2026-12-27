@@ -118,6 +118,7 @@ interface PriceModule {
     resolution: MotionVideoResolution;
     seconds: number;
     prompt: string;
+    inputs?: number;
   }): { usd: number; line: string };
   assertFits(quoted: { usd: number; line: string }, remainingUsd: number): void;
 }
@@ -297,13 +298,20 @@ export async function quoteMotionMode(
     resolution,
     seconds: settings.seconds,
     prompt: "motion mode quote",
+    inputs: mode === "loop" ? 2 : 1,
   });
   return { usd: quote.usd, line: quote.line, model, resolution };
 }
 
 export async function motionQuoteFits(
   projectDir: string,
-  req: { model: MotionVideoModel; resolution: MotionVideoResolution; seconds: number; prompt: string },
+  req: {
+    model: MotionVideoModel;
+    resolution: MotionVideoResolution;
+    seconds: number;
+    prompt: string;
+    inputs?: number;
+  },
 ): Promise<{ ok: true; usd: number } | { ok: false; note: string }> {
   try {
     const prices = await loadAssets<PriceModule>("src/prices.ts");
@@ -314,6 +322,7 @@ export async function motionQuoteFits(
       resolution: req.resolution,
       seconds: req.seconds,
       prompt: req.prompt,
+      ...(req.inputs === undefined ? {} : { inputs: req.inputs }),
     });
     const ledger = await spend.readSpend(projectDir);
     const budgetCents = Math.round(loadConfig(projectDir).imagineBudgetUsd * 100);

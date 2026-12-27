@@ -1,13 +1,13 @@
 /**
- * Imagine prices from the xAI card dated 2026-09-29.
+ * Imagine prices from the xAI card dated 2026-12-27.
  * https://docs.x.ai/developers/pricing
  *
  * This is a snapshot, not a live feed. Nothing here calls the network.
  * Estimates must be recomputed if the card changes. SuperGrok is not a
  * billing source for these amounts.
  *
- * Rates are integer cents so a batch cannot drift. $0.25 per second is
- * 25 cents. Video is not a flat $0.08 per second.
+ * Rates are integer millionths of a dollar so $0.002 can be stored exactly.
+ * Video is not a flat $0.08 per second.
  *
  * grok-imagine-image is $0.02 at 1K and at 2K, so every resolution token
  * for that model is 2 cents. grok-imagine-image-2.0 is $0.04 at 1K low
@@ -18,11 +18,13 @@
  *
  * Section stills do not use this card. They have no quote, no cap, and no confirm.
  *
- * An edit is the output still price plus one input still price per source.
- * Inputs are billed. There is no separate edit model id.
+ * An edit bills each output at the still rate and each input at that model's
+ * media-input rate. grok-imagine-image inputs are $0.002. grok-imagine-image-2.0
+ * inputs are $0.01. A video bills each starting image, last frame, and reference
+ * image at the model's media-input rate.
  */
 
-export const PRICE_CARD_DATE = "2026-09-29";
+export const PRICE_CARD_DATE = "2026-12-27";
 
 const FIT_EPSILON = 1e-9;
 
@@ -40,6 +42,8 @@ export interface VideoJob {
   resolution: "480p" | "720p" | "1080p";
   seconds: number;
   prompt: string;
+  /** Starting image, last frame, and each reference image. */
+  inputs?: number;
 }
 
 export interface EditJob {
@@ -49,7 +53,7 @@ export interface EditJob {
   prompt: string;
   /** Output images, billed at the still rate. */
   count: number;
-  /** Input images. Each is billed at the same still rate. */
+  /** Input images. Each is billed at the model's media-input rate. */
   sources: number;
 }
 
@@ -81,32 +85,40 @@ const VIDEO_MODELS: readonly string[] = [
 
 const VIDEO_RESOLUTIONS: readonly string[] = ["480p", "720p", "1080p"];
 
-/** Cents per still. Key is `${model}|${resolution}`. */
-const STILL_CENTS: Readonly<Record<string, number>> = {
-  "grok-imagine-image|default": 2,
-  "grok-imagine-image|1k-low": 2,
-  "grok-imagine-image|2k-medium": 2,
-  "grok-imagine-image-2.0|1k-low": 4,
-  "grok-imagine-image-2.0|2k-medium": 8,
-  "grok-imagine-image-quality|default": 5,
-  "grok-imagine-image-quality|1k-low": 5,
-  "grok-imagine-image-quality|2k-medium": 5,
+/** Millionths of a dollar per still. Key is `${model}|${resolution}`. */
+const STILL_MICROS: Readonly<Record<string, number>> = {
+  "grok-imagine-image|default": 20_000,
+  "grok-imagine-image|1k-low": 20_000,
+  "grok-imagine-image|2k-medium": 20_000,
+  "grok-imagine-image-2.0|1k-low": 40_000,
+  "grok-imagine-image-2.0|2k-medium": 80_000,
+  "grok-imagine-image-quality|default": 50_000,
+  "grok-imagine-image-quality|1k-low": 50_000,
+  "grok-imagine-image-quality|2k-medium": 50_000,
 };
 
-/** Cents per second. Key is `${model}|${resolution}`. */
-const VIDEO_CENTS_PER_SECOND: Readonly<Record<string, number>> = {
-  "grok-imagine-video-1.5|480p": 8,
-  "grok-imagine-video-1.5|720p": 14,
-  "grok-imagine-video-1.5|1080p": 25,
-  "grok-imagine-video-1.5-lite|480p": 2,
-  "grok-imagine-video-1.5-lite|720p": 3,
-  "grok-imagine-video-1.5-lite|1080p": 14,
-  "grok-imagine-video|480p": 5,
-  "grok-imagine-video|720p": 7,
+/** Millionths of a dollar per media input. */
+const INPUT_MICROS: Readonly<Record<string, number>> = {
+  "grok-imagine-image": 2_000,
+  "grok-imagine-image-2.0": 10_000,
+  "grok-imagine-video-1.5": 10_000,
+  "grok-imagine-video-1.5-lite": 10_000,
+};
+
+/** Millionths of a dollar per second. Key is `${model}|${resolution}`. */
+const VIDEO_MICROS_PER_SECOND: Readonly<Record<string, number>> = {
+  "grok-imagine-video-1.5|480p": 80_000,
+  "grok-imagine-video-1.5|720p": 140_000,
+  "grok-imagine-video-1.5|1080p": 250_000,
+  "grok-imagine-video-1.5-lite|480p": 20_000,
+  "grok-imagine-video-1.5-lite|720p": 30_000,
+  "grok-imagine-video-1.5-lite|1080p": 140_000,
+  "grok-imagine-video|480p": 50_000,
+  "grok-imagine-video|720p": 70_000,
 };
 
 interface Priced {
-  cents: number;
+  micros: number;
   line: string;
 }
 
@@ -130,29 +142,29 @@ export function stillImageUsd(
   model: StillJob["model"],
   resolution: StillJob["resolution"] = "default",
 ): number {
-  return centsToUsd(stillUnitCents(model, resolution));
+  return microsToUsd(stillUnitMicros(model, resolution));
 }
 
 export function videoPerSecondUsd(
   model: VideoJob["model"],
   resolution: VideoJob["resolution"],
 ): number {
-  return centsToUsd(videoUnitCents(model, resolution));
+  return microsToUsd(videoUnitMicros(model, resolution));
 }
 
 /** One job. The line names model and resolution, never the prompt. */
 export function quoteJob(job: ImagineJob): JobQuote {
   const priced = priceJob(job);
-  return { usd: centsToUsd(priced.cents), line: priced.line };
+  return { usd: microsToUsd(priced.micros), line: priced.line };
 }
 
-/** Output price plus one input price per source, at the still rate for that model. */
+/** Output price plus the model's media-input price for each source. */
 export function quoteEdit(job: EditJob): JobQuote {
   if (job === null || typeof job !== "object" || job.kind !== "edit") {
     throw new Error("Imagine edit quote needs an edit job.");
   }
   const priced = priceEdit(job);
-  return { usd: centsToUsd(priced.cents), line: priced.line };
+  return { usd: microsToUsd(priced.micros), line: priced.line };
 }
 
 export function quote(job: ImagineJob): BatchQuote;
@@ -163,13 +175,13 @@ export function quote(jobOrJobs: ImagineJob | readonly ImagineJob[]): BatchQuote
     throw new Error("An Imagine quote needs at least one job.");
   }
   const lines: string[] = [];
-  let cents = 0;
+  let micros = 0;
   for (const job of jobs) {
     const priced = priceJob(job);
-    cents = addCents(cents, priced.cents);
+    micros = addMicros(micros, priced.micros);
     lines.push(priced.line);
   }
-  return { usd: centsToUsd(cents), lines };
+  return { usd: microsToUsd(micros), lines };
 }
 
 export function assertFits(totalUsd: number, remainingUsd: number): void;
@@ -225,11 +237,11 @@ function priceStill(job: StillJob): Priced {
   const resolution = readToken(job.resolution, "resolution");
   const count = positiveWhole(job.count, "count");
   readPrompt(job.prompt);
-  const centsEach = stillUnitCents(model, resolution);
-  const cents = multiply(centsEach, count);
+  const microsEach = stillUnitMicros(model, resolution);
+  const micros = multiply(microsEach, count);
   const floor = model === "grok-imagine-image-quality" ? ", floor" : "";
   return {
-    cents,
+    micros,
     line: `${model} at ${resolution}, count ${count}${floor}, card ${PRICE_CARD_DATE}`,
   };
 }
@@ -240,11 +252,12 @@ function priceEdit(job: EditJob): Priced {
   const count = positiveWhole(job.count, "count");
   const sources = positiveWhole(job.sources, "sources");
   readPrompt(job.prompt);
-  const centsEach = stillUnitCents(model, resolution);
-  const cents = addCents(multiply(centsEach, count), multiply(centsEach, sources));
+  const output = multiply(stillUnitMicros(model, resolution), count);
+  const input = multiply(inputUnitMicros(model), sources);
+  const micros = addMicros(output, input);
   const floor = model === "grok-imagine-image-quality" ? ", floor" : "";
   return {
-    cents,
+    micros,
     line: `${model} at ${resolution}, count ${count}, inputs ${sources}${floor}, card ${PRICE_CARD_DATE}`,
   };
 }
@@ -254,44 +267,55 @@ function priceVideo(job: VideoJob): Priced {
   const resolution = readToken(job.resolution, "resolution");
   const seconds = positiveWhole(job.seconds, "seconds");
   readPrompt(job.prompt);
-  const centsEach = videoUnitCents(model, resolution);
-  const cents = multiply(centsEach, seconds);
+  const microsEach = videoUnitMicros(model, resolution);
+  let micros = multiply(microsEach, seconds);
+  const inputs = job.inputs === undefined ? 0 : nonNegativeWhole(job.inputs, "inputs");
+  if (inputs > 0) micros = addMicros(micros, multiply(inputUnitMicros(model), inputs));
+  const inputNote = inputs > 0 ? `, inputs ${inputs}` : "";
   return {
-    cents,
-    line: `${model} at ${resolution}, ${seconds} seconds, card ${PRICE_CARD_DATE}`,
+    micros,
+    line: `${model} at ${resolution}, ${seconds} seconds${inputNote}, card ${PRICE_CARD_DATE}`,
   };
 }
 
-function stillUnitCents(model: string, resolution: string): number {
+function stillUnitMicros(model: string, resolution: string): number {
   if (!STILL_MODELS.includes(model)) {
     throw new Error(`Unknown Imagine model "${model}".`);
   }
   if (!STILL_RESOLUTIONS.includes(resolution)) {
     throw new Error(`Unknown Imagine resolution "${resolution}".`);
   }
-  const cents = STILL_CENTS[`${model}|${resolution}`];
-  if (cents === undefined) {
+  const micros = STILL_MICROS[`${model}|${resolution}`];
+  if (micros === undefined) {
     throw new Error(
       `No listed price for ${model} at ${resolution} on the ${PRICE_CARD_DATE} card.`,
     );
   }
-  return cents;
+  return micros;
 }
 
-function videoUnitCents(model: string, resolution: string): number {
+function videoUnitMicros(model: string, resolution: string): number {
   if (!VIDEO_MODELS.includes(model)) {
     throw new Error(`Unknown Imagine model "${model}".`);
   }
   if (!VIDEO_RESOLUTIONS.includes(resolution)) {
     throw new Error(`Unknown Imagine resolution "${resolution}".`);
   }
-  const cents = VIDEO_CENTS_PER_SECOND[`${model}|${resolution}`];
-  if (cents === undefined) {
+  const micros = VIDEO_MICROS_PER_SECOND[`${model}|${resolution}`];
+  if (micros === undefined) {
     throw new Error(
       `No listed price for ${model} at ${resolution} on the ${PRICE_CARD_DATE} card.`,
     );
   }
-  return cents;
+  return micros;
+}
+
+function inputUnitMicros(model: string): number {
+  const micros = INPUT_MICROS[model];
+  if (micros === undefined) {
+    throw new Error(`No listed input price for ${model} on the ${PRICE_CARD_DATE} card.`);
+  }
+  return micros;
 }
 
 function readToken(value: unknown, noun: "model" | "resolution"): string {
@@ -314,22 +338,29 @@ function positiveWhole(value: unknown, noun: "seconds" | "count" | "sources"): n
   return value;
 }
 
-function multiply(unitCents: number, quantity: number): number {
-  const cents = unitCents * quantity;
-  if (!Number.isSafeInteger(cents)) {
-    throw new Error("Imagine quote is too large to price.");
+function nonNegativeWhole(value: unknown, noun: "inputs"): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || !Number.isSafeInteger(value)) {
+    throw new Error(`Imagine ${noun} must be a whole number, zero or more.`);
   }
-  return cents;
+  return value;
 }
 
-function addCents(left: number, right: number): number {
-  const cents = left + right;
-  if (!Number.isSafeInteger(cents)) {
+function multiply(unitMicros: number, quantity: number): number {
+  const micros = unitMicros * quantity;
+  if (!Number.isSafeInteger(micros)) {
     throw new Error("Imagine quote is too large to price.");
   }
-  return cents;
+  return micros;
 }
 
-function centsToUsd(cents: number): number {
-  return cents / 100;
+function addMicros(left: number, right: number): number {
+  const micros = left + right;
+  if (!Number.isSafeInteger(micros)) {
+    throw new Error("Imagine quote is too large to price.");
+  }
+  return micros;
+}
+
+function microsToUsd(micros: number): number {
+  return micros / 1_000_000;
 }
