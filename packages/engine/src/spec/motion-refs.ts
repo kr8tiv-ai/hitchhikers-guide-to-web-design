@@ -360,6 +360,55 @@ export async function markMotionHoldUnknown(projectDir: string, holdId: string):
   await spend.markPaidUnknown(projectDir, holdId);
 }
 
+interface JobModule {
+  readJob(
+    projectDir: string,
+    renderKey: string,
+  ): Promise<{ remoteId: string; holdId: string; kind: "image" | "video"; quoteUsd: number } | undefined>;
+  saveJob(
+    projectDir: string,
+    job: {
+      renderKey: string;
+      provider: string;
+      remoteId: string;
+      holdId: string;
+      kind: "image" | "video";
+      quoteUsd: number;
+    },
+  ): Promise<void>;
+  clearJob(projectDir: string, renderKey: string): Promise<void>;
+}
+
+export async function readMotionJob(
+  projectDir: string,
+  renderKey: string,
+): Promise<{ remoteId: string } | undefined> {
+  const jobs = await loadAssets<JobModule>("src/imagine-jobs.ts");
+  const saved = await jobs.readJob(projectDir, renderKey);
+  if (saved === undefined) return undefined;
+  return { remoteId: saved.remoteId };
+}
+
+export async function saveMotionJob(
+  projectDir: string,
+  job: {
+    renderKey: string;
+    provider: string;
+    remoteId: string;
+    holdId: string;
+    kind: "video";
+    quoteUsd: number;
+  },
+): Promise<void> {
+  const jobs = await loadAssets<JobModule>("src/imagine-jobs.ts");
+  await jobs.saveJob(projectDir, job);
+}
+
+export async function clearMotionJob(projectDir: string, renderKey: string): Promise<void> {
+  const jobs = await loadAssets<JobModule>("src/imagine-jobs.ts");
+  await jobs.clearJob(projectDir, renderKey);
+}
+
 export async function motionVideoBytes(
   polled: { url?: string; bytes?: Uint8Array },
   fetchImpl: typeof fetch | undefined,

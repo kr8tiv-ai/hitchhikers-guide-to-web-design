@@ -232,7 +232,7 @@ test("generateImage posts aspect_ratio and reads url and base64", async () => {
   assert.deepEqual(sleeps, []);
 });
 
-test("429 and 500 retry twice, and 400 does not", async () => {
+test("429 retries once, and 500 or 400 does not", async () => {
   const once: number[] = [];
   const onceScript = scripted([json(429, { error: KEY }), json(200, { data: [{ url: "https://cdn.example/a.png" }] })]);
   await generateImage({ model: "grok-imagine-image", prompt: PROMPT, aspect: "1:1", n: 1 }, httpDeps(onceScript.fetchImpl, once));
@@ -245,8 +245,12 @@ test("429 and 500 retry twice, and 400 does not", async () => {
     json(429, { error: PROMPT }),
     json(200, { data: [{ b64_json: "aaaa" }] }),
   ]);
-  await generateImage({ model: "grok-imagine-image", prompt: PROMPT, aspect: "1:1", n: 1 }, httpDeps(twiceScript.fetchImpl, twice));
-  assert.deepEqual(twice, [1000, 2000]);
+  await assert.rejects(
+    () => generateImage({ model: "grok-imagine-image", prompt: PROMPT, aspect: "1:1", n: 1 }, httpDeps(twiceScript.fetchImpl, twice)),
+    (error: unknown) => error instanceof ImagineHttpError && error.status === 429,
+  );
+  assert.deepEqual(twice, [1000]);
+  assert.equal(twiceScript.calls.length, 2);
 
   const failed: number[] = [];
   const failedScript = scripted([
@@ -258,15 +262,16 @@ test("429 and 500 retry twice, and 400 does not", async () => {
     () => generateImage({ model: "grok-imagine-image", prompt: PROMPT, aspect: "1:1", n: 1 }, httpDeps(failedScript.fetchImpl, failed)),
     (error: unknown) => {
       assert.ok(error instanceof ImagineHttpError);
-      assert.equal(error.status, 502);
+      assert.equal(error.status, 500);
+      assert.equal(error.acceptanceUnknown, true);
       assert.equal(error.message.includes(KEY), false);
       assert.equal(error.message.includes(PROMPT), false);
-      assert.match(error.message, /status 502/);
+      assert.match(error.message, /status 500/);
       return true;
     },
   );
-  assert.deepEqual(failed, [1000, 2000]);
-  assert.equal(failedScript.calls.length, 3);
+  assert.deepEqual(failed, []);
+  assert.equal(failedScript.calls.length, 1);
 
   const denied: number[] = [];
   const deniedScript = scripted([json(400, { error: KEY })]);
@@ -556,7 +561,7 @@ test("HTTP 500 stops the batch and keeps the finished slot", async () => {
     assert.equal(result.done[0]?.status, "done");
     assert.equal(result.done[1]?.status, "failed");
     assert.equal(result.done[2]?.status, undefined);
-    assert.equal(posts, 4);
+    assert.equal(posts, 2);
     assert.equal(calls.filter((url) => url.startsWith("https://cdn.example")).length, 1);
     assert.equal(existsSync(result.done[0]?.file ?? ""), true);
     assert.equal(result.done[1]?.file, undefined);

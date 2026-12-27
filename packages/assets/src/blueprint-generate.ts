@@ -36,11 +36,14 @@ import {
   editImage,
   fetchBytes,
   fileToDataUri,
-  generateImage,
+  pollImage,
   pollVideo,
+  startEdit,
+  startImage,
   startVideo,
   type GeneratedImage,
 } from "./imagine-http.ts";
+import { clearJob, readJob, saveJob } from "./imagine-jobs.ts";
 import { MissingApiKeyError, readApiKey } from "./keychain.ts";
 import { quote, quoteEdit, stillImageUsd, videoPerSecondUsd } from "./prices.ts";
 import { markPaidUnknown, reservePaid, settlePaid } from "./spend-reserve.ts";
@@ -307,16 +310,29 @@ async function drawSection(
           sources: sources.length,
         }).usd;
   const holdId = `blueprint:scene:${sectionId}:${Date.now().toString(36)}`;
+  const renderKey = `blueprint:scene:${sectionId}`;
+  const saved = await readJob(projectDir, renderKey);
   let images: GeneratedImage[];
-  if (sources.length === 0) {
+  if (saved !== undefined && saved.kind === "image") {
+    images = await pollImage(saved.remoteId, {
+      fetchImpl: http.fetchImpl,
+      key: http.key,
+      sleep: http.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    });
+    await clearJob(projectDir, renderKey);
+  } else if (sources.length === 0) {
     images = await paidCall(projectDir, holdId, quoteUsd, () =>
-      generateImage({ model: SCENE_MODEL, prompt, aspect: "16:9", n: count }, http),
+      drawDeferredImage(projectDir, renderKey, holdId, quoteUsd, http, () =>
+        startImage({ model: SCENE_MODEL, prompt, aspect: "16:9", n: count }, http),
+      ),
     );
   } else {
     const uris: string[] = [];
     for (const file of sources) uris.push(await fileToDataUri(path.join(projectDir, ...file.split("/"))));
     images = await paidCall(projectDir, holdId, quoteUsd, () =>
-      editImage({ model: SCENE_MODEL, prompt, sources: uris, n: count, aspect: "16:9" }, http),
+      drawDeferredImage(projectDir, renderKey, holdId, quoteUsd, http, () =>
+        startEdit({ model: SCENE_MODEL, prompt, sources: uris, n: count, aspect: "16:9" }, http),
+      ),
     );
   }
   const candidates: BlueprintCandidate[] = [];
@@ -361,23 +377,37 @@ async function drawSeam(
     inputs: 2,
   }).usd;
   for (let index = 1; index <= TRANSITION_OPTIONS; index += 1) {
-    const holdId = `blueprint:seam:${from}:${to}:${index}:${Date.now().toString(36)}`;
-    const started = await paidCall(projectDir, holdId, clipUsd, () =>
-      startVideo(
-        {
-          model: TRANSITION_MODEL,
-          prompt,
-          image,
-          lastFrame,
-          seconds: TRANSITION_SECONDS,
-          resolution,
-          aspect: "16:9",
-          generateAudio: false,
-        },
-        http,
-      ),
-    );
-    const done = await pollVideo(started.id, http);
+    const renderKey = `blueprint:seam:${from}:${to}:${index}`;
+    const saved = await readJob(projectDir, renderKey);
+    let remoteId = saved?.remoteId;
+    if (remoteId === undefined) {
+      const holdId = `blueprint:seam:${from}:${to}:${index}:${Date.now().toString(36)}`;
+      const started = await paidCall(projectDir, holdId, clipUsd, () =>
+        startVideo(
+          {
+            model: TRANSITION_MODEL,
+            prompt,
+            image,
+            lastFrame,
+            seconds: TRANSITION_SECONDS,
+            resolution,
+            aspect: "16:9",
+            generateAudio: false,
+          },
+          http,
+        ),
+      );
+      remoteId = started.id;
+      await saveJob(projectDir, {
+        renderKey,
+        provider: "api",
+        remoteId,
+        holdId,
+        kind: "video",
+        quoteUsd: clipUsd,
+      });
+    }
+    const done = await pollVideo(remoteId, http);
     const downloaded = await fetchBytes(done.url, http);
     const rel = transitionCandidateRel(from, to, index);
     const abs = path.join(projectDir, ...rel.split("/"));
@@ -385,6 +415,7 @@ async function drawSeam(
     writeFileSync(abs, downloaded.bytes);
     candidates.push({ file: rel, sha256: sha256Hex(abs), prompt });
     recordSeamCandidates(projectDir, from, to, candidates, prompt);
+    await clearJob(projectDir, renderKey);
   }
   return candidates.map((item) => item.file);
 }
@@ -433,6 +464,33 @@ async function imageBytes(
   if (image.url === undefined || image.url === "") throw new ImagineHttpError(200, "Imagine image response had no url or base64.");
   const downloaded = await fetchBytes(image.url, http);
   return downloaded.bytes;
+}
+
+async function drawDeferredImage(
+  projectDir: string,
+  renderKey: string,
+  holdId: string,
+  quoteUsd: number,
+  http: { fetchImpl: typeof fetch; key: string; sleep?: (ms: number) => Promise<void> },
+  start: () => Promise<{ id: string } | { images: GeneratedImage[] }>,
+): Promise<GeneratedImage[]> {
+  const started = await start();
+  if ("images" in started) return started.images;
+  await saveJob(projectDir, {
+    renderKey,
+    provider: "api",
+    remoteId: started.id,
+    holdId,
+    kind: "image",
+    quoteUsd,
+  });
+  const images = await pollImage(started.id, {
+    fetchImpl: http.fetchImpl,
+    key: http.key,
+    sleep: http.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+  });
+  await clearJob(projectDir, renderKey);
+  return images;
 }
 
 async function paidCall<T>(projectDir: string, holdId: string, quoteUsd: number, run: () => Promise<T>): Promise<T> {

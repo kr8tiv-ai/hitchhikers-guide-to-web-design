@@ -18,9 +18,15 @@
  * 10 minutes of waiting. That cadence is the one this prompt sets. The doc
  * examples sleep 5 seconds. The SDK default interval is 100 milliseconds.
  *
- * HTTP 429 and 5xx are tried again twice, with 1 second then 2 seconds
- * between tries. The response body is discarded so a key or a prompt in
- * an error payload cannot leak into the message.
+ * A POST is retried once, and only on HTTP 429, when the service rejected
+ * the call before accepting work. A 5xx or a dropped connection after send
+ * is acceptance unknown and is not posted again. Downloads and polls may
+ * retry a failed GET. The response body is discarded so a key or a prompt
+ * in an error payload cannot leak into the message.
+ *
+ * Deferred images send deferred true and response_format url. The POST
+ * returns request_id. Poll GET /v1/images/{request_id}. HTTP 202 is pending.
+ * HTTP 200 returns data when done, or an error body when the generation failed.
  */
 
 import { readFile, stat } from "node:fs/promises";
@@ -41,6 +47,8 @@ export const POLL_CAP_MS = 10 * 60 * 1000;
 const HTTP_RETRY_START_MS = 1_000;
 const HTTP_RETRY_MAX_MS = 4_000;
 const HTTP_RETRIES = 2;
+/** One retry after the first POST. Only a definite 429 rejection uses it. */
+const POST_RETRIES = 1;
 const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 
 const IMAGE_ASPECTS = [
@@ -123,17 +131,35 @@ export interface PollDeps {
 export interface ImagineClient {
   generateImage(req: ImageRequest, deps: HttpDeps): Promise<GeneratedImage[]>;
   editImage(req: EditRequest, deps: HttpDeps): Promise<GeneratedImage[]>;
+  startImage?(req: ImageRequest, deps: HttpDeps): Promise<ImageStart>;
+  startEdit?(req: EditRequest, deps: HttpDeps): Promise<ImageStart>;
+  pollImage?(id: string, deps: PollDeps): Promise<GeneratedImage[]>;
   startVideo(req: VideoRequest, deps: HttpDeps): Promise<{ id: string }>;
   pollVideo(id: string, deps: PollDeps): Promise<{ url: string }>;
 }
 
+export type ImageStart = { id: string } | { images: GeneratedImage[] };
+
 export class ImagineHttpError extends Error {
   readonly status: number;
+  readonly acceptanceUnknown: boolean;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, acceptanceUnknown = false) {
     super(message);
     this.name = "ImagineHttpError";
     this.status = status;
+    this.acceptanceUnknown = acceptanceUnknown;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+export class ImageJobError extends Error {
+  readonly jobId: string;
+
+  constructor(jobId: string, detail: string) {
+    super(`Image job ${jobId} ${detail}`);
+    this.name = "ImageJobError";
+    this.jobId = jobId;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
@@ -161,7 +187,7 @@ export class VideoJobError extends Error {
 }
 
 export function createImagineClient(): ImagineClient {
-  return { generateImage, editImage, startVideo, pollVideo };
+  return { generateImage, editImage, startImage, startEdit, pollImage, startVideo, pollVideo };
 }
 
 export function generateImage(req: ImageRequest, deps: HttpDeps): Promise<GeneratedImage[]> {
@@ -176,7 +202,26 @@ export function generateImage(req: ImageRequest, deps: HttpDeps): Promise<Genera
   };
   if (req.resolution !== undefined) body.resolution = req.resolution;
   if (req.quality !== undefined) body.quality = req.quality;
-  return postJson(imageUrl(), body, deps).then(readImages);
+  body.deferred = true;
+  body.response_format = "url";
+  return postJson(imageUrl(), body, deps).then((posted) => finishImageStart(posted, deps));
+}
+
+export function startImage(req: ImageRequest, deps: HttpDeps): Promise<ImageStart> {
+  assertKey(deps.key);
+  assertFetch(deps.fetchImpl);
+  validateImageRequest(req);
+  const body: { [key: string]: Json } = {
+    model: req.model,
+    prompt: req.prompt,
+    n: req.n,
+    aspect_ratio: req.aspect,
+    deferred: true,
+    response_format: "url",
+  };
+  if (req.resolution !== undefined) body.resolution = req.resolution;
+  if (req.quality !== undefined) body.quality = req.quality;
+  return postJson(imageUrl(), body, deps).then(readImageStart);
 }
 
 export function editImage(req: EditRequest, deps: HttpDeps): Promise<GeneratedImage[]> {
@@ -195,7 +240,30 @@ export function editImage(req: EditRequest, deps: HttpDeps): Promise<GeneratedIm
   const only = encoded[0];
   if (encoded.length === 1 && only !== undefined) body.image = only;
   else body.images = encoded;
-  return postJson(editUrl(), body, deps).then(readImages);
+  body.deferred = true;
+  body.response_format = "url";
+  return postJson(editUrl(), body, deps).then((posted) => finishImageStart(posted, deps));
+}
+
+export function startEdit(req: EditRequest, deps: HttpDeps): Promise<ImageStart> {
+  assertKey(deps.key);
+  assertFetch(deps.fetchImpl);
+  validateEditRequest(req);
+  const body: { [key: string]: Json } = {
+    model: req.model,
+    prompt: req.prompt,
+    n: req.n,
+    deferred: true,
+    response_format: "url",
+  };
+  if (req.aspect !== undefined) body.aspect_ratio = req.aspect;
+  if (req.resolution !== undefined) body.resolution = req.resolution;
+  if (req.quality !== undefined) body.quality = req.quality;
+  const encoded = req.sources.map((url) => ({ type: "image_url", url }));
+  const only = encoded[0];
+  if (encoded.length === 1 && only !== undefined) body.image = only;
+  else body.images = encoded;
+  return postJson(editUrl(), body, deps).then(readImageStart);
 }
 
 /** Read a local png, jpeg, or webp and return a data:image URI. */
@@ -290,6 +358,25 @@ export async function fetchBytes(
     return { bytes, contentType: response.headers.get("content-type") ?? "" };
   }
   throw new ImagineHttpError(lastStatus, `Imagine download failed with status ${lastStatus}.`);
+}
+
+export async function pollImage(id: string, deps: PollDeps): Promise<GeneratedImage[]> {
+  assertKey(deps.key);
+  assertFetch(deps.fetchImpl);
+  const jobId = assertJobId(id);
+  let waited = 0;
+  let delay: number = POLL_START_MS;
+  for (;;) {
+    const view = await readImageStatus(jobId, deps);
+    if (view.state === "done") return view.images;
+    if (view.state === "failed") throw new ImageJobError(jobId, view.detail);
+    if (waited >= POLL_CAP_MS || delay > POLL_CAP_MS - waited) {
+      throw new ImagineHttpError(0, `Image job ${jobId} timed out after 10 minutes. Resume with this job id.`);
+    }
+    await deps.sleep(delay);
+    waited += delay;
+    delay = Math.min(delay * 2, POLL_MAX_INTERVAL_MS);
+  }
 }
 
 export async function pollVideo(id: string, deps: PollDeps): Promise<{ url: string }> {
@@ -391,6 +478,10 @@ function videoStatusUrl(id: string): string {
   return `${IMAGINE_ORIGIN}/v1/videos/${id}`;
 }
 
+function imageStatusUrl(id: string): string {
+  return `${IMAGINE_ORIGIN}/v1/images/${id}`;
+}
+
 async function postJson(
   url: string,
   body: { [key: string]: Json },
@@ -408,8 +499,49 @@ async function postJson(
       redirect: "error",
     },
     deps,
+    "post",
   );
   return response;
+}
+
+async function readImageStatus(
+  id: string,
+  deps: PollDeps,
+): Promise<{ state: "pending" } | { state: "done"; images: GeneratedImage[] } | { state: "failed"; detail: string }> {
+  const url = imageStatusUrl(id);
+  assertNoKey(url, deps.key);
+  const sleep = deps.sleep;
+  let delay: number = HTTP_RETRY_START_MS;
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= HTTP_RETRIES; attempt += 1) {
+    let response: Response;
+    try {
+      response = await deps.fetchImpl(url, {
+        method: "GET",
+        headers: authHeaders(deps.key, false),
+        redirect: "error",
+      });
+    } catch (error) {
+      if (attempt === HTTP_RETRIES) throw new ImagineHttpError(0, redact(networkMessage(error), deps.key));
+      await sleep(delay);
+      delay = Math.min(delay * 2, HTTP_RETRY_MAX_MS);
+      continue;
+    }
+    if (response.status === 202) {
+      await discard(response);
+      return { state: "pending" };
+    }
+    if (response.ok) return parseImageStatus(await readJson(response, deps.key), id);
+    await discard(response);
+    lastStatus = response.status;
+    const retry = response.status === 429 || response.status >= 500;
+    if (!retry || attempt === HTTP_RETRIES) {
+      throw new ImagineHttpError(lastStatus, `Imagine request failed with status ${lastStatus}.`);
+    }
+    await sleep(delay);
+    delay = Math.min(delay * 2, HTTP_RETRY_MAX_MS);
+  }
+  throw new ImagineHttpError(lastStatus, `Imagine request failed with status ${lastStatus}.`);
 }
 
 async function readVideoStatus(
@@ -430,28 +562,47 @@ async function readVideoStatus(
   return parseVideoStatus(body);
 }
 
-async function send(url: string, init: RequestInit, deps: HttpDeps | PollDeps): Promise<unknown> {
+async function send(
+  url: string,
+  init: RequestInit,
+  deps: HttpDeps | PollDeps,
+  kind: "post" | "get" = "get",
+): Promise<unknown> {
   const sleep = deps.sleep ?? defaultSleep;
   let delay: number = HTTP_RETRY_START_MS;
   let lastStatus = 0;
-  for (let attempt = 0; attempt <= HTTP_RETRIES; attempt += 1) {
+  const retries = kind === "post" ? POST_RETRIES : HTTP_RETRIES;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
     let response: Response;
     try {
       response = await deps.fetchImpl(url, init);
     } catch (error) {
-      throw new ImagineHttpError(0, redact(networkMessage(error), deps.key));
+      const unknown = kind === "post";
+      throw new ImagineHttpError(0, redact(networkMessage(error), deps.key), unknown);
     }
     if (response.ok) return readJson(response, deps.key);
+    const retryAfter = response.headers.get("retry-after");
     await discard(response);
     lastStatus = response.status;
-    const retry = response.status === 429 || response.status >= 500;
-    if (!retry || attempt === HTTP_RETRIES) {
-      throw new ImagineHttpError(lastStatus, `Imagine request failed with status ${lastStatus}.`);
+    const definiteReject = kind === "post" && response.status === 429;
+    const retryGet = kind === "get" && (response.status === 429 || response.status >= 500);
+    const retry = definiteReject || retryGet;
+    if (!retry || attempt === retries) {
+      const unknown = kind === "post" && response.status >= 500;
+      throw new ImagineHttpError(lastStatus, `Imagine request failed with status ${lastStatus}.`, unknown);
     }
-    await sleep(delay);
+    const wait = retryAfterMs(retryAfter, delay);
+    await sleep(wait);
     delay = Math.min(delay * 2, HTTP_RETRY_MAX_MS);
   }
   throw new ImagineHttpError(lastStatus, `Imagine request failed with status ${lastStatus}.`);
+}
+
+function retryAfterMs(header: string | null, fallback: number): number {
+  if (header === null || header.trim() === "") return fallback;
+  const seconds = Number(header);
+  if (!Number.isFinite(seconds) || seconds < 0) return fallback;
+  return Math.min(Math.round(seconds * 1000), 30_000);
 }
 
 async function readJson(response: Response, key: string): Promise<unknown> {
@@ -469,6 +620,43 @@ async function readJson(response: Response, key: string): Promise<unknown> {
   } catch {
     throw new ImagineHttpError(response.status, redact("Imagine response was not JSON.", key));
   }
+}
+
+async function finishImageStart(body: unknown, deps: HttpDeps): Promise<GeneratedImage[]> {
+  const started = readImageStart(body);
+  if ("images" in started) return started.images;
+  return pollImage(started.id, {
+    fetchImpl: deps.fetchImpl,
+    key: deps.key,
+    sleep: deps.sleep ?? defaultSleep,
+  });
+}
+
+function readImageStart(body: unknown): ImageStart {
+  if (isRecord(body) && Array.isArray(body.data)) return { images: readImages(body) };
+  if (isRecord(body) && typeof body.request_id === "string") return { id: assertJobId(body.request_id) };
+  throw new ImagineHttpError(200, "Imagine image response had no data array.");
+}
+
+function parseImageStatus(
+  body: unknown,
+  jobId: string,
+): { state: "pending" } | { state: "done"; images: GeneratedImage[] } | { state: "failed"; detail: string } {
+  if (!isRecord(body)) throw new ImagineHttpError(200, "Imagine image status was missing.");
+  if (body.status === "pending") return { state: "pending" };
+  if (body.status === "failed" || body.error !== undefined) {
+    const detail = imageErrorDetail(body.error);
+    return { state: "failed", detail };
+  }
+  if (body.status === "done" || Array.isArray(body.data)) return { state: "done", images: readImages(body) };
+  throw new ImagineHttpError(200, `Imagine image job ${jobId} status was not pending, done, or failed.`);
+}
+
+function imageErrorDetail(error: unknown): string {
+  if (isRecord(error) && typeof error.message === "string" && error.message.trim() !== "") {
+    return `failed: ${error.message.trim()}`;
+  }
+  return "failed.";
 }
 
 function readImages(body: unknown): GeneratedImage[] {

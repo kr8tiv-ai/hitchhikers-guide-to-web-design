@@ -17,8 +17,11 @@ import {
   easingFeel,
   isMotionLed,
   isSafeSectionId,
+  clearMotionJob,
   markMotionHoldUnknown,
   motionQuoteFits,
+  readMotionJob,
+  saveMotionJob,
   motionVideoBytes,
   openMotionProvider,
   recordMotionSpend,
@@ -519,7 +522,8 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       providerDown = true;
       break;
     }
-    if (billed) {
+    const pendingJob = await readMotionJob(projectDir, `motion:${rel}`);
+    if (billed && pendingJob === undefined) {
       const quote = await motionQuoteFits(projectDir, {
         model: request.model as typeof settings.model,
         resolution: request.resolution,
@@ -536,17 +540,31 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       holdId = quote.holdId;
     }
     try {
-      const started = await provider.startVideo(request);
-      if (billed) {
-        await recordMotionSpend(
-          projectDir,
-          `motion-${compSlug(item.page.route)}-${item.id}`,
-          quoteUsd,
-          started.id,
+      const renderKey = `motion:${rel}`;
+      const saved = await readMotionJob(projectDir, renderKey);
+      let remoteId = saved?.remoteId;
+      if (remoteId === undefined) {
+        const started = await provider.startVideo(request);
+        remoteId = started.id;
+        if (billed) {
+          await recordMotionSpend(
+            projectDir,
+            `motion-${compSlug(item.page.route)}-${item.id}`,
+            quoteUsd,
+            started.id,
+            holdId,
+          );
+        }
+        await saveMotionJob(projectDir, {
+          renderKey,
+          provider: billed ? "api" : "cli",
+          remoteId,
           holdId,
-        );
+          kind: "video",
+          quoteUsd,
+        });
       }
-      const polled = await provider.pollVideo(started.id);
+      const polled = await provider.pollVideo(remoteId);
       const bytes = await motionVideoBytes(polled, deps.fetchImpl, deps.key);
       if (bytes === null || bytes.byteLength === 0) {
         recordCompNote(projectDir, clipNote(item.page, item.title, "Imagine returned no video."));
@@ -556,6 +574,7 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       writeFileSync(abs, bytes);
       writeFileSync(promptAbs, prompt, "utf8");
       rememberMotion(projectDir, item.page, item.id, rel);
+      await clearMotionJob(projectDir, renderKey);
       written.push(rel);
       used += 1;
     } catch (error) {

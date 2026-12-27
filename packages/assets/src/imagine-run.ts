@@ -16,6 +16,7 @@ import {
   VideoJobError,
   VideoPollTimeout,
   fetchBytes,
+  pollImage,
   validateImageRequest,
   validateVideoRequest,
   type GeneratedImage,
@@ -25,6 +26,7 @@ import {
   type PollDeps,
   type VideoRequest,
 } from "./imagine-http.ts";
+import { clearJob, readJob, saveJob } from "./imagine-jobs.ts";
 import { quoteJob, type ImagineJob, type StillJob, type VideoJob } from "./prices.ts";
 import { loadLedger, markPaidUnknown, reservePaid, saveLedger, settlePaid, withSpendLock } from "./spend-reserve.ts";
 import {
@@ -149,6 +151,9 @@ async function runSlot(
   if (slot.kind === "video" && slot.jobId !== undefined && slot.status === "failed") {
     return resumeVideo(slot, deps, http, spentUsd);
   }
+  if (slot.kind === "still" && slot.jobId !== undefined && slot.status === "failed") {
+    return resumeStill(slot, deps, spentUsd);
+  }
   if (slot.kind === "video") return runVideo(slot, deps, http, spentUsd);
   return runStill(slot, deps, http, spentUsd);
 }
@@ -163,15 +168,28 @@ async function runStill(
   const quoteUsd = quoteJob(slotToJob(slot)).usd;
   const reserved = await reservePaid(deps.projectDir, holdId, quoteUsd);
   if (!reserved.fresh) throw new Error(`Slot ${slot.id} already has an open Imagine hold.`);
-  let images: GeneratedImage[];
+  let started: { id: string } | { images: GeneratedImage[] };
   try {
-    images = await deps.client.generateImage(imageRequest(slot), http);
+    started = await startStill(slot, deps, http);
   } catch (error) {
     await markPaidUnknown(deps.projectDir, holdId);
     throw error;
   }
-  const charged = await charge(slot, deps, spentUsd, undefined, holdId, quoteUsd);
+  if ("id" in started) {
+    slot.jobId = started.id;
+    await saveJob(deps.projectDir, {
+      renderKey: `batch:${slot.id}`,
+      provider: "api",
+      remoteId: started.id,
+      holdId,
+      kind: "image",
+      quoteUsd,
+    });
+  }
+  const charged = await charge(slot, deps, spentUsd, "id" in started ? started.id : undefined, holdId, quoteUsd);
+  const images = "images" in started ? started.images : await pollImage(started.id, pollDeps(deps));
   const file = await writeImages(deps, slot, images);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
   slot.file = file;
   finish(slot, charged.usd);
   await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
@@ -196,13 +214,47 @@ async function runVideo(
     throw error;
   }
   slot.jobId = started.id;
+  await saveJob(deps.projectDir, {
+    renderKey: `batch:${slot.id}`,
+    provider: "api",
+    remoteId: started.id,
+    holdId,
+    kind: "video",
+    quoteUsd,
+  });
   const charged = await charge(slot, deps, spentUsd, started.id, holdId, quoteUsd);
   const polled = await deps.client.pollVideo(started.id, pollDeps(deps));
   const file = await writeDownload(deps, slot.id, polled.url, "video", 0);
   slot.file = file;
   finish(slot, charged.usd);
   await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
   return charged.spentUsd;
+}
+
+async function resumeStill(slot: AssetSlot, deps: RunBatchDeps, spentUsd: number): Promise<number> {
+  const jobId = slot.jobId;
+  if (jobId === undefined) throw new ImagineHttpError(0, "Imagine image job id is not usable.");
+  const saved = await readJob(deps.projectDir, `batch:${slot.id}`);
+  const remoteId = saved?.remoteId ?? jobId;
+  const images = await pollImage(remoteId, pollDeps(deps));
+  const file = await writeImages(deps, slot, images);
+  slot.file = file;
+  const usd = slot.costUsd ?? quoteJob(slotToJob(slot)).usd;
+  finish(slot, usd);
+  await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
+  const ledger = await readSpend(deps.projectDir);
+  return Math.max(spentUsd, ledger.spentUsd);
+}
+
+async function startStill(
+  slot: AssetSlot,
+  deps: RunBatchDeps,
+  http: HttpDeps,
+): Promise<{ id: string } | { images: GeneratedImage[] }> {
+  if (deps.client.startImage !== undefined) return deps.client.startImage(imageRequest(slot), http);
+  return { images: await deps.client.generateImage(imageRequest(slot), http) };
 }
 
 async function resumeVideo(
@@ -233,6 +285,7 @@ async function resumeVideo(
   slot.file = file;
   finish(slot, usd);
   await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
   return next;
 }
 
