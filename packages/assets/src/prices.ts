@@ -361,6 +361,16 @@ function addMicros(left: number, right: number): number {
   return micros;
 }
 
-function microsToUsd(micros: number): number {
+export function microsToUsd(micros: number): number {
   return micros / 1_000_000;
+}
+
+/** Whole millionths. $0.13 stays 130000, so a $0.12 cap can refuse it. */
+export function usdToMicros(usd: number): number {
+  if (!Number.isFinite(usd) || usd < 0) {
+    throw new Error("Imagine amount must be a finite number of dollars, zero or more.");
+  }
+  const micros = Math.round(usd * 1_000_000);
+  if (!Number.isSafeInteger(micros)) throw new Error("Imagine amount is too large to store.");
+  return micros;
 }

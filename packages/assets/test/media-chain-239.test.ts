@@ -62,6 +62,7 @@ test("toggle off never calls the browser driver, and a captcha does not reach th
   const dir = tempDir();
   try {
     mkdirSync(path.join(dir, ".hitchhiker", "assets"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "config.json"), `${JSON.stringify({ imagineBudgetUsd: 1 })}\n`);
     writeFileSync(
       path.join(dir, ".hitchhiker", "assets", "media.json"),
       `${JSON.stringify({ order: ["grok-cli", "browser", "api"], browser: false, api: true })}\n`,

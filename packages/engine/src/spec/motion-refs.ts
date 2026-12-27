@@ -98,6 +98,8 @@ interface AssetVideoModule {
     key: string;
     fetchImpl: typeof fetch;
     client?: MotionImagineClient;
+    projectDir: string;
+    reserve?: boolean;
   }): MotionVideoProvider;
   readMediaSettings(projectDir: string): { order: readonly string[]; api: boolean };
 }
@@ -124,12 +126,14 @@ interface PriceModule {
 }
 
 interface SpendModule {
-  readSpend(projectDir: string): Promise<{ spentUsd: number }>;
-  recordSpend(
+  reservePaid(projectDir: string, id: string, quoteUsd: number): Promise<{ fresh: boolean }>;
+  settlePaid(
     projectDir: string,
+    id: string,
+    actualUsd: number,
     entry: { slot: string; usd: number; at: string; jobId?: string },
-    totalUsd: number,
-  ): Promise<number>;
+  ): Promise<unknown>;
+  markPaidUnknown(projectDir: string, id: string): Promise<void>;
 }
 
 export function isSafeSectionId(id: string): boolean {
@@ -275,7 +279,7 @@ export async function openMotionProvider(
     const fetchImpl = deps.fetchImpl;
     const client = wrapApiClient(projectDir, raw, (file) => http.fileToDataUri(file));
     return {
-      provider: assets.apiMediaProvider({ key, fetchImpl, client }),
+      provider: assets.apiMediaProvider({ key, fetchImpl, client, projectDir, reserve: false }),
       billed: true,
     };
   }
@@ -312,10 +316,10 @@ export async function motionQuoteFits(
     prompt: string;
     inputs?: number;
   },
-): Promise<{ ok: true; usd: number } | { ok: false; note: string }> {
+): Promise<{ ok: true; usd: number; holdId: string } | { ok: false; note: string }> {
   try {
     const prices = await loadAssets<PriceModule>("src/prices.ts");
-    const spend = await loadAssets<SpendModule>("src/imagine-run.ts");
+    const spend = await loadAssets<SpendModule>("src/spend-reserve.ts");
     const quote = prices.quoteJob({
       kind: "video",
       model: req.model,
@@ -324,12 +328,10 @@ export async function motionQuoteFits(
       prompt: req.prompt,
       ...(req.inputs === undefined ? {} : { inputs: req.inputs }),
     });
-    const ledger = await spend.readSpend(projectDir);
-    const budgetCents = Math.round(loadConfig(projectDir).imagineBudgetUsd * 100);
-    const spentCents = Math.round(ledger.spentUsd * 100);
-    const remaining = Math.max(0, budgetCents - spentCents) / 100;
-    prices.assertFits(quote, remaining);
-    return { ok: true, usd: quote.usd };
+    const holdId = `motion:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+    const reserved = await spend.reservePaid(projectDir, holdId, quote.usd);
+    if (!reserved.fresh) return { ok: false, note: "That motion submission is already held." };
+    return { ok: true, usd: quote.usd, holdId };
   } catch (error) {
     const note = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Imagine quote failed.";
     return { ok: false, note };
@@ -341,17 +343,21 @@ export async function recordMotionSpend(
   slot: string,
   usd: number,
   jobId: string,
+  holdId: string,
 ): Promise<void> {
-  const spend = await loadAssets<SpendModule>("src/imagine-run.ts");
-  const ledger = await spend.readSpend(projectDir);
-  const next = (Math.round(ledger.spentUsd * 100) + Math.round(usd * 100)) / 100;
+  const spend = await loadAssets<SpendModule>("src/spend-reserve.ts");
   const entry: { slot: string; usd: number; at: string; jobId?: string } = {
     slot: motionSlotId(slot),
     usd,
     at: new Date().toISOString(),
   };
   if (jobId !== "") entry.jobId = jobId;
-  await spend.recordSpend(projectDir, entry, next);
+  await spend.settlePaid(projectDir, holdId, usd, entry);
+}
+
+export async function markMotionHoldUnknown(projectDir: string, holdId: string): Promise<void> {
+  const spend = await loadAssets<SpendModule>("src/spend-reserve.ts");
+  await spend.markPaidUnknown(projectDir, holdId);
 }
 
 export async function motionVideoBytes(

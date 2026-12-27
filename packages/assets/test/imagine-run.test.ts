@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -123,6 +123,8 @@ function httpDeps(fetchImpl: typeof fetch, sleeps: number[] = []): { fetchImpl: 
 }
 
 function batchDeps(projectDir: string, fetchImpl: typeof fetch, extras: Partial<RunBatchDeps> = {}): RunBatchDeps {
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(projectDir, ".hitchhiker", "config.json"), `${JSON.stringify({ imagineBudgetUsd: 1 })}\n`);
   return {
     confirm: async () => true,
     cap: 1,
@@ -389,7 +391,7 @@ test("planBatch counts the slots and omits the prompt", () => {
   assert.equal(planned.lines.join("\n").includes(PROMPT), false);
 });
 
-test("a zero cap does not refuse the batch and confirm is not called", async () => {
+test("a zero budget refuses the paid batch and confirm is not called", async () => {
   const dir = tempDir();
   let confirmed = false;
   let fetched = false;
@@ -398,8 +400,10 @@ test("a zero cap does not refuse the batch and confirm is not called", async () 
     return json(200, { data: [{ b64_json: Buffer.from(PNG).toString("base64") }] });
   };
   try {
+    const deps = batchDeps(dir, fetchImpl);
+    writeFileSync(path.join(dir, ".hitchhiker", "config.json"), `${JSON.stringify({ imagineBudgetUsd: 0 })}\n`);
     const result = await runBatch([still("hero"), still("side")], {
-      ...batchDeps(dir, fetchImpl),
+      ...deps,
       cap: 0,
       confirm: async () => {
         confirmed = true;
@@ -407,10 +411,10 @@ test("a zero cap does not refuse the batch and confirm is not called", async () 
       },
     });
     assert.equal(confirmed, false);
-    assert.equal(fetched, true);
-    assert.equal(result.count, 2);
-    assert.equal(result.done[0]?.status, "done");
-    assert.equal(result.done[1]?.status, "done");
+    assert.equal(fetched, false);
+    assert.equal(result.count, 0);
+    assert.equal(result.done[0]?.status, "failed");
+    assert.match(result.done[0]?.error ?? "", /Cap exceeded/);
   } finally {
     cleanup(dir);
   }

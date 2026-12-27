@@ -43,6 +43,7 @@ function json(status: number, body: unknown): Response {
 
 function project(dir: string): void {
   mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(dir, ".hitchhiker", "config.json"), `${JSON.stringify({ imagineBudgetUsd: 5 })}\n`);
   writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n\n## Brand idea\n\nA still lake.\n", "utf8");
   writeDesignLock(dir, "quiet", WHEN);
   writeSectionLineup(dir, [

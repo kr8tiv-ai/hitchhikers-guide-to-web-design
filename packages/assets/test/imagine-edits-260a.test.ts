@@ -96,6 +96,8 @@ function edit(overrides: Partial<EditRequest> = {}): EditRequest {
 }
 
 function writeMedia(dir: string, settings: unknown): void {
+  mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(dir, ".hitchhiker", "config.json"), `${JSON.stringify({ imagineBudgetUsd: 1 })}\n`);
   const folder = path.join(dir, ".hitchhiker", "assets");
   mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, "media.json"), `${JSON.stringify(settings)}\n`);

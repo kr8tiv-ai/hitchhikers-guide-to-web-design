@@ -164,7 +164,12 @@ test("run --yes uses the injected fetch and does not print the key", async () =>
     assert.match(result.stdout, /injected fetch stopped the call/);
     assert.equal(result.stdout.includes(secret), false);
     assert.equal(result.stdout.includes(PROMPT), false);
-    assert.equal(existsSync(path.join(dir, ".hitchhiker", "assets", "spend.json")), false);
+    const spendPath = path.join(dir, ".hitchhiker", "assets", "spend.json");
+    if (existsSync(spendPath)) {
+      const ledger = JSON.parse(readFileSync(spendPath, "utf8")) as { spentUsd: number };
+      assert.equal(ledger.spentUsd, 0);
+      assert.equal(readFileSync(spendPath, "utf8").includes(secret), false);
+    }
   } finally {
     cleanup(dir);
   }

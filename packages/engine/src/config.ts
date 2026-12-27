@@ -62,6 +62,7 @@ export interface GuideConfig {
   sessionIdMode: SessionIdMode;
   deployTarget: DeployTarget;
   worktrees: boolean;
+  /** Paid Imagine cap in dollars. 0 rejects every paid reservation. */
   imagineBudgetUsd: number;
   tokenBudget: number;
   gates: {

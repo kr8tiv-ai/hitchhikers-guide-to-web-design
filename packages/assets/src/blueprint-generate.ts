@@ -43,6 +43,7 @@ import {
 } from "./imagine-http.ts";
 import { MissingApiKeyError, readApiKey } from "./keychain.ts";
 import { quote, quoteEdit, stillImageUsd, videoPerSecondUsd } from "./prices.ts";
+import { markPaidUnknown, reservePaid, settlePaid } from "./spend-reserve.ts";
 
 export const SCENE_MODEL = "grok-imagine-image";
 export const TRANSITION_MODEL = "grok-imagine-video-1.5";
@@ -205,14 +206,13 @@ export async function tweakSceneOption(
   requireConfirm(deps.confirmed, quote);
   const http = await httpDeps(deps);
   const sourceFiles = tweakSources(projectDir, sectionId, candidateFile);
-  const sources = [];
+  const sources: string[] = [];
   for (const file of sourceFiles) {
     sources.push(await fileToDataUri(path.join(projectDir, ...file.split("/"))));
   }
   const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
-  const images = await editImage(
-    { model: SCENE_MODEL, prompt, sources, n: 1, aspect: "16:9" },
-    http,
+  const images = await paidCall(projectDir, `blueprint:tweak:${sectionId}:${Date.now().toString(36)}`, quote.usd, () =>
+    editImage({ model: SCENE_MODEL, prompt, sources, n: 1, aspect: "16:9" }, http),
   );
   const first = images[0];
   if (first === undefined) throw new BlueprintError("Imagine returned no tweak.");
@@ -295,13 +295,29 @@ async function drawSection(
 ): Promise<string[]> {
   const prompt = scenePrompt(projectDir, sectionId);
   const sources = sceneSourcesFor(projectDir, sectionId);
+  const quoteUsd =
+    sources.length === 0
+      ? stillImageUsd(SCENE_MODEL, "default") * count
+      : quoteEdit({
+          kind: "edit",
+          model: SCENE_MODEL,
+          resolution: "default",
+          prompt: "scene",
+          count,
+          sources: sources.length,
+        }).usd;
+  const holdId = `blueprint:scene:${sectionId}:${Date.now().toString(36)}`;
   let images: GeneratedImage[];
   if (sources.length === 0) {
-    images = await generateImage({ model: SCENE_MODEL, prompt, aspect: "16:9", n: count }, http);
+    images = await paidCall(projectDir, holdId, quoteUsd, () =>
+      generateImage({ model: SCENE_MODEL, prompt, aspect: "16:9", n: count }, http),
+    );
   } else {
     const uris: string[] = [];
     for (const file of sources) uris.push(await fileToDataUri(path.join(projectDir, ...file.split("/"))));
-    images = await editImage({ model: SCENE_MODEL, prompt, sources: uris, n: count, aspect: "16:9" }, http);
+    images = await paidCall(projectDir, holdId, quoteUsd, () =>
+      editImage({ model: SCENE_MODEL, prompt, sources: uris, n: count, aspect: "16:9" }, http),
+    );
   }
   const candidates: BlueprintCandidate[] = [];
   for (let index = 0; index < images.length; index += 1) {
@@ -336,19 +352,30 @@ async function drawSeam(
   const image = await fileToDataUri(path.join(projectDir, ...left.approved.file.split("/")));
   const lastFrame = await fileToDataUri(path.join(projectDir, ...right.approved.file.split("/")));
   const candidates: BlueprintCandidate[] = [];
+  const clipUsd = quote({
+    kind: "video",
+    model: TRANSITION_MODEL,
+    resolution,
+    seconds: TRANSITION_SECONDS,
+    prompt: "seam",
+    inputs: 2,
+  }).usd;
   for (let index = 1; index <= TRANSITION_OPTIONS; index += 1) {
-    const started = await startVideo(
-      {
-        model: TRANSITION_MODEL,
-        prompt,
-        image,
-        lastFrame,
-        seconds: TRANSITION_SECONDS,
-        resolution,
-        aspect: "16:9",
-        generateAudio: false,
-      },
-      http,
+    const holdId = `blueprint:seam:${from}:${to}:${index}:${Date.now().toString(36)}`;
+    const started = await paidCall(projectDir, holdId, clipUsd, () =>
+      startVideo(
+        {
+          model: TRANSITION_MODEL,
+          prompt,
+          image,
+          lastFrame,
+          seconds: TRANSITION_SECONDS,
+          resolution,
+          aspect: "16:9",
+          generateAudio: false,
+        },
+        http,
+      ),
     );
     const done = await pollVideo(started.id, http);
     const downloaded = await fetchBytes(done.url, http);
@@ -406,6 +433,23 @@ async function imageBytes(
   if (image.url === undefined || image.url === "") throw new ImagineHttpError(200, "Imagine image response had no url or base64.");
   const downloaded = await fetchBytes(image.url, http);
   return downloaded.bytes;
+}
+
+async function paidCall<T>(projectDir: string, holdId: string, quoteUsd: number, run: () => Promise<T>): Promise<T> {
+  const reserved = await reservePaid(projectDir, holdId, quoteUsd);
+  if (!reserved.fresh) throw new BlueprintError("That blueprint submission is already held.");
+  try {
+    const result = await run();
+    await settlePaid(projectDir, holdId, quoteUsd, {
+      slot: holdId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "blueprint",
+      usd: quoteUsd,
+      at: new Date().toISOString(),
+    });
+    return result;
+  } catch (error) {
+    await markPaidUnknown(projectDir, holdId);
+    throw error;
+  }
 }
 
 function requireConfirm(confirmed: boolean | undefined, quote: BlueprintQuote): void {

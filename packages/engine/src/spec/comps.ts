@@ -17,6 +17,7 @@ import {
   easingFeel,
   isMotionLed,
   isSafeSectionId,
+  markMotionHoldUnknown,
   motionQuoteFits,
   motionVideoBytes,
   openMotionProvider,
@@ -508,6 +509,7 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       break;
     }
     let quoteUsd = 0;
+    let holdId = "";
     let request: MotionVideoRequest;
     try {
       request = motionVideoRequest(settings, prompt, compRenderRel(item.page.route, "desktop"));
@@ -531,10 +533,19 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
         break;
       }
       quoteUsd = quote.usd;
+      holdId = quote.holdId;
     }
     try {
       const started = await provider.startVideo(request);
-      if (billed) await recordMotionSpend(projectDir, `motion-${compSlug(item.page.route)}-${item.id}`, quoteUsd, started.id);
+      if (billed) {
+        await recordMotionSpend(
+          projectDir,
+          `motion-${compSlug(item.page.route)}-${item.id}`,
+          quoteUsd,
+          started.id,
+          holdId,
+        );
+      }
       const polled = await provider.pollVideo(started.id);
       const bytes = await motionVideoBytes(polled, deps.fetchImpl, deps.key);
       if (bytes === null || bytes.byteLength === 0) {
@@ -548,6 +559,7 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       written.push(rel);
       used += 1;
     } catch (error) {
+      if (billed && holdId !== "") await markMotionHoldUnknown(projectDir, holdId);
       const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Motion draft failed.";
       recordCompNote(projectDir, redactMotionKey(clipNote(item.page, item.title, message), deps.key));
       providerDown = true;

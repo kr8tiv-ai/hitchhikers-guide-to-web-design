@@ -1,7 +1,7 @@
 /**
  * Generate one concept still per planned section.
  * The desk owns this step. A prompt never receives a key.
- * There is no quote, no spend cap, and no confirm.
+ * A paid API call reserves the quoted upper bound first. The signed-in CLI does not.
  * Each file is written before the next section starts.
  * When generation is unavailable, the section gets stock already in
  * the project, or an art-directed composition. Never an empty slot.
@@ -12,6 +12,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { BUILD_EFFORT, BUILD_MODEL, type SpawnLike } from "@hitchhiker/engine";
 import { RealSubjectError } from "./imagine-run.ts";
+import { quoteEdit, quoteJob, type StillJob, type VideoJob } from "./prices.ts";
+import { markPaidUnknown, reservePaid, settlePaid } from "./spend-reserve.ts";
 import { DEFAULT_VARIANT_WIDTHS, variantWidthsForProject } from "./media-budget.ts";
 import { createImagineClient, type EditRequest, type GeneratedImage, type ImagineClient } from "./imagine-http.ts";
 import {
@@ -290,45 +292,56 @@ export function browserImagineProvider(projectDir: string, driver: ImaginePageDr
   };
 }
 
-export function apiMediaProvider(deps: { key: string; fetchImpl: typeof fetch; client?: ImagineClient }): MediaProvider {
+export function apiMediaProvider(deps: {
+  key: string;
+  fetchImpl: typeof fetch;
+  client?: ImagineClient;
+  projectDir: string;
+  /** Motion reserves in motionQuoteFits. Other paid calls reserve here. */
+  reserve?: boolean;
+}): MediaProvider {
   const client = deps.client ?? createImagineClient();
   const http = { key: deps.key, fetchImpl: deps.fetchImpl };
+  const bill = deps.reserve !== false;
   return {
     async generateImage(req) {
-      return client.generateImage(
-        { model: req.model, prompt: req.prompt, aspect: req.aspect, n: req.n },
-        http,
+      return paidMedia(deps.projectDir, bill, quoteStillRequest(req), () =>
+        client.generateImage({ model: req.model, prompt: req.prompt, aspect: req.aspect, n: req.n }, http),
       );
     },
     async editImage(req) {
-      const images = await client.editImage(
-        {
-          model: req.model,
-          prompt: req.prompt,
-          sources: req.sources,
-          n: req.n,
-          ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
-          ...(req.resolution === undefined ? {} : { resolution: req.resolution }),
-          ...(req.quality === undefined ? {} : { quality: req.quality }),
-        },
-        http,
+      const images = await paidMedia(deps.projectDir, bill, quoteEditRequest(req), () =>
+        client.editImage(
+          {
+            model: req.model,
+            prompt: req.prompt,
+            sources: req.sources,
+            n: req.n,
+            ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
+            ...(req.resolution === undefined ? {} : { resolution: req.resolution }),
+            ...(req.quality === undefined ? {} : { quality: req.quality }),
+          },
+          http,
+        ),
       );
       return { images };
     },
     async startVideo(req) {
-      return client.startVideo(
-        {
-          model: req.model,
-          prompt: req.prompt,
-          seconds: req.seconds,
-          resolution: req.resolution,
-          ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
-          ...(req.image === undefined ? {} : { image: req.image }),
-          ...(req.lastFrame === undefined ? {} : { lastFrame: req.lastFrame }),
-          ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
-          ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
-        },
-        http,
+      return paidMedia(deps.projectDir, bill, quoteVideoRequest(req), () =>
+        client.startVideo(
+          {
+            model: req.model,
+            prompt: req.prompt,
+            seconds: req.seconds,
+            resolution: req.resolution,
+            ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
+            ...(req.image === undefined ? {} : { image: req.image }),
+            ...(req.lastFrame === undefined ? {} : { lastFrame: req.lastFrame }),
+            ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
+            ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
+          },
+          http,
+        ),
       );
     },
     async pollVideo(id) {
@@ -346,9 +359,15 @@ export function resolveDeskProvider(projectDir: string, deps: DeskProviderDeps =
     }
     if (name === "browser" && settings.browser) chain.push(browserHandsBackProvider(projectDir, deps.browserDriver));
     if (name === "api" && settings.api && deps.key !== undefined && deps.key.trim() !== "" && deps.fetchImpl !== undefined) {
-      const api: { key: string; fetchImpl: typeof fetch; client?: ImagineClient } = {
+      const api: {
+        key: string;
+        fetchImpl: typeof fetch;
+        client?: ImagineClient;
+        projectDir: string;
+      } = {
         key: deps.key,
         fetchImpl: deps.fetchImpl,
+        projectDir,
       };
       if (deps.client !== undefined) api.client = deps.client;
       chain.push(apiMediaProvider(api));
@@ -406,6 +425,92 @@ export async function generateSectionStills(
   }
   await persist(projectDir, credits, pictures, count);
   return { count, fallbacks };
+}
+
+async function paidMedia<T>(projectDir: string, bill: boolean, quoteUsd: number, run: () => Promise<T>): Promise<T> {
+  if (!bill) return run();
+  const holdId = `section:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+  const reserved = await reservePaid(projectDir, holdId, quoteUsd);
+  if (!reserved.fresh) throw new Error("That Imagine submission is already held.");
+  try {
+    const result = await run();
+    await settlePaid(projectDir, holdId, quoteUsd, {
+      slot: "section",
+      usd: quoteUsd,
+      at: new Date().toISOString(),
+    });
+    return result;
+  } catch (error) {
+    await markPaidUnknown(projectDir, holdId);
+    throw error;
+  }
+}
+
+function quoteStillRequest(req: MediaImageRequest): number {
+  const model = stillModelName(req.model);
+  const resolution = stillResolutionName(model, undefined, undefined);
+  return quoteJob({
+    kind: "still",
+    model,
+    resolution,
+    prompt: req.prompt,
+    count: req.n,
+  }).usd;
+}
+
+function quoteEditRequest(req: EditRequest): number {
+  const model = stillModelName(req.model);
+  const resolution = stillResolutionName(model, req.resolution, req.quality);
+  return quoteEdit({
+    kind: "edit",
+    model,
+    resolution,
+    prompt: req.prompt,
+    count: req.n,
+    sources: req.sources.length,
+  }).usd;
+}
+
+function quoteVideoRequest(req: MediaVideoRequest): number {
+  const inputs =
+    (req.image === undefined ? 0 : 1) +
+    (req.lastFrame === undefined ? 0 : 1) +
+    (req.referenceImages?.length ?? 0);
+  const job: VideoJob = {
+    kind: "video",
+    model: videoModelName(req.model),
+    resolution: req.resolution,
+    seconds: req.seconds,
+    prompt: req.prompt,
+  };
+  if (inputs > 0) job.inputs = inputs;
+  return quoteJob(job).usd;
+}
+
+function stillModelName(model: string): StillJob["model"] {
+  if (model === "grok-imagine-image" || model === "grok-imagine-image-2.0" || model === "grok-imagine-image-quality") {
+    return model;
+  }
+  throw new Error(`Unknown Imagine model "${model}".`);
+}
+
+function videoModelName(model: string): VideoJob["model"] {
+  if (model === "grok-imagine-video-1.5" || model === "grok-imagine-video-1.5-lite" || model === "grok-imagine-video") {
+    return model;
+  }
+  throw new Error(`Unknown Imagine model "${model}".`);
+}
+
+/** image-2.0 has no default list price. An omitted resolution reserves the 2K medium upper bound. */
+function stillResolutionName(
+  model: StillJob["model"],
+  resolution: "1k" | "2k" | undefined,
+  quality: "low" | "medium" | "auto" | undefined,
+): StillJob["resolution"] {
+  if (resolution === "1k" || quality === "low") return "1k-low";
+  if (resolution === "2k" || quality === "medium") return "2k-medium";
+  if (model === "grok-imagine-image-2.0") return "2k-medium";
+  return "default";
 }
 
 function chainProvider(chain: readonly MediaProvider[]): MediaProvider {
