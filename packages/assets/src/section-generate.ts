@@ -47,6 +47,8 @@ export interface MediaVideoRequest {
   resolution: "480p" | "720p" | "1080p";
   aspect?: string;
   image?: string;
+  /** Exact last frame. grok-imagine-video-1.5 only. */
+  lastFrame?: string;
   /** Style references. Cannot be combined with `image`. */
   referenceImages?: readonly string[];
   generateAudio?: boolean;
@@ -204,6 +206,12 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
       if (req.image !== undefined && req.referenceImages !== undefined) {
         throw new Error("A video cannot take a first-frame image and reference images together.");
       }
+      if (req.lastFrame !== undefined) {
+        throw new Error("Grok CLI cannot pin a last frame. The approved still stays.");
+      }
+      if (req.model === "grok-imagine-video-1.5-lite" && req.referenceImages !== undefined) {
+        throw new Error("Grok CLI Lite cannot take reference images. The approved still stays.");
+      }
       serial += 1;
       const dest = path.join(projectDir, ".hitchhiker", "assets", "cli-out", `${serial}.mp4`);
       const audio = req.generateAudio === true ? "true" : "false";
@@ -215,6 +223,9 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
         `Seconds: ${req.seconds}`,
         `Resolution: ${req.resolution}`,
       ];
+      if (req.image !== undefined) {
+        lines.push(`Use this first-frame image: ${absoluteReference(projectDir, req.image)}`);
+      }
       if (req.referenceImages !== undefined && req.referenceImages.length > 0) {
         const refs = req.referenceImages.map((source) => absoluteReference(projectDir, source));
         lines.push(`Use these reference images as video inputs: ${refs.join(", ")}`);
@@ -313,6 +324,7 @@ export function apiMediaProvider(deps: { key: string; fetchImpl: typeof fetch; c
           resolution: req.resolution,
           ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
           ...(req.image === undefined ? {} : { image: req.image }),
+          ...(req.lastFrame === undefined ? {} : { lastFrame: req.lastFrame }),
           ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
           ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
         },

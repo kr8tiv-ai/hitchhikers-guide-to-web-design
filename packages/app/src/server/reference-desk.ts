@@ -4,7 +4,7 @@
  * stage panel stays unchanged.
  */
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   compViewFacts,
@@ -13,6 +13,7 @@ import {
   isRenderApproved,
   listComps,
   listPrimaryPages,
+  loadConfig,
   readReferenceAsks,
   renderRelForRoute,
   requiredCompViews,
@@ -105,6 +106,7 @@ export function renderCompsDesk(projectDir: string, token: string): string {
   return `<section data-design-stage="look">
       <h2>Look and feel</h2>
       <p>${escapeHtml(LOOK_INTRO)}</p>
+      ${renderMotionMode(projectDir, token)}
       ${blocks}
     </section>`;
 }
@@ -192,6 +194,53 @@ function renderCompView(
         <button class="hh-btn hh-btn--secondary" type="submit">Upload my own</button>
       </form>
     </div>`;
+}
+
+function renderMotionMode(projectDir: string, token: string): string {
+  const settings = loadConfig(projectDir).design.motionRefs;
+  const pending = readMotionQuote(projectDir);
+  const quote =
+    pending === null
+      ? ""
+      : `<p data-motion-quote>Paid API estimate for ${escapeHtml(pending.mode)}: about $${pending.usd.toFixed(2)}. ${escapeHtml(pending.line)} The signed-in Grok CLI stays the default and does not use this amount.</p>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
+          <input type="hidden" name="action" value="motion-mode" />
+          <input type="hidden" name="direction" value="${escapeHtml(pending.mode)}" />
+          <label><input type="checkbox" name="confirm" value="yes" /> Switch to this motion mode</label>
+          <button class="hh-btn hh-btn--secondary" type="submit">Use this motion mode</button>
+        </form>`;
+  return `<div data-motion-mode>
+      <p>Motion clips animate the approved still. The default is Lite with that still as the first frame. Reference guidance and a loop use full grok-imagine-video-1.5. A matching end frame does not guarantee a smooth loop.</p>
+      <p data-motion-current>Current motion mode: ${escapeHtml(settings.mode)} on ${escapeHtml(settings.model)}.</p>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
+        <input type="hidden" name="action" value="motion-mode-quote" />
+        <label>Motion mode
+          <select name="direction">
+            <option value="animate"${settings.mode === "animate" ? " selected" : ""}>Animate the still</option>
+            <option value="guide"${settings.mode === "guide" ? " selected" : ""}>Reference guidance</option>
+            <option value="loop"${settings.mode === "loop" ? " selected" : ""}>Loop</option>
+          </select>
+        </label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Show the quote</button>
+      </form>
+      ${quote}
+    </div>`;
+}
+
+function readMotionQuote(projectDir: string): { mode: string; usd: number; line: string } | null {
+  const file = path.join(projectDir, ".hitchhiker", "motion-mode-quote.json");
+  if (!existsSync(file)) return null;
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof raw !== "object" || raw === null) return null;
+    const record = raw as { mode?: unknown; usd?: unknown; line?: unknown };
+    if (typeof record.mode !== "string" || typeof record.usd !== "number" || typeof record.line !== "string") return null;
+    return { mode: record.mode, usd: record.usd, line: record.line };
+  } catch {
+    return null;
+  }
 }
 
 function renderCompMotion(

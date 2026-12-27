@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { loadConfig } from "../config.ts";
+import { loadConfig, type MotionRefConfig } from "../config.ts";
 import { designLockMatches } from "./design-lock.ts";
 import {
   buildMotionClipPrompt,
@@ -26,6 +26,7 @@ import {
   sliceLongComp,
   type MotionRefDeps,
   type MotionVideoProvider,
+  type MotionVideoRequest,
   type SectionBand,
 } from "./motion-refs.ts";
 import {
@@ -184,6 +185,7 @@ export interface CompDraftDeps extends DraftRenderDeps {
 const SIGN_IN_NOTE =
   "Grok is signed out or no sketch provider could draw. Check the Grok sign-in, or upload a sketch.";
 
+export { quoteMotionMode } from "./motion-refs.ts";
 export type { MotionRefDeps, MotionVideoProvider, SectionBand } from "./motion-refs.ts";
 
 export function motionClipRel(route: string, sectionId: string): string {
@@ -459,6 +461,9 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
   if (led.length === 0 && longPages.length === 0) return [];
   for (const page of longPages) writeSectionCrops(projectDir, page);
 
+  if (settings.mode === "loop") {
+    recordCompNote(projectDir, "A matching end frame does not guarantee a smooth loop.");
+  }
   const written: string[] = [];
   let used = 0;
   let provider: MotionVideoProvider | undefined;
@@ -503,11 +508,20 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       break;
     }
     let quoteUsd = 0;
+    let request: MotionVideoRequest;
+    try {
+      request = motionVideoRequest(settings, prompt, compRenderRel(item.page.route, "desktop"));
+    } catch (error) {
+      const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Motion mode is not ready.";
+      recordCompNote(projectDir, message);
+      providerDown = true;
+      break;
+    }
     if (billed) {
       const quote = await motionQuoteFits(projectDir, {
-        model: settings.model,
-        resolution: settings.resolution,
-        seconds: settings.seconds,
+        model: request.model as typeof settings.model,
+        resolution: request.resolution,
+        seconds: request.seconds,
         prompt,
       });
       if (!quote.ok) {
@@ -518,15 +532,7 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       quoteUsd = quote.usd;
     }
     try {
-      const started = await provider.startVideo({
-        model: settings.model,
-        prompt,
-        seconds: settings.seconds,
-        resolution: settings.resolution,
-        aspect: "16:9",
-        referenceImages: [compRenderRel(item.page.route, "desktop")],
-        generateAudio: false,
-      });
+      const started = await provider.startVideo(request);
       if (billed) await recordMotionSpend(projectDir, `motion-${compSlug(item.page.route)}-${item.id}`, quoteUsd, started.id);
       const polled = await provider.pollVideo(started.id);
       const bytes = await motionVideoBytes(polled, deps.fetchImpl, deps.key);
@@ -907,6 +913,29 @@ async function drawViewCandidates(
   }
   saveCandidates(projectDir, page, view, mergeCandidates(kept, extras));
   return written;
+}
+
+function motionVideoRequest(settings: MotionRefConfig, prompt: string, still: string): MotionVideoRequest {
+  const base = {
+    prompt,
+    seconds: settings.seconds,
+    aspect: "16:9" as const,
+    generateAudio: false as const,
+  };
+  if (settings.mode === "guide") {
+    if (settings.model !== "grok-imagine-video-1.5") {
+      throw new Error("Reference guidance needs grok-imagine-video-1.5. Check the quote before switching.");
+    }
+    const resolution = settings.resolution === "1080p" ? "720p" : settings.resolution;
+    return { ...base, model: settings.model, resolution, referenceImages: [still] };
+  }
+  if (settings.mode === "loop") {
+    if (settings.model !== "grok-imagine-video-1.5") {
+      throw new Error("A loop needs grok-imagine-video-1.5. Check the quote before switching.");
+    }
+    return { ...base, model: settings.model, resolution: settings.resolution, image: still, lastFrame: still };
+  }
+  return { ...base, model: settings.model, resolution: settings.resolution, image: still };
 }
 
 function mergeCandidates(kept: readonly string[], extras: readonly string[]): string[] {

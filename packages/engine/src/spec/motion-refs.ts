@@ -37,7 +37,9 @@ export interface MotionVideoRequest {
   seconds: number;
   resolution: MotionVideoResolution;
   aspect: "16:9";
-  referenceImages: readonly string[];
+  image?: string;
+  lastFrame?: string;
+  referenceImages?: readonly string[];
   generateAudio: false;
 }
 
@@ -279,6 +281,26 @@ export async function openMotionProvider(
   throw new Error("No Imagine provider is available.");
 }
 
+/** Paid API quote for a motion mode. The signed-in CLI does not use this amount. */
+export async function quoteMotionMode(
+  projectDir: string,
+  mode: "animate" | "guide" | "loop",
+): Promise<{ usd: number; line: string; model: MotionVideoModel; resolution: MotionVideoResolution }> {
+  const settings = loadConfig(projectDir).design.motionRefs;
+  const model: MotionVideoModel = mode === "animate" ? "grok-imagine-video-1.5-lite" : "grok-imagine-video-1.5";
+  const resolution: MotionVideoResolution =
+    mode === "guide" && settings.resolution === "1080p" ? "720p" : settings.resolution;
+  const prices = await loadAssets<PriceModule>("src/prices.ts");
+  const quote = prices.quoteJob({
+    kind: "video",
+    model,
+    resolution,
+    seconds: settings.seconds,
+    prompt: "motion mode quote",
+  });
+  return { usd: quote.usd, line: quote.line, model, resolution };
+}
+
 export async function motionQuoteFits(
   projectDir: string,
   req: { model: MotionVideoModel; resolution: MotionVideoResolution; seconds: number; prompt: string },
@@ -356,11 +378,17 @@ function wrapApiClient(
 ): MotionImagineClient {
   return {
     async startVideo(req, http) {
-      const referenceImages: string[] = [];
-      for (const source of req.referenceImages) {
-        referenceImages.push(await referenceToUri(projectDir, source, toDataUri));
+      const next: MotionVideoRequest = { ...req, generateAudio: false };
+      if (req.image !== undefined) next.image = await referenceToUri(projectDir, req.image, toDataUri);
+      if (req.lastFrame !== undefined) next.lastFrame = await referenceToUri(projectDir, req.lastFrame, toDataUri);
+      if (req.referenceImages !== undefined) {
+        const referenceImages: string[] = [];
+        for (const source of req.referenceImages) {
+          referenceImages.push(await referenceToUri(projectDir, source, toDataUri));
+        }
+        next.referenceImages = referenceImages;
       }
-      return client.startVideo({ ...req, referenceImages, generateAudio: false }, http);
+      return client.startVideo(next, http);
     },
     pollVideo(id, http) {
       return client.pollVideo(id, http);

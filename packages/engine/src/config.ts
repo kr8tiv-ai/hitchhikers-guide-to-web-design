@@ -128,6 +128,8 @@ export interface MotionRefConfig {
   resolution: MotionVideoResolution;
   /** How many motion clips one site may draft. */
   max: number;
+  /** animate uses Lite and a first frame. guide and loop use full 1.5. */
+  mode: "animate" | "guide" | "loop";
 }
 
 /**
@@ -232,7 +234,8 @@ const DESIGN_KEYS = ["minReferenceImages", "optical", "comps", "motionRefs", "co
 
 const COMP_KEYS = ["candidates", "model", "long"] as const;
 
-const MOTION_REF_KEYS = ["enabled", "model", "seconds", "resolution", "max"] as const;
+const MOTION_REF_KEYS = ["enabled", "model", "seconds", "resolution", "max", "mode"] as const;
+const MOTION_MODES = ["animate", "guide", "loop"] as const;
 
 const OPTICAL_KEYS = ["enabled", "baselineUnit", "centringTolerance"] as const;
 
@@ -607,6 +610,9 @@ function readMotionRefs(value: unknown): MotionRefConfig {
     max: Object.hasOwn(checked, "max")
       ? readIntInRange("design.motionRefs.max", rejectNull("design.motionRefs.max", checked.max), 0, 24)
       : defaults.max,
+    mode: Object.hasOwn(checked, "mode")
+      ? readEnum("design.motionRefs.mode", rejectNull("design.motionRefs.mode", checked.mode), MOTION_MODES)
+      : defaults.mode,
   };
 }
 
@@ -743,6 +749,7 @@ export function defaultConfig(): GuideConfig {
         seconds: 6,
         resolution: "480p",
         max: 3,
+        mode: "animate",
       },
       compare: {
         layoutMin: COMPARE_LAYOUT_MIN,

@@ -546,6 +546,7 @@ export {
   compsWaiting,
   draftComps,
   draftMotionRefs,
+  quoteMotionMode,
   isCompApproved,
   isCompView,
   listComps,

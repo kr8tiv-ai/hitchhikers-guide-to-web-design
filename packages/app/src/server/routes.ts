@@ -112,6 +112,7 @@ import {
   approveRender,
   compsWaiting,
   isCompView,
+  quoteMotionMode,
   redrawCompView,
   requestCompChange,
   resolveCompRedrawSelection,
@@ -2299,6 +2300,53 @@ async function handleApproveForm(
         }
       } catch (error: unknown) {
         const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That sketch did not save.";
+        const brief = readBriefDesk(projectDir);
+        if (mime === "application/json") {
+          sendJson(req, res, 400, { error: message });
+          return;
+        }
+        await deliverHtml(req, res, 400, renderApproveBrief(token, null, brief, message, projectDir), projectDir, token, false);
+        return;
+      }
+      res.writeHead(303, { location: "/approve" });
+      res.end();
+      return;
+    }
+    if (action === "motion-mode-quote" || action === "motion-mode") {
+      if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
+      try {
+        if (direction !== "animate" && direction !== "guide" && direction !== "loop") {
+          throw new Error("Pick a motion mode.");
+        }
+        const quote = await quoteMotionMode(projectDir, direction);
+        const quoteFile = path.join(projectDir, ".hitchhiker", "motion-mode-quote.json");
+        if (action === "motion-mode-quote") {
+          await mkdir(path.dirname(quoteFile), { recursive: true });
+          await writeFile(
+            quoteFile,
+            `${JSON.stringify({ mode: direction, usd: quote.usd, line: quote.line, model: quote.model, resolution: quote.resolution })}\n`,
+          );
+        } else {
+          if (!confirmSpend) throw new Error("Confirm the motion quote before switching models.");
+          const pending = JSON.parse(await readFile(quoteFile, "utf8")) as { mode?: string; usd?: number };
+          if (pending.mode !== direction) throw new Error("Show the quote for this motion mode first.");
+          const current = loadConfig(projectDir);
+          await saveConfig(projectDir, {
+            ...current,
+            design: {
+              ...current.design,
+              motionRefs: {
+                ...current.design.motionRefs,
+                mode: direction,
+                model: quote.model,
+                resolution: quote.resolution,
+              },
+            },
+          });
+          await unlink(quoteFile).catch(() => undefined);
+        }
+      } catch (error: unknown) {
+        const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That motion mode did not save.";
         const brief = readBriefDesk(projectDir);
         if (mime === "application/json") {
           sendJson(req, res, 400, { error: message });

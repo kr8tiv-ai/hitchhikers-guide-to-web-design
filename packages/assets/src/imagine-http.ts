@@ -241,12 +241,8 @@ export function startVideo(req: VideoRequest, deps: HttpDeps): Promise<{ id: str
     resolution: req.resolution,
   };
   if (req.aspect !== undefined) body.aspect_ratio = req.aspect;
-  if (req.lastFrame !== undefined) {
-    if (req.image !== undefined) body.image = { url: req.image };
-    body.last_frame = { url: req.lastFrame };
-  } else if (req.image !== undefined) {
-    body.image = req.image;
-  }
+  if (req.image !== undefined) body.image = { url: req.image };
+  if (req.lastFrame !== undefined) body.last_frame = { url: req.lastFrame };
   if (req.referenceImages !== undefined) {
     body.reference_images = req.referenceImages.map((url) => ({ url }));
   }
@@ -343,14 +339,28 @@ export function validateVideoRequest(req: VideoRequest): void {
   if (req.image !== undefined && req.referenceImages !== undefined) {
     throw new ImagineHttpError(0, "Imagine video cannot take a first-frame image and reference images together.");
   }
+  if (req.model === "grok-imagine-video-1.5-lite" && req.referenceImages !== undefined) {
+    throw new ImagineHttpError(0, "grok-imagine-video-1.5-lite cannot take reference images.");
+  }
+  if (req.model === "grok-imagine-video-1.5-lite" && req.lastFrame !== undefined) {
+    throw new ImagineHttpError(0, "grok-imagine-video-1.5-lite cannot pin a last frame.");
+  }
   if (req.image !== undefined) assertImageSource(req.image);
   if (req.lastFrame !== undefined) {
-    if (req.model === "grok-imagine-video") {
+    if (req.model !== "grok-imagine-video-1.5") {
       throw new ImagineHttpError(0, "Imagine last frame needs grok-imagine-video-1.5.");
     }
     assertImageSource(req.lastFrame);
   }
-  if (req.referenceImages !== undefined) assertReferenceImages(req.referenceImages);
+  if (req.referenceImages !== undefined) {
+    if (req.model !== "grok-imagine-video-1.5") {
+      throw new ImagineHttpError(0, "Imagine reference images need grok-imagine-video-1.5.");
+    }
+    if (req.resolution === "1080p") {
+      throw new ImagineHttpError(0, "Imagine reference guidance stays at 720p or below.");
+    }
+    assertReferenceImages(req.referenceImages);
+  }
 }
 
 function validateEditRequest(req: EditRequest): void {

@@ -71,6 +71,7 @@ interface VideoCall {
   referenceImages?: readonly string[];
   generateAudio?: boolean;
   image?: string;
+  lastFrame?: string;
 }
 
 function tempDir(): string {
@@ -251,6 +252,7 @@ test("design.motionRefs defaults and rejects unknown or out of range values", ()
     seconds: 6,
     resolution: "480p",
     max: 3,
+    mode: "animate",
   });
   const partial = parseConfig({ design: { minReferenceImages: 4 } });
   assert.deepEqual(partial.design.motionRefs, defaults);
@@ -282,13 +284,14 @@ test("only motion-led sections get clips, capped at max, from the approved comp"
     assert.deepEqual(written, [motionClipRel("/", "still-water"), motionClipRel("/", "the-shore")]);
     assert.equal(calls.length, 2);
     for (const call of calls) {
-      assert.deepEqual(call.referenceImages, [HOME_REF]);
+      assert.equal(call.image, HOME_REF);
+      assert.equal(call.referenceImages, undefined);
       assert.equal(call.generateAudio, false);
       assert.equal(call.model, "grok-imagine-video-1.5-lite");
       assert.equal(call.seconds, 6);
       assert.equal(call.resolution, "480p");
       assert.equal(call.aspect, "16:9");
-      assert.equal(call.image, undefined);
+      assert.equal(call.lastFrame, undefined);
     }
     const stillPrompt = readFileSync(projectPath(dir, motionClipRel("/", "still-water").replace(/\.mp4$/, ".prompt.txt")), "utf8");
     const shorePrompt = readFileSync(projectPath(dir, motionClipRel("/", "the-shore").replace(/\.mp4$/, ".prompt.txt")), "utf8");
@@ -562,8 +565,9 @@ test("grok-cli video instructions carry the approved comp path and audio off", a
     });
     assert.equal(instructions.length, 1);
     const instruction = instructions[0] ?? "";
-    assert.equal(instruction.includes("Use these reference images as video inputs:"), true);
+    assert.equal(instruction.includes("Use this first-frame image:"), true);
     assert.equal(instruction.includes(path.resolve(dir, HOME_REF)), true);
+    assert.equal(instruction.includes("Use these reference images as video inputs:"), false);
     assert.equal(instruction.includes("generate_audio: false"), true);
     const prompt = readFileSync(projectPath(dir, motionClipRel("/", "still-water").replace(/\.mp4$/, ".prompt.txt")), "utf8");
     assert.equal(prompt.includes("Direction:"), true);
@@ -605,13 +609,13 @@ test("the API path quotes the clip, sends the comp as a data URI, and keeps audi
     });
     assert.equal(calls.length, 1);
     const desktop = readFileSync(projectPath(dir, HOME_REF));
-    assert.deepEqual(calls[0]?.referenceImages, [`data:image/png;base64,${desktop.toString("base64")}`]);
+    assert.equal(calls[0]?.image, `data:image/png;base64,${desktop.toString("base64")}`);
+    assert.equal(calls[0]?.referenceImages, undefined);
     assert.equal(calls[0]?.generateAudio, false);
     assert.equal(calls[0]?.model, "grok-imagine-video-1.5-lite");
     assert.equal(calls[0]?.seconds, 6);
     assert.equal(calls[0]?.resolution, "480p");
     assert.equal(calls[0]?.aspect, "16:9");
-    assert.equal(calls[0]?.image, undefined);
     assert.deepEqual(fetched, ["https://cdn.example/motion.mp4"]);
     const spend = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "assets", "spend.json"), "utf8")) as {
       spentUsd: number;

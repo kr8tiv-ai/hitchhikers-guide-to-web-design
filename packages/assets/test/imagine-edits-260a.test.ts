@@ -377,7 +377,8 @@ test("the api provider edits when it is enabled", async () => {
           return [{ url: "https://cdn.example/edited.png" }];
         },
         async startVideo(req) {
-          assert.deepEqual(req.referenceImages, ["https://cdn.example/ref.png"]);
+          assert.equal(req.image, "https://cdn.example/still.png");
+          assert.equal(req.referenceImages, undefined);
           return { id: "job123" };
         },
         async pollVideo() {
@@ -396,7 +397,8 @@ test("the api provider edits when it is enabled", async () => {
       prompt: PROMPT,
       seconds: 6,
       resolution: "480p",
-      referenceImages: ["https://cdn.example/ref.png"],
+      image: "https://cdn.example/still.png",
+      generateAudio: false,
     });
     assert.deepEqual(started, { id: "job123" });
   } finally {
@@ -442,7 +444,7 @@ test("grok-cli edit puts absolute reference paths in the instruction and saves t
   }
 });
 
-test("grok-cli video instructions name reference paths and refuse a first frame with them", async () => {
+test("grok-cli animate names the first-frame file and refuse a first frame with references", async () => {
   const dir = tempDir();
   try {
     let prompts = 0;
@@ -450,7 +452,7 @@ test("grok-cli video instructions name reference paths and refuse a first frame 
       prompts += 1;
       const promptFile = request.args[request.args.indexOf("--prompt-file") + 1] ?? "";
       const text = readFileSync(promptFile, "utf8");
-      assert.match(text, /Use these reference images as video inputs: /);
+      assert.match(text, /Use this first-frame image: /);
       assert.ok(text.includes(path.resolve(dir, "reference/renders/home.png")));
       const destLine = text.split("\n").find((line) => line.startsWith("Save the video bytes to ")) ?? "";
       writeFileSync(destLine.replace(/^Save the video bytes to /, ""), Buffer.from("video"));
@@ -462,7 +464,7 @@ test("grok-cli video instructions name reference paths and refuse a first frame 
       prompt: "A slow push in.",
       seconds: 6,
       resolution: "480p",
-      referenceImages: ["reference/renders/home.png"],
+      image: "reference/renders/home.png",
       generateAudio: false,
     });
     assert.ok(started);
@@ -617,4 +619,82 @@ test("an edit quote is the output price plus one input price per source", () => 
       }),
     /Unknown Imagine model/,
   );
+});
+
+test("video contract sends image objects for animate, guide, and loop", async () => {
+  const animate = scripted([json(200, { request_id: "lite" })]);
+  await startVideo(
+    {
+      model: "grok-imagine-video-1.5-lite",
+      prompt: PROMPT,
+      image: "https://cdn.example/still.png",
+      seconds: 6,
+      resolution: "480p",
+      generateAudio: false,
+    },
+    httpDeps(animate.fetchImpl),
+  );
+  const animateBody = JSON.parse(animate.calls[0]?.body ?? "{}") as Record<string, unknown>;
+  assert.deepEqual(animateBody.image, { url: "https://cdn.example/still.png" });
+  assert.equal(animateBody.generate_audio, false);
+  assert.equal(animateBody.reference_images, undefined);
+  assert.equal(typeof animateBody.image, "object");
+
+  const guide = scripted([json(200, { request_id: "guide" })]);
+  await startVideo(
+    {
+      model: "grok-imagine-video-1.5",
+      prompt: PROMPT,
+      referenceImages: ["https://cdn.example/still.png"],
+      seconds: 6,
+      resolution: "720p",
+      generateAudio: false,
+    },
+    httpDeps(guide.fetchImpl),
+  );
+  const guideBody = JSON.parse(guide.calls[0]?.body ?? "{}") as Record<string, unknown>;
+  assert.deepEqual(guideBody.reference_images, [{ url: "https://cdn.example/still.png" }]);
+  assert.equal(guideBody.image, undefined);
+  assert.equal(guideBody.generate_audio, false);
+
+  const loop = scripted([json(200, { request_id: "loop" })]);
+  await startVideo(
+    {
+      model: "grok-imagine-video-1.5",
+      prompt: PROMPT,
+      image: "https://cdn.example/still.png",
+      lastFrame: "https://cdn.example/still.png",
+      seconds: 6,
+      resolution: "480p",
+      generateAudio: false,
+    },
+    httpDeps(loop.fetchImpl),
+  );
+  const loopBody = JSON.parse(loop.calls[0]?.body ?? "{}") as Record<string, unknown>;
+  assert.deepEqual(loopBody.image, { url: "https://cdn.example/still.png" });
+  assert.deepEqual(loopBody.last_frame, { url: "https://cdn.example/still.png" });
+  assert.equal(loopBody.generate_audio, false);
+
+  let calls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    calls += 1;
+    throw new Error("fetch must not run");
+  };
+  await rejectsHttp(
+    () =>
+      startVideo(
+        {
+          model: "grok-imagine-video-1.5-lite",
+          prompt: PROMPT,
+          referenceImages: ["https://cdn.example/still.png"],
+          seconds: 6,
+          resolution: "480p",
+        },
+        httpDeps(fetchImpl),
+      ),
+    (error) => {
+      assert.match(error.message, /reference images/);
+    },
+  );
+  assert.equal(calls, 0);
 });

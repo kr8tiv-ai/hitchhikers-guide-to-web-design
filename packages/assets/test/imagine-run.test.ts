@@ -298,7 +298,7 @@ test("startVideo maps duration and request_id", async () => {
   assert.equal(body.seconds, undefined);
   assert.equal(body.resolution, "720p");
   assert.equal(body.aspect_ratio, "16:9");
-  assert.equal(body.image, "https://cdn.example/still.png");
+  assert.deepEqual(body.image, { url: "https://cdn.example/still.png" });
   assert.equal(call.authorization, `Bearer ${KEY}`);
   assert.equal(call.body.includes(KEY), false);
 });
