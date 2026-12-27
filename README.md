@@ -11,13 +11,14 @@
 
 **Don't Panic.** A free, open-source, spec-driven website builder that interviews you like the world's best brand agency,<br>then builds Awwwards-level sites with Grok 4.7.
 
-[![License: MIT](docs/assets/badges/license.png)](LICENSE)
-[![Built for Grok 4.7](docs/assets/badges/grok.png)](https://x.ai)
-[![Spec-driven](docs/assets/badges/spec.png)](#built-on-gsd)
-[![Status: alpha](docs/assets/badges/status.png)](#roadmap)
-[![CI](docs/assets/badges/ci.png)](https://github.com/kr8tiv-ai/hitchhikers-guide-to-web-design/actions/workflows/ci.yml)
+[![License: MIT](docs/assets/badges/license.svg)](LICENSE)
+[![Built for Grok 4.7](docs/assets/badges/grok.svg)](https://x.ai)
+[![Spec-driven](docs/assets/badges/spec.svg)](#built-on-gsd)
+[![Status: alpha](docs/assets/badges/status.svg)](#roadmap)
+[![CI](https://github.com/kr8tiv-ai/hitchhikers-guide-to-web-design/actions/workflows/ci.yml/badge.svg)](https://github.com/kr8tiv-ai/hitchhikers-guide-to-web-design/actions/workflows/ci.yml)
 <br>
-[![Currently being built by the AI it describes](docs/assets/badges/crew.png)](#roadmap)
+[![Currently being built by the AI it describes](docs/assets/badges/crew.svg)](#roadmap)
+[![Roadmap: where we are](docs/assets/badges/roadmap.svg)](#where-were-at-vs-where-were-going)
 
 <br>
 
