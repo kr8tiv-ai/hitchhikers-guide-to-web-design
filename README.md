@@ -512,6 +512,7 @@ A local tarball can be built and inspected. The steps, the 25 MB cap, and the di
 | `hh install` | Copy skills, agents, hooks, and rules into `.grok`. |
 | `hh app` | Local dashboard. `/hh-dashboard` is this command. |
 | `hh assets` | Imagine and 3D under the cap. `run` accepts `--yes` and ignores it. The billed path runs when you ask for `run` and a key is set. |
+| `hh imagine` | Scene and transition blueprints. Paid draws print a quote and wait for `--yes`. |
 | `hh tools` | Search or install. Install needs a yes. |
 | `hh mostly-harmless` | Gates and jury. The CLI rejects `--yes`. |
 | `hh elevate` | One Elevate round. A pick needs the user's yes. The phase lock has to be on the build, or already on Elevate, before the round starts. An earlier step stops the command with a plain sentence, and no pick is written. |
@@ -903,6 +904,21 @@ hh assets import --project <dir> --file <path>
 ```
 
 `--project` is required. `import` requires at least one `--file`. `--yes` is accepted on `run` and ignored. There is no separate confirm. The xAI path is billed per use when you ask for `run` and a key is set. `--cassette` is the same opt-in as `hh app`. `--help` and `-h` print the usage and exit 0.
+
+### hh imagine
+
+```text
+hh imagine status --project <dir>
+hh imagine refs add --project <dir> --file <path> --role inspiration|verbatim
+hh imagine lineup --project <dir>
+hh imagine scenes quote|generate --project <dir>
+hh imagine scenes generate --project <dir> --yes
+hh imagine transitions quote|generate --project <dir>
+hh imagine transitions generate --project <dir> --yes
+hh imagine export --project <dir>
+```
+
+`--project` is required. Scene and transition draws print a cost estimate and refuse until `--yes`. The hero is drawn first. Later sections wait until that hero is locked. Approvals stay manual. The export writes `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, and numbered prompts for Grok Build. The key stays in `XAI_API_KEY` or the OS keychain. [docs/imagine-blueprints.md](docs/imagine-blueprints.md) is the full path.
 
 ### hh tools
 

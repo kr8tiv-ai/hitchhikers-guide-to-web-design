@@ -4,6 +4,8 @@ The pictures come before the queue. Imagine draws a few sketches of each primary
 
 The draw on the desk uses the Grok CLI you are already signed in to. It does not need an API key. The prices later in this page are only for the billed API path, and only after you turn that path on. Where a key may live is in [secrets.md](secrets.md).
 
+Section scenes, transition clips, and the Grok Build `spec/` package are in [imagine-blueprints.md](imagine-blueprints.md).
+
 ## The flow
 
 1. The interview, the brand kit, and the style guide come first. Approving the style guide needs a picked direction and the reference images the project asks for. Once `DESIGN.md` is locked, that approval asks Imagine to draw. It does not start the queue.

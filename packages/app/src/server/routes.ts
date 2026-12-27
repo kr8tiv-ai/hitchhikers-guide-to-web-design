@@ -116,6 +116,20 @@ import {
   requestCompChange,
   saveReferenceUpload,
   saveRenderUpload,
+  addOwnerReferenceBytes,
+  addSceneCandidateBytes,
+  approveScene,
+  approveTransition,
+  chooseHandoverFallback,
+  drawBlueprintScenes,
+  drawBlueprintTransitions,
+  exportBlueprintSpec,
+  isOwnerReferenceRole,
+  moveLineupSection,
+  removeLineupSection,
+  setSeamPrompt,
+  tweakBlueprintScene,
+  upsertLineupSection,
 } from "@hitchhiker/engine";
 import {
   ANSWER_HINT,
@@ -223,6 +237,7 @@ import {
   contentLengthExceeds,
   parseMultipart,
   parseMultipartFiles,
+  parseMultipartForm,
   plateExtension,
   readCapped,
   saveAttachParts,
@@ -1052,6 +1067,10 @@ async function handlePost(
   }
   if (pathname === "/api/comp-upload") {
     await handleCompUpload(req, res, token, projectDir);
+    return;
+  }
+  if (pathname === "/api/blueprint-upload") {
+    await handleBlueprintUpload(req, res, token, projectDir);
     return;
   }
   const header = req.headers["x-hh-csrf"];
@@ -1891,6 +1910,57 @@ async function handleCompUpload(
   res.end();
 }
 
+async function handleBlueprintUpload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  token: string,
+  projectDir: string,
+): Promise<void> {
+  const csrf = queryValue(req.url ?? "", "csrf");
+  if (csrf === null || !tokensMatch(token, csrf)) {
+    sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
+    return;
+  }
+  const body = await readUploadBody(req, res);
+  if (body === null) return;
+  const type = headerOne(req.headers["content-type"]);
+  const parsed = parseMultipartForm(body, type);
+  if ("error" in parsed) {
+    sendJson(req, res, 400, { error: parsed.error });
+    return;
+  }
+  const part = parsed.files[0];
+  if (part === undefined) {
+    sendJson(req, res, 400, { error: "Upload is missing a file." });
+    return;
+  }
+  const ext = path.extname(part.filename).toLowerCase();
+  if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg" && ext !== ".webp") {
+    sendJson(req, res, 415, { error: "Upload a png, jpg, or webp image." });
+    return;
+  }
+  if (!(await allowDeskMove(req, res, "application/json", token, projectDir, "design"))) return;
+  try {
+    const kind = queryValue(req.url ?? "", "kind") ?? "";
+    if (kind === "reference") {
+      const role = parsed.fields.role ?? "inspiration";
+      if (!isOwnerReferenceRole(role)) throw new Error("A reference is either inspiration or must appear.");
+      addOwnerReferenceBytes(projectDir, part.filename, part.data, role, parsed.fields.notes ?? "");
+    } else if (kind === "scene") {
+      const section = queryValue(req.url ?? "", "section") ?? "";
+      addSceneCandidateBytes(projectDir, section, part.data, ext);
+    } else {
+      throw new Error("That upload is not a blueprint file.");
+    }
+  } catch (error: unknown) {
+    const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That upload did not save.";
+    sendJson(req, res, 400, { error: message });
+    return;
+  }
+  res.writeHead(303, { location: "/approve" });
+  res.end();
+}
+
 async function readUploadBody(
   req: IncomingMessage,
   res: ServerResponse,
@@ -2029,6 +2099,13 @@ async function handleApproveForm(
   let candidate = "";
   let changes = "";
   let sectionId = "";
+  let confirmSpend = false;
+  let seamFrom = "";
+  let seamTo = "";
+  let resolution = "";
+  let direction = "";
+  let lineupTitle = "";
+  let lineupPurpose = "";
   let momentIds: string[] = [];
   if (mime === "application/json") {
     try {
@@ -2041,6 +2118,13 @@ async function handleApproveForm(
         if (typeof body.candidate === "string") candidate = body.candidate;
         if (typeof body.changes === "string") changes = body.changes;
         if (typeof body.section === "string") sectionId = body.section;
+        if (typeof body.from === "string") seamFrom = body.from;
+        if (typeof body.to === "string") seamTo = body.to;
+        if (typeof body.resolution === "string") resolution = body.resolution;
+        if (typeof body.direction === "string") direction = body.direction;
+        if (typeof body.title === "string") lineupTitle = body.title;
+        if (typeof body.purpose === "string") lineupPurpose = body.purpose;
+        confirmSpend = body.confirm === true || body.confirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
         momentIds = momentList(body.moment);
       }
@@ -2057,6 +2141,13 @@ async function handleApproveForm(
     candidate = params.get("candidate") ?? "";
     changes = params.get("changes") ?? "";
     sectionId = params.get("section") ?? "";
+    seamFrom = params.get("from") ?? "";
+    seamTo = params.get("to") ?? "";
+    resolution = params.get("resolution") ?? "";
+    direction = params.get("direction") ?? "";
+    lineupTitle = params.get("title") ?? "";
+    lineupPurpose = params.get("purpose") ?? "";
+    confirmSpend = params.get("confirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
     momentIds = params.getAll("moment");
   }
@@ -2198,6 +2289,85 @@ async function handleApproveForm(
         }
       } catch (error: unknown) {
         const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That sketch did not save.";
+        const brief = readBriefDesk(projectDir);
+        if (mime === "application/json") {
+          sendJson(req, res, 400, { error: message });
+          return;
+        }
+        await deliverHtml(req, res, 400, renderApproveBrief(token, null, brief, message, projectDir), projectDir, token, false);
+        return;
+      }
+      res.writeHead(303, { location: "/approve" });
+      res.end();
+      return;
+    }
+    if (
+      action === "lineup-move" ||
+      action === "lineup-add" ||
+      action === "lineup-update" ||
+      action === "lineup-remove" ||
+      action === "scenes-generate" ||
+      action === "scene-approve" ||
+      action === "scene-tweak" ||
+      action === "transitions-generate" ||
+      action === "transition-approve" ||
+      action === "transition-prompt" ||
+      action === "transition-fallback" ||
+      action === "blueprint-export"
+    ) {
+      if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
+      try {
+        if (action === "lineup-move") {
+          if (direction !== "up" && direction !== "down") throw new Error("Move the section up or down.");
+          moveLineupSection(projectDir, sectionId, direction);
+        } else if (action === "lineup-add") {
+          if (sectionId.trim() === "") throw new Error("Name the new section.");
+          upsertLineupSection(projectDir, {
+            id: sectionId,
+            title: lineupTitle.trim() === "" ? sectionId : lineupTitle,
+            purpose: lineupPurpose,
+          });
+        } else if (action === "lineup-update") {
+          if (sectionId.trim() === "") throw new Error("That section is not on the desk.");
+          upsertLineupSection(projectDir, {
+            id: sectionId,
+            title: lineupTitle.trim() === "" ? sectionId : lineupTitle,
+            purpose: lineupPurpose,
+          });
+        } else if (action === "lineup-remove") {
+          if (sectionId.trim() === "") throw new Error("That section is not on the desk.");
+          removeLineupSection(projectDir, sectionId);
+        } else if (action === "scenes-generate") {
+          if (!confirmSpend) throw new Error("Confirm the scene spend before Imagine draws.");
+          await drawBlueprintScenes(projectDir, {
+            confirmed: true,
+            ...(sectionId.trim() === "" ? {} : { sectionId }),
+          });
+        } else if (action === "scene-approve") {
+          if (candidate.trim() === "") throw new Error("Pick a scene first.");
+          approveScene(projectDir, sectionId, candidate);
+        } else if (action === "scene-tweak") {
+          if (!confirmSpend) throw new Error("Confirm the tweak spend before Imagine draws.");
+          await tweakBlueprintScene(projectDir, sectionId, candidate, changes, { confirmed: true });
+        } else if (action === "transitions-generate") {
+          if (!confirmSpend) throw new Error("Confirm the transition spend before Imagine draws.");
+          await drawBlueprintTransitions(projectDir, {
+            confirmed: true,
+            ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
+            ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
+          });
+        } else if (action === "transition-approve") {
+          if (candidate.trim() === "") throw new Error("Pick a transition first.");
+          approveTransition(projectDir, seamFrom, seamTo, candidate);
+        } else if (action === "transition-prompt") {
+          setSeamPrompt(projectDir, seamFrom, seamTo, changes);
+        } else if (action === "transition-fallback") {
+          chooseHandoverFallback(projectDir, seamFrom, seamTo);
+        } else {
+          exportBlueprintSpec(projectDir);
+        }
+      } catch (error: unknown) {
+        const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That blueprint step did not save.";
         const brief = readBriefDesk(projectDir);
         if (mime === "application/json") {
           sendJson(req, res, 400, { error: message });
@@ -4922,9 +5092,16 @@ async function sketchBytes(
 ): Promise<{ type: string; bytes: Buffer } | null> {
   if (fileParam.includes("\0") || fileParam.includes("\\") || fileParam.includes("..")) return null;
   const rel = fileParam.replace(/^\/+/, "");
-  if (!rel.startsWith("reference/") || rel.includes("//")) return null;
   const type = SKETCH_TYPES[path.extname(rel).toLowerCase()];
   if (type === undefined) return null;
+  if (rel.startsWith("references/") && !rel.includes("//")) {
+    const rest = rel.slice("references/".length);
+    if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest) || rest.includes("/")) return null;
+    const bytes = await readInside(path.join(projectDir, "references"), rest);
+    if (bytes === null) return null;
+    return { type, bytes };
+  }
+  if (!rel.startsWith("reference/") || rel.includes("//")) return null;
   const rest = rel.slice("reference/".length);
   if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest)) return null;
   const bytes = await readInside(path.join(projectDir, "reference"), rest);

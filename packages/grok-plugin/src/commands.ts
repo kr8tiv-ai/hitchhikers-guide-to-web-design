@@ -16,6 +16,7 @@ export const COMMANDS: readonly HhCommand[] = [
   { name: "install", skillDir: "", cli: ["install"], sideEffect: false },
   { name: "app", skillDir: "hh-dashboard", cli: ["app"], sideEffect: false },
   { name: "assets", skillDir: "hh-assets", cli: ["assets"], sideEffect: true },
+  { name: "imagine", skillDir: "", cli: ["imagine"], sideEffect: false },
   { name: "tools", skillDir: "", cli: ["tools"], sideEffect: false },
   { name: "mostly-harmless", skillDir: "hh-mostly-harmless", cli: ["mostly-harmless"], sideEffect: false },
   { name: "elevate", skillDir: "hh-elevate", cli: ["elevate"], sideEffect: false },

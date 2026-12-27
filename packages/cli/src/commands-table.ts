@@ -14,6 +14,7 @@ export const IMPLEMENTED_COMMANDS = [
   "install",
   "app",
   "assets",
+  "imagine",
   "tools",
   "mostly-harmless",
   "elevate",

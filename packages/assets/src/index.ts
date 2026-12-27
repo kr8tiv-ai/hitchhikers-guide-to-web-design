@@ -58,8 +58,26 @@ export type {
   VideoRequest,
   VideoResolution,
 } from "./imagine-http.ts";
+
 export { quoteEdit } from "./prices.ts";
 export type { EditJob } from "./prices.ts";
+export {
+  SCENE_MODEL,
+  TRANSITION_MODEL,
+  generateSceneBatch,
+  generateTransitionBatch,
+  quoteSceneBatch,
+  quoteSceneTweak,
+  quoteTransitionBatch,
+  scenePrompt,
+  tweakSceneOption,
+} from "./blueprint-generate.ts";
+export type {
+  BlueprintGenerateDeps,
+  BlueprintQuote,
+  SceneDrawResult,
+  TransitionDrawResult,
+} from "./blueprint-generate.ts";
 export { RealSubjectError, planBatch, readSpend, recordSpend, runBatch, spendFile } from "./imagine-run.ts";
 export {
   ImagineHandsBack,

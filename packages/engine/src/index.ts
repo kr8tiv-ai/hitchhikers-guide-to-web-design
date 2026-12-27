@@ -167,6 +167,101 @@ export type { AnswerRecord } from "./required.ts";
 export { InterviewError, emitDesignStages, openInterview, readRevisitId, writeRevisitId } from "./interview.ts";
 export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
 export { writeDesignLock } from "./spec/design-lock.ts";
+export {
+  OWNER_REFERENCES_DIR,
+  OWNER_REFERENCES_INDEX,
+  OwnerReferenceError,
+  addOwnerReference,
+  addOwnerReferenceBytes,
+  isOwnerReferenceRole,
+  listOwnerReferences,
+  ownerReferenceFiles,
+  rankedOwnerReferenceFiles,
+  removeOwnerReference,
+  updateOwnerReference,
+} from "./spec/owner-references.ts";
+export type { OwnerReference, OwnerReferenceIndex, OwnerReferenceRole } from "./spec/owner-references.ts";
+export {
+  SECTION_LINEUP_REL,
+  SectionLineupError,
+  ensureSectionLineup,
+  isSafeSectionId,
+  moveLineupSection,
+  parseSectionLineup,
+  readSectionLineup,
+  removeLineupSection,
+  renderSectionLineup,
+  seedFromSitemap,
+  upsertLineupSection,
+  writeSectionLineup,
+} from "./spec/section-lineup.ts";
+export type { LineupSection } from "./spec/section-lineup.ts";
+export {
+  BLUEPRINTS_REL,
+  BlueprintError,
+  MAX_IMAGINE_SOURCES,
+  SCENE_OPTIONS_DEFAULT,
+  SCENE_OPTIONS_MAX,
+  TRANSITION_OPTIONS,
+  TRANSITION_SECONDS,
+  addSceneCandidateBytes,
+  approveScene,
+  approveTransition,
+  assertReadyForSceneGeneration,
+  assertReadyForTransitionGeneration,
+  blueprintStatusLines,
+  blueprintsReadyForExport,
+  chooseHandoverFallback,
+  defaultSeamPrompt,
+  estimateSceneBatch,
+  estimateTransitionBatch,
+  readBlueprints,
+  recordSceneCandidates,
+  recordSeamCandidates,
+  sceneApprovalHolds,
+  sceneApprovedRel,
+  sceneCandidateRel,
+  sceneSourcesFor,
+  sectionsForSceneDraw,
+  sceneUploadRel,
+  seamApprovalHolds,
+  setSceneOptions,
+  setSeamPrompt,
+  setTransitionResolution,
+  syncBlueprintLineup,
+  transitionApprovedRel,
+  transitionCandidateRel,
+  writeBlueprints,
+} from "./spec/scene-blueprints.ts";
+export type {
+  BlueprintCandidate,
+  BlueprintFile,
+  SceneApproval,
+  SceneSectionState,
+  SeamApproval,
+  SeamLockKind,
+  SeamState,
+  TransitionResolution,
+} from "./spec/scene-blueprints.ts";
+export {
+  SPEC_DESIGN_REL,
+  SPEC_DIR,
+  SPEC_MD_REL,
+  SPEC_PROMPTS_DIR,
+  SPEC_STACK_REL,
+  exportBlueprintSpec,
+  readExportedSpec,
+} from "./spec/blueprint-export.ts";
+export type { BlueprintExport } from "./spec/blueprint-export.ts";
+export {
+  drawBlueprintScenes,
+  drawBlueprintTransitions,
+  quoteBlueprintScenes,
+  quoteBlueprintTransitions,
+  quoteBlueprintTweak,
+  tweakBlueprintScene,
+} from "./spec/blueprint-draw.ts";
+export type { BlueprintDrawDeps, BlueprintQuoteView } from "./spec/blueprint-draw.ts";
 export { VISUAL_CONSTITUTION_REL, constitutionBlock, renderVisualConstitution } from "./spec/visual-constitution.ts";
 export { COMP_MATCH_PREFIX, COMP_OPEN_LINE, VISUAL_TRUTH_REL, visualTruthForPrompt, writeVisualTruth } from "./spec/visual-truth.ts";
 export type { DesignBuildGate, DesignStageName } from "./spec/design-stages.ts";

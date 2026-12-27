@@ -10,6 +10,9 @@
  * Edits post to /v1/images/edits. One source is `image`. Two to five
  * sources are `images`. Reference-to-video sends `reference_images` and
  * cannot be combined with a first-frame image.
+ * A pinned last frame sends `last_frame` as `{ url }`. When a last frame
+ * is set, `image` is also sent as `{ url }` so the clip interpolates
+ * between the two locked scenes. Classic grok-imagine-video rejects last_frame.
  *
  * Polling waits 2 seconds, then doubles up to 30 seconds, and stops after
  * 10 minutes of waiting. That cadence is the one this prompt sets. The doc
@@ -94,6 +97,8 @@ export interface VideoRequest {
   model: string;
   prompt: string;
   image?: string;
+  /** Exact last frame. grok-imagine-video-1.5 only. Combines with `image`. */
+  lastFrame?: string;
   /** Style references. Cannot be combined with `image`. At most five. */
   referenceImages?: readonly string[];
   seconds: number;
@@ -236,7 +241,12 @@ export function startVideo(req: VideoRequest, deps: HttpDeps): Promise<{ id: str
     resolution: req.resolution,
   };
   if (req.aspect !== undefined) body.aspect_ratio = req.aspect;
-  if (req.image !== undefined) body.image = req.image;
+  if (req.lastFrame !== undefined) {
+    if (req.image !== undefined) body.image = { url: req.image };
+    body.last_frame = { url: req.lastFrame };
+  } else if (req.image !== undefined) {
+    body.image = req.image;
+  }
   if (req.referenceImages !== undefined) {
     body.reference_images = req.referenceImages.map((url) => ({ url }));
   }
@@ -334,6 +344,12 @@ export function validateVideoRequest(req: VideoRequest): void {
     throw new ImagineHttpError(0, "Imagine video cannot take a first-frame image and reference images together.");
   }
   if (req.image !== undefined) assertImageSource(req.image);
+  if (req.lastFrame !== undefined) {
+    if (req.model === "grok-imagine-video") {
+      throw new ImagineHttpError(0, "Imagine last frame needs grok-imagine-video-1.5.");
+    }
+    assertImageSource(req.lastFrame);
+  }
   if (req.referenceImages !== undefined) assertReferenceImages(req.referenceImages);
 }
 

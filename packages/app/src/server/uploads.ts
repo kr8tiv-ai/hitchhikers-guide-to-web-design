@@ -222,6 +222,54 @@ export function parseMultipart(
   return all.files[0] ?? { error: "Upload is missing a file." };
 }
 
+/** File parts plus plain text fields. Used when a form sends both. */
+export function parseMultipartForm(
+  body: Buffer,
+  contentType: string,
+): { files: UploadPart[]; fields: Record<string, string> } | { error: string } {
+  const matched = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+  const boundary = (matched?.[1] ?? matched?.[2] ?? "").trim();
+  if (boundary.length === 0 || boundary.length > 200) {
+    return { error: "Upload is missing a multipart boundary." };
+  }
+  const marker = Buffer.from(`--${boundary}`);
+  let pos = body.indexOf(marker);
+  if (pos < 0) return { error: "Upload body is not multipart." };
+  pos += marker.length;
+  const files: UploadPart[] = [];
+  const fields: Record<string, string> = {};
+  while (pos < body.length) {
+    const at = body[pos];
+    const nextByte = body[pos + 1];
+    if (at === 45 && nextByte === 45) break;
+    if (at === 13 && nextByte === 10) pos += 2;
+    const headerEnd = body.indexOf("\r\n\r\n", pos);
+    if (headerEnd < 0) return { error: "Upload part is missing headers." };
+    const headers = body.subarray(pos, headerEnd).toString("utf8");
+    const dataStart = headerEnd + 4;
+    const next = body.indexOf(Buffer.from(`\r\n--${boundary}`), dataStart);
+    if (next < 0) return { error: "Upload part is truncated." };
+    const filename = dispositionFilename(headers);
+    if (filename !== null) {
+      files.push({ filename, mime: partMime(headers), data: body.subarray(dataStart, next) });
+    } else {
+      const name = dispositionName(headers);
+      if (name !== null) fields[name] = body.subarray(dataStart, next).toString("utf8");
+    }
+    pos = next + 2 + marker.length;
+  }
+  if (files.length === 0) return { error: "Upload is missing a file." };
+  return { files, fields };
+}
+
+function dispositionName(headers: string): string | null {
+  const quoted = /name="([^"]*)"/i.exec(headers);
+  const raw = quoted?.[1];
+  if (raw === undefined) return null;
+  const name = raw.trim();
+  return name.length === 0 ? null : name;
+}
+
 function dispositionFilename(headers: string): string | null {
   const quoted = /filename="([^"]*)"/i.exec(headers);
   const bare = /filename=([^;\r\n]+)/i.exec(headers);
