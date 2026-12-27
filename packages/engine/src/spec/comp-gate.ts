@@ -6,7 +6,7 @@
  * Prompts with no page, and pages with no approved sketch, skip with a logged reason.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateJson, type JsonSchema } from "../ai/schema-validate.ts";
@@ -18,6 +18,7 @@ import {
   approvedCompViews,
   approvedSectionClips,
   compRoutesForSection,
+  compSlug,
   type ApprovedCompView,
   type CompView,
 } from "./comps.ts";
@@ -137,7 +138,7 @@ export interface CompGateDeps {
   preview?: (projectDir: string) => Promise<CompPreviewSession>;
   recordMotion?: (req: CompMotionRequest) => Promise<{ video: string }>;
   ffmpeg?: () => Promise<boolean>;
-  extractFrames?: (video: string, outDir: string, count: number) => Promise<string[]>;
+  extractFrames?: (video: string, outDir: string, count: number, loop?: boolean) => Promise<string[]>;
   contactSheet?: (frames: string[], out: string) => Promise<void>;
   rerun?: (turn: CompFixTurn) => Promise<void>;
   now?: () => Date;
@@ -176,7 +177,9 @@ interface BrowserDeps {
   preview: (projectDir: string) => Promise<CompPreviewSession>;
   recordMotion: (req: CompMotionRequest) => Promise<{ video: string }>;
   ffmpeg: () => Promise<boolean>;
-  extractFrames: (video: string, outDir: string, count: number) => Promise<string[]>;
+  extractFrames: (video: string, outDir: string, count: number, loop?: boolean) => Promise<string[]>;
+  begin?: () => Promise<void>;
+  end?: () => Promise<void>;
   contactSheet: (frames: string[], out: string) => Promise<void>;
 }
 
@@ -428,8 +431,10 @@ async function importBrowserDeps(): Promise<BrowserDeps> {
       timeoutMs: number;
     }): Promise<{ video: string }>;
     ffmpegOnPath(): Promise<boolean>;
-    extractFrames(video: string, outDir: string, count: number): Promise<string[]>;
+    extractFrames(video: string, outDir: string, count: number, options?: { loop?: boolean }): Promise<string[]>;
     writeMotionSheet(frames: string[], out: string, label?: string): Promise<void>;
+    beginCompareRun(): Promise<void>;
+    endCompareRun(): Promise<void>;
   };
   const deploy = (await import(pathToFileURL(packagedModule("deploy", "src/preview.ts")).href)) as {
     openPreview(req: { projectDir: string; outputDir: string }): Promise<CompPreviewSession>;
@@ -457,8 +462,10 @@ async function importBrowserDeps(): Promise<BrowserDeps> {
         timeoutMs: req.timeoutMs,
       }),
     ffmpeg: () => qa.ffmpegOnPath(),
-    extractFrames: (video, outDir, count) => qa.extractFrames(video, outDir, count),
+    extractFrames: (video, outDir, count, loop) => qa.extractFrames(video, outDir, count, loop === true ? { loop: true } : {}),
     contactSheet: (frames, out) => qa.writeMotionSheet(frames, out, "COMP then BUILD"),
+    begin: () => qa.beginCompareRun(),
+    end: () => qa.endCompareRun(),
   };
 }
 
@@ -564,49 +571,59 @@ async function reviewMotion(
   floors: CompareConfig,
   deps: CompGateDeps,
   browser: BrowserDeps,
-): Promise<CompFault[]> {
+): Promise<{ faults: CompFault[]; sheets: string[] }> {
   const clips = approvedSectionClips(projectDir, route, sectionId);
-  if (clips.length === 0) return [];
+  if (clips.length === 0) return { faults: [], sheets: [] };
   const record = deps.recordMotion ?? browser.recordMotion;
   if (deps.recordMotion === undefined && deps.shoot !== undefined) {
     note(deps, "Skipped the motion compare. Recording is not connected.");
-    return [];
+    return { faults: [], sheets: [] };
   }
   const ffmpeg = deps.ffmpeg ?? browser.ffmpeg;
   const hasFfmpeg = await ffmpeg();
   if (!hasFfmpeg) {
     note(deps, "Skipped the motion compare. ffmpeg is not on PATH.");
-    return [];
+    return { faults: [], sheets: [] };
   }
   const extract = deps.extractFrames ?? browser.extractFrames;
   const sheet = deps.contactSheet ?? browser.contactSheet;
   const review = deps.think ?? ((req: CompThinkRequest) => productionThink(projectDir, req));
   const long = views.find((view) => view.view === "desktop-long");
   const longHeight = long?.viewport[1] ?? LONG_HEIGHT;
-  const seconds = loadConfig(projectDir).design.motionRefs.seconds;
+  const motion = loadConfig(projectDir).design.motionRefs;
+  const seconds = motion.seconds;
+  const recordedSeconds = Math.min(10, seconds);
+  if (seconds > recordedSeconds) {
+    note(deps, "The motion compare is partial. The recording stops at 10 seconds.");
+  }
+  const loop = motion.mode === "loop";
   const faults: CompFault[] = [];
+  const sheets: string[] = [];
   const limited = clips.slice(0, 3);
   for (const clip of limited) {
-    const outDir = path.join(projectDir, compareDir(promptId), "motion-frames", clip.sectionId);
+    const outDir = path.join(projectDir, compareDir(promptId), compSlug(route), clip.sectionId, "record");
+    rmSync(outDir, { recursive: true, force: true });
+    mkdirSync(outDir, { recursive: true });
     const recorded = await withTimeout(
       record({
         url,
         route,
         ...(sectionId === undefined ? {} : { sectionId }),
-        seconds: Math.min(10, seconds),
+        seconds: recordedSeconds,
         ...(clip.band === undefined ? {} : { band: { y: clip.band.y, height: clip.band.height } }),
         longHeight,
         outDir,
-        timeoutMs: Math.min(10, seconds) * 1000 + 15_000,
+        timeoutMs: recordedSeconds * 1000 + 15_000,
       }),
-      Math.min(10, seconds) * 1000 + 20_000,
+      recordedSeconds * 1000 + 20_000,
       "The motion recording timed out.",
     );
-    const built = await extract(recorded.video, path.join(outDir, "built"), 12);
-    const sketched = await extract(path.join(projectDir, clip.file), path.join(outDir, "sketch"), 12);
-    const sheetRel = `${compareDir(promptId)}/motion.jpg`;
+    const built = await extract(recorded.video, path.join(outDir, "built"), 12, loop);
+    const sketched = await extract(path.join(projectDir, clip.file), path.join(outDir, "sketch"), 12, loop);
+    const sheetRel = `${compareDir(promptId)}/${compSlug(route)}/${clip.sectionId}/motion.jpg`;
     const sheetAbs = path.join(projectDir, sheetRel);
     await sheet([...sketched, ...built], sheetAbs);
+    sheets.push(sheetRel);
     const reviewed = await withTimeout(
       review({ view: "motion", comp: path.join(projectDir, clip.file), shot: sheetAbs, composite: sheetAbs }),
       COMPARE_MS,
@@ -620,7 +637,7 @@ async function reviewMotion(
       });
     }
   }
-  return faults;
+  return { faults, sheets };
 }
 
 function blocking(faults: readonly CompFault[]): CompFault[] {
@@ -673,6 +690,7 @@ export async function runCompGate(
     return { status: "paused", reason: PAUSE_INFRA, roundsUsed: 0, composites, faults: [] };
   };
   try {
+    if (needsBrowser && browser.begin !== undefined) await browser.begin();
     try {
       if (deps.preview !== undefined) {
         session = await withTimeout(deps.preview(projectDir), PREVIEW_MS, "Preview timed out.");
@@ -716,8 +734,8 @@ export async function runCompGate(
             deps,
             browser,
           );
-          faults = [...faults, ...motion];
-          if (motion.length > 0) composites = [...composites, `${compareDir(promptId)}/motion.jpg`];
+          faults = [...faults, ...motion.faults];
+          if (motion.sheets.length > 0) composites = [...composites, ...motion.sheets];
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : "The motion compare did not finish.";
           note(deps, message);
@@ -750,6 +768,7 @@ export async function runCompGate(
     return { status: "paused", reason: PAUSE_MISMATCH, roundsUsed, composites, faults };
   } finally {
     if (session !== null) await shutPreview(session);
+    if (needsBrowser && browser.end !== undefined) await browser.end();
   }
 }
 
@@ -761,6 +780,16 @@ function compositePaths(projectDir: string, promptId: string): string[] {
     const rel = `${dir}/${name}`;
     if (existsSync(path.join(projectDir, rel))) found.push(rel);
   }
+  const root = path.join(projectDir, dir);
+  if (!existsSync(root)) return found;
+  const walk = (folder: string, rel: string): void => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const nextRel = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(path.join(folder, entry.name), nextRel);
+      else if (entry.name === "motion.jpg" && !found.includes(nextRel)) found.push(nextRel);
+    }
+  };
+  walk(root, dir);
   return found;
 }
 

@@ -17,7 +17,7 @@ Section scenes, transition clips, and the Grok Build `spec/` package are in [ima
 7. Page prompts carry `VISUAL-TRUTH.md`. They have to match the composition, the spacing, the scale, the palette, and the photo treatment. The words stay live HTML from the brief and the copy.
 8. When a page prompt finishes, the built page is photographed beside the approved sketch. The preview uses a free port and refuses the desk port 4175. The pair is labelled COMP and BUILD. Coarse scores cover layout, palette, and edges, and one vision pass reads the pair. Clean means no blocking fault and scores inside the floors.
 9. A miss before the last round is one fix through the existing rerun, then the page is shot again. Still off after the last round, the queue pauses. The reason is `comp-mismatch` and the sentence is "The built page does not match the approved sketch." The composites stay attached. There is no silent pass. Resume is the Drive Resume that already clears a pause. There is no separate override command.
-10. A prompt with no page, a page with no approved sketch, or a section that is not on a page skips the compare. The skip is logged. It is not a pass. Motion compare is a note unless `design.compare.motionBlocking` is true. ffmpeg has to be on `PATH`, or the motion compare is skipped with a logged reason. Twelve frames from the clip and twelve from the built section become the contact sheet `motion.jpg`.
+10. A prompt with no page, a page with no approved sketch, or a section that is not on a page skips the compare. The skip is logged. It is not a pass. Motion compare is a note unless `design.compare.motionBlocking` is true. ffmpeg has to be on `PATH`, or the motion compare is skipped with a logged reason. Frames sampled across the clip, including the last frame, and the same count from the built section become that section's contact sheet. A recording longer than 10 seconds stops at 10 and the compare is marked partial.
 
 ## Files
 
@@ -35,11 +35,11 @@ Section scenes, transition clips, and the Grok Build `spec/` package are in [ima
 | `reference/renders/<slug>.mobile.png` | Approved phone sketch. |
 | `reference/renders/<slug>.long.png` | Approved tall page. |
 | `VISUAL-TRUTH.md` | The approved paths, written at the project root for the build prompts. |
-| `qa/compare/<promptId>/desktop.jpg` | COMP and BUILD side by side. `desktop-long.jpg`, `mobile.jpg`, and `motion.jpg` are the other sheets. |
+| `qa/compare/<promptId>/desktop.jpg` | COMP and BUILD side by side. `desktop-long.jpg` and `mobile.jpg` are the other view sheets. |
 | `qa/compare/<promptId>/<view>-shot.png` | The built-page shot for that view. |
 | `qa/compare/<promptId>/metrics.json` | Scores, floors, rounds used, and whether the compare was clean. |
 | `qa/compare/<promptId>/faults.md` | Blocking faults and notes. |
-| `qa/compare/<promptId>/motion-frames/` | The extracted frames behind the motion sheet. |
+| `qa/compare/<promptId>/<slug>/<sectionId>/motion.jpg` | Contact sheet for that section clip. The recording and extracted frames sit in `record/` beside it. |
 
 `<slug>` is the file name of the desktop render without `.png`. Home is `home`.
 

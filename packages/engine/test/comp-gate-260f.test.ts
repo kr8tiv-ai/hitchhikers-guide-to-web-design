@@ -3,6 +3,7 @@
  * Shoots, reviews, and the preview are fakes. No browser and no model call.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -417,6 +418,123 @@ test("the close sends the fault and the sketch into the fix spawn, then passes",
     setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     resetSiteBuildWatch(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("each section clip keeps its own motion sheet and a long clip is marked partial", async () => {
+  const dir = tempDir();
+  approveHome(dir);
+  writePrompt(dir, "003", pagePrompt());
+  await queueItem(dir, "003");
+  const clipRel = "reference/comps/home/motion/hero.mp4";
+  const clipAbs = path.join(dir, clipRel);
+  mkdirSync(path.dirname(clipAbs), { recursive: true });
+  writeFileSync(clipAbs, Buffer.from("clip"));
+  const compsPath = path.join(dir, ".hitchhiker", "comps.json");
+  const doc = JSON.parse(readFileSync(compsPath, "utf8")) as {
+    pages: Array<{ sections: Array<Record<string, unknown>> }>;
+  };
+  const page = doc.pages[0];
+  assert.ok(page);
+  page.sections = [
+    {
+      id: "hero",
+      motion: clipRel,
+      motionApproved: {
+        file: clipRel,
+        sha256: createHash("sha256").update(Buffer.from("clip")).digest("hex"),
+        approvedAt: WHEN,
+      },
+    },
+  ];
+  writeFileSync(compsPath, `${JSON.stringify(doc, null, 2)}\n`);
+  mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "config.json"),
+    `${JSON.stringify({ design: { motionRefs: { seconds: 12, mode: "loop" } } }, null, 2)}\n`,
+  );
+  const sheets: string[] = [];
+  const records: string[] = [];
+  const loops: boolean[] = [];
+  const lines: string[] = [];
+  try {
+    const gate = await runCompGate(dir, "003", null, {
+      now: () => new Date(WHEN),
+      log: (line) => lines.push(line),
+      preview: async () => ({
+        url: "http://127.0.0.1:4311/",
+        port: 4311,
+        close: async () => undefined,
+      }),
+      shoot: async () => ({ width: 1440, height: 810 }),
+      compare: async (req) => {
+        mkdirSync(path.dirname(req.out), { recursive: true });
+        writeFileSync(req.out, Buffer.from("sheet"));
+        return cleanScores();
+      },
+      think: async () => ({ faults: [] }),
+      recordMotion: async (req) => {
+        records.push(`${req.outDir}|${req.seconds}`);
+        mkdirSync(req.outDir, { recursive: true });
+        const video = path.join(req.outDir, "recorded.webm");
+        writeFileSync(video, Buffer.from("built"));
+        return { video };
+      },
+      ffmpeg: async () => true,
+      extractFrames: async (_video, outDir, _count, loop) => {
+        loops.push(loop === true);
+        mkdirSync(outDir, { recursive: true });
+        const frame = path.join(outDir, "frame-01.png");
+        writeFileSync(frame, Buffer.from("frame"));
+        return [frame];
+      },
+      contactSheet: async (_frames, out) => {
+        sheets.push(out);
+        mkdirSync(path.dirname(out), { recursive: true });
+        writeFileSync(out, Buffer.from("motion"));
+      },
+    });
+    assert.equal(gate.status, "clean");
+    assert.equal(sheets.length, 1);
+    assert.match(sheets[0] ?? "", /qa\/compare\/003\/home\/hero\/motion\.jpg$/);
+    assert.equal(gate.composites.includes("qa/compare/003/home/hero/motion.jpg"), true);
+    assert.equal(records.length, 1);
+    assert.match(records[0] ?? "", /qa\/compare\/003\/home\/hero\/record\|10$/);
+    assert.deepEqual(loops, [true, true]);
+    assert.match(lines.join("\n"), /partial/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a failed page shot notes the error and leaves the review open", async () => {
+  const dir = tempDir();
+  approveHome(dir);
+  writePrompt(dir, "003", pagePrompt());
+  await queueItem(dir, "003");
+  const lines: string[] = [];
+  try {
+    const gate = await runCompGate(dir, "003", null, {
+      now: () => new Date(WHEN),
+      log: (line) => lines.push(line),
+      preview: async () => ({
+        url: "http://127.0.0.1:4311/",
+        port: 4311,
+        close: async () => undefined,
+      }),
+      shoot: async () => {
+        throw new Error("The page shot failed.");
+      },
+      compare: async () => cleanScores(),
+      think: async () => ({ faults: [] }),
+    });
+    assert.equal(gate.status, "paused");
+    assert.match(lines.join("\n"), /The page shot failed/);
+    const queue = await loadQueue(dir);
+    assert.equal(queue?.items[0]?.status, "paused");
+    assert.equal(queue?.pause?.reason, "comp-mismatch");
+  } finally {
     removeTempDir(dir);
   }
 });
