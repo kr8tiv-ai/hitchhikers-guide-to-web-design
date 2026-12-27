@@ -26,6 +26,7 @@
 
 <br>
 
+[Where we are](#where-were-at-vs-where-were-going) ·
 [What it is](#what-is-this-exactly) ·
 [How it works](#how-it-works-six-phases) ·
 [The Guide](#meet-the-guide) ·
@@ -61,13 +62,105 @@ Star the repo, watch it happen, and bring a towel. Things are about to get impro
 
 ---
 
+## Where We're At vs. Where We're Going
+
+<br>
+
+<div align="center">
+
+[![Where we're at: in the tree](https://img.shields.io/badge/where%20we're%20at-in%20the%20tree-F2EBDD?style=for-the-badge&labelColor=121110)](#where-were-at)
+[![Where we're going: about two weeks](https://img.shields.io/badge/where%20we're%20going-about%20two%20weeks-FF5A1F?style=for-the-badge&labelColor=121110)](#where-were-going)
+[![Imagine first: sketches in the tree](https://img.shields.io/badge/imagine%20first-sketches%20in%20the%20tree-F2EBDD?style=for-the-badge&labelColor=121110)](docs/imagine-first.md)
+[![npm: not published](https://img.shields.io/badge/npm-not%20published-FF5A1F?style=for-the-badge&labelColor=121110)](#install)
+
+</div>
+
+<br>
+
+> The Guide likes a map with both feet on it. One foot is what this clone can already do. The other is the short stretch still ahead. Neither foot is allowed to invent a finished registry, a live Imagine proof, or a site that has already left the building.
+
+<br>
+
+| Where We're At | Where We're Going |
+|---|---|
+| The desk, the `hh` CLI, the six phases, the phase lock, the quality gates, Elevate, and a local preview are in this tree. The publishable package is `hitchhikers-guide` at `0.1.0`. The private workspace root stays `0.0.0`. | About two weeks of focused work remain to bring the visual pipeline home on real runs: Grok Imagine draws what you want to build, you pick and change those pictures, then Grok Build engineers the pages and wires the transitions to match. |
+| Imagine-first sketches are already coded. After the style guide locks, the desk can draw desktop, tall, and phone comps, take a pick or a change, draft optional motion clips, hand the approved pictures to the build as visual truth, and pause the queue when a built page misses the sketch. | That loop has been walked with fake providers. The checkpoint still lists no live Imagine call and no real Grok build. Motion compare writes a note unless you turn blocking on. The first honest live run is still ahead. |
+| Thirteen workspace packages, cassette tests, CI on three operating systems, a pack smoke, and the docs that keep the commands honest. A clone can open the desk today with `node scripts/start.mjs`. | npm still returns 404 for `hitchhikers-guide`. The `v0.1.0` tag does not exist. Both steps need Matt's explicit yes. Cloud mode, posting the launch kit to X, and more deploy targets stay later on the roadmap. |
+
+<br>
+
+```mermaid
+flowchart TB
+    subgraph now["Where We're At: the pipeline in this tree"]
+        I["Don't Panic<br/>the interview"] --> B["Babel Fish<br/>the brand"]
+        B --> P["Deep Thought<br/>the plan"]
+        P --> S["Imagine sketches<br/>desktop, tall, phone"]
+        S --> K["you pick, change,<br/>or upload"]
+        K --> D["Improbability Drive<br/>Grok Build matches the sketch"]
+        D --> C{"compare<br/>COMP beside BUILD"}
+        C -->|"clean"| R["Mostly Harmless<br/>gates and Elevate"]
+        C -->|"still off"| Pause["queue pauses<br/>comp-mismatch"]
+        Pause --> D
+        R --> L["So Long<br/>preview or a host, after a yes"]
+    end
+
+    subgraph next["Where We're Going: the live visual loop"]
+        LiveI["Grok Imagine<br/>live draw on your sign-in"] --> LivePick["you approve the pictures<br/>and the motion clips"]
+        LivePick --> LiveB["Grok Build<br/>pages, motion, and transitions"]
+        LiveB --> LiveC["compare again<br/>on a real site"]
+        LiveC -->|"miss"| LiveB
+        LiveC -->|"clean"| Home["the pipeline comes home"]
+    end
+
+    K -.->|"the code is here"| LiveI
+    D -.->|"the live proof is next"| LiveB
+```
+
+<br>
+
+### Where We're At
+
+This is the inventory a sceptical hitchhiker can check against the folders.
+
+| Already working in this clone | Where to look |
+|---|---|
+| Local desk on `127.0.0.1`, nine routes, sample project, first-five-minutes tour | [Desk walkthrough](#desk-walkthrough), [`packages/app`](packages/app) |
+| `hh` CLI at `0.1.0`, help that lists every dispatched command, doctor, install into `.grok` | [Commands and flags](#commands-and-flags), [`packages/cli`](packages/cli) |
+| Six named phases, one phase-lock table, save and resume in `.hitchhiker/` | [How it works](#how-it-works-six-phases), [`packages/orchestrator/src/phase-lock.ts`](packages/orchestrator/src/phase-lock.ts) |
+| Imagine-first comps, motion clips, visual truth, compare gate | [Sketches before the build](#sketches-before-the-build), [docs/imagine-first.md](docs/imagine-first.md) |
+| Quality gates, Nutrimatic Test, jury, Elevate, local preview, four host adapters behind a yes | [Quality gates](#quality-gates-and-the-elevate-loop), [Publish with hh so-long](#publish-with-hh-so-long) |
+| Thirteen packages under [`packages/`](packages), including the desk design system | [Architecture](#architecture) |
+| Unit tests, cassette evals, Playwright e2e, pack smoke | [Testing](#testing), [docs/ci.md](docs/ci.md) |
+| Spec, decisions, research, vendored GSD snapshots, build plans | [What's in the repo today](#whats-in-the-repo-today) |
+
+The Imagine-first chain is in the tree: multi-reference draws, three views, picks and change requests, optional motion clips, prompts that say `Match this:`, and a compare that can pause with `comp-mismatch`. The longer file list is [docs/imagine-first.md](docs/imagine-first.md). The checkpoint that walked that chain with fake providers is [build-plan/260z-CHECKPOINT.md](build-plan/260z-CHECKPOINT.md).
+
+What this clone does **not** yet claim: a published npm package, a `v0.1.0` tag, a live Imagine proof on a real site, or a competitor crawl during the interview. The interview question that asks for competitors records names and URLs. The tree itself says that question does not crawl.
+
+### Where We're Going
+
+The final push is roughly a couple of weeks of focused work. The destination is the visual workflow the rest of this Guide is for.
+
+1. **Grok Imagine draws what you want to build.** Live, on the signed-in Grok path the desk already prefers. You look at the sketches, ask for a change, or upload your own. The approved pictures stay the visual truth.
+2. **Grok Build engineers the site from those pictures.** Page prompts already carry the approved comps. The remaining work is to prove that loop on a real draw and a real build, then have Grok Build wire the motion and the transitions so the moving site matches the clips you approved.
+3. **The compare stays honest.** A still miss already pauses the queue. Motion compare is a note unless `design.compare.motionBlocking` is true. The first live run is where those floors earn, or lose, their nerve.
+4. **The human release steps stay human.** Packing works on this computer. Publishing `0.1.0` and tagging `v0.1.0` still need Matt's explicit yes.
+
+Later, and not part of that two-week push: cloud mode, posting the launch kit to X with your approval, and more deploy targets beyond Hostinger, Vercel, Netlify, and Cloudflare. The checklist is [Roadmap](#roadmap).
+
+<br>
+
+> Bring a towel for the live run. The sketches can already be drawn in this tree. The remaining work is making a real Imagine picture, a real Grok Build, and a real set of transitions agree with each other in public.
+
+---
+
 ## Overview
 
 The Guide is two programs that share one project folder.
 
-The desk is a local site on `127.0.0.1`. It interviews you, then shows the brief, the brand, the design stages, the queue, and the launch card. `hh` is the same work from a terminal. A bare `hh`, with no subcommand, opens that desk. `hh --help` does not. It prints `hh doctor [--project <dir>]` and exits 2.
+The desk is a local site on `127.0.0.1`. It interviews you, then shows the brief, the brand, the design stages, the queue, and the launch card. `hh` is the same work from a terminal. A bare `hh`, with no subcommand, opens that desk. `hh --help` does not open the desk.
 
-`hh --help`, `hh -h`, and `hh help` print one line for each command the program dispatches, then exit 0. They do not open the desk, and they do not install anything.
+`hh --help`, `hh -h`, and `hh help` print one line for each command the program dispatches, then exit 0. They do not open the desk, and they do not install anything. `hh doctor --help` is the short doctor usage line.
 
 This tree is alpha. The publishable CLI is `0.1.0`. The private workspace root stays `0.0.0`. The six phases, the gates, and a packable CLI are here. npm does not have the package yet. The exact commands, and the reason a registry fetch fails today, are in [Try it](#try-it) and [Install](#install).
 
@@ -165,7 +258,7 @@ A folder with no saved phase is treated as standing on the step just before a co
 ### 1. Don't Panic: the interview
 > *The longest, most enjoyable meeting you will ever attend, and you can do it in your pyjamas.*
 
-A deep, skippable interview: your experience and any previous sites, brand and assets, why the site exists, what counts as success (sales, bookings, calls, leads, art, content, or several at once), the KPIs behind it, competitors (crawled for you), SEO and blogging, taste, motion appetite, 3D, budget, deadline and hosting. You can feed it PDFs, screenshots, website URLs, images, Pinterest boards, competitor sites and existing brand guides. It saves as you go and resumes whenever you come back. It finishes by writing a Site Brief and asking the most important question in design: *"What did I get wrong?"*
+A deep, skippable interview: your experience and any previous sites, brand and assets, why the site exists, what counts as success (sales, bookings, calls, leads, art, content, or several at once), the KPIs behind it, competitors (you name them and paste their websites; that question records the names and does not crawl), SEO and blogging, taste, motion appetite, 3D, budget, deadline and hosting. You can feed it PDFs, screenshots, website URLs, images, Pinterest boards, competitor sites and existing brand guides. It saves as you go and resumes whenever you come back. It finishes by writing a Site Brief and asking the most important question in design: *"What did I get wrong?"*
 
 ### 2. Babel Fish: the brand
 > *Translates the noises you make about your business into a brand other people can understand.*
@@ -435,7 +528,8 @@ This repo is a pnpm workspace (`pnpm@10.32.1`). The root `package.json` is priva
 | `@hitchhiker/assets` | Imagine and 3D jobs, under the budget in config. |
 | `@hitchhiker/voice` | whisper.cpp lookup and the xAI REST guard. The desk's browser-first order lives in the app. |
 | `@hitchhiker/knowledge` | Packs, the gallery, the design library, and the language pack. |
-| `@hitchhiker/crawler` | Public pages, `robots.txt`, and competitor notes. |
+| `@hitchhiker/crawler` | Public pages, `robots.txt`, gallery refresh, and reference shots. The interview question that asks for competitors records names and URLs. It does not crawl. |
+| `@hitchhiker/design-system` | The desk's Don't Panic look, and the motion recipes a generated site can import, including page transitions. |
 | `@hitchhiker/templates` | Scaffolds: `astro-default`, `next-app`, `vite-react-world`, plus recipes and shared files. |
 | `@hitchhiker/grok-plugin` | Skills, agents, hooks, and rules. `hh install` copies them into `.grok`. |
 | `hitchhikers-guide` | The `hh` bin. Dispatch is [`packages/cli/src/main.ts`](packages/cli/src/main.ts). |
@@ -469,12 +563,16 @@ The app is in the repo, and so is the brain it was built from. The root `package
 | [`vendor/`](vendor) | MIT-licensed GSD snapshots, the spec-driven backbone. |
 | [`hh-build-plan/INDEX.md`](hh-build-plan/INDEX.md) | The build plan. The index table lists prompts 001 through 180. Later prompt files are in [`hh-build-plan/prompts/`](hh-build-plan/prompts) as well. The queue runner writes `.hh-driver/STATE.json` on the computer that is building this repo, and that file records the last finished prompt. A clean checkout does not contain it. The field list is in [`.hh-driver/README.md`](.hh-driver/README.md#resume-pause-and-stop). |
 | [`docs/dont-panic.md`](docs/dont-panic.md) | The short page for the interview. |
+| [`docs/imagine-first.md`](docs/imagine-first.md) | The sketch flow: draw, pick, change, approve, motion clips, visual truth, and the compare that can pause the queue. |
+| [`docs/desk.md`](docs/desk.md) | Desk notes for drafts, the brand kit, Imagine, and a paused queue. |
 | [`docs/improve.md`](docs/improve.md) | `hh improve` and `hh improve supervise`. |
+| [`build-plan/IMAGINE-FIRST-SPEC.md`](build-plan/IMAGINE-FIRST-SPEC.md) | The Imagine-first spec the 260 chain built. |
+| [`build-plan/260z-CHECKPOINT.md`](build-plan/260z-CHECKPOINT.md) | The fake-provider walk of that chain, and the live runs it did not do. |
 | [`packages/cli/build.mjs`](packages/cli/build.mjs) | Bundles the CLI to `packages/cli/dist/main.js` and copies the desk files, skills, templates, and knowledge packs beside it. |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in `0.1.0`, and which release steps are still waiting on a person. |
 | [`docs/RELEASE-v0.1.md`](docs/RELEASE-v0.1.md) | The v0.1 checklist. Specs 01, 02, and 03 are listed by test file. The tag and the registry upload need Matt's explicit yes. |
 
-The critique, the research addendum, and the prompt package are written. Prompt files after 180 are in the tree, and the queue has moved past that index. What is still ahead is a published npm package. A local bundle can be built and packed on this computer. That tarball is not published. The CLI version prepared for that publish is `0.1.0`. The list of changes is [CHANGELOG.md](CHANGELOG.md). The human checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md).
+The critique, the research addendum, and the prompt package are written. Prompt files after 180 are in the tree, and the queue has moved past that index. The Imagine-first chain is in the tree as well. What is still ahead is a published npm package, and the live Imagine plus Grok Build proof described in [Where We're At vs. Where We're Going](#where-were-at-vs-where-were-going). A local bundle can be built and packed on this computer. That tarball is not published. The CLI version prepared for that publish is `0.1.0`. The list of changes is [CHANGELOG.md](CHANGELOG.md). The human checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md).
 
 ---
 
@@ -858,13 +956,14 @@ A local preview is already in the deploy package, and `hh so-long --host preview
 
 This is the CLI reference. The short table in [Quick start](#quick-start) names each command. The flags below are the ones the parsers accept. A repeated flag is an error unless a command says the flag is repeatable. A missing value, or a value that starts with `-`, is a usage error.
 
-Unknown subcommands print the implemented names and the skill-only slash names on stderr and exit 2. The names come from `IMPLEMENTED_COMMANDS` in [`packages/cli/src/commands-table.ts`](packages/cli/src/commands-table.ts). `hh --help` and `hh -h` are not that table. They print `hh doctor [--project <dir>]` and exit 2. They install nothing.
+Unknown subcommands print the implemented names and the skill-only slash names on stderr and exit 2. The names come from `IMPLEMENTED_COMMANDS` in [`packages/cli/src/commands-table.ts`](packages/cli/src/commands-table.ts). `hh --help`, `hh -h`, and `hh help` print the usage block and exit 0. They install nothing. `hh doctor --help` still prints `hh doctor [--project <dir>]`.
 
 | Invocation | Result |
 |---|---|
 | `hh` | Rewritten to `hh app` before dispatch. Opens the desk. |
 | `hh --version` | Prints `0.1.0` and exits 0. Any extra word exits 2 with `Usage: hh --version`. A version line that is missing or not `major.minor.patch` exits 1 with `The Guide could not read its version.` |
-| `hh --help`, `hh -h` | The doctor usage line. Exit 2. |
+| `hh --help`, `hh -h`, `hh help` | One line for each dispatched command. Exit 0. |
+| `hh doctor --help` | `hh doctor [--project <dir>]`. Installs nothing. |
 | `hh <unknown>` | The command table on stderr. Exit 2. No doctor report. |
 
 `hh --help`, `hh -h`, and `hh help` print one usage block and exit 0. The first line is `Usage: hh <command>`. Each following line names one command the program dispatches, in that order. The names are the quick start rows, except `hh --version` and `hh improve supervise`. `hh improve supervise` is still printed by an unknown command, on its own line, because it is the supervise form of `hh improve`. An unknown command prints the usage block on stderr, then the skill-only slash names, and exits 2. `hh doctor --help` still prints `hh doctor [--project <dir>]` and installs nothing.
@@ -1033,7 +1132,7 @@ hh so-long --project <dir> [--host preview|hostinger|vercel|netlify|cloudflare] 
 |---|---|
 | 0 | The command did the thing it was asked to do. `hh elevate --help` uses 0 and returns. A successful `hh app`, including `--help`, is kept alive by the bin until Ctrl+C. |
 | 1 | A check failed, state was missing, the phase lock or the ship gate refused the step, or Node is older than 22 on `hh doctor`. |
-| 2 | Usage. Unknown command, missing flag, or a yes that was required and absent. `hh --help` uses 2. |
+| 2 | Usage. Unknown command, missing flag, or a yes that was required and absent. |
 
 `hh --help`, `hh -h`, and `hh help` exit 0 after printing the usage block.
 
@@ -1223,11 +1322,18 @@ From the terminal, the same preview is `hh so-long --project <dir> --host previe
 - [x] **v0.5 Mostly Harmless**: quality gates, the Nutrimatic Test, the jury, the Elevate loop
 - [x] **v0.6 So Long**: Hostinger, Vercel, Netlify and Cloudflare deploy clients, plus the launch kit, each behind a yes. `hh so-long` runs the quality check for this version first, recommends Hostinger, and waits for you to name the host and pass `--yes`. A local preview serves the built pages on this computer and writes a zip, with no account.
 - [x] **Companion app**: the local dashboard (`hh app`), knowledge packs, and golden evals. Not a 1.0 release. Not on npm. A local bundle can be packed from `packages/cli`. That tarball is still not published. CI pack-smokes it on Windows, macOS, and Linux, and fails the job when the tarball is over 25 MB. [`.github/workflows/release.yml`](.github/workflows/release.yml) can publish later, only from a hand start that types `publish` or from a `v` tag, and only after CI and the pack smoke. It has not been started from this repo's build sessions, and no version tag has been created for it. The CLI version prepared for that later publish is `0.1.0`. The checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md). The notes are in [CHANGELOG.md](CHANGELOG.md).
+- [x] **Imagine-first sketches**: desktop, tall, and phone comps, picks and change requests, optional motion clips, visual truth on the build prompts, and a compare that can pause the queue. The code and the fake-provider walk are in the tree. The live proof is the next push.
+
+**The next couple of weeks**
+- [ ] Live Grok Imagine draws on a real signed-in run, then Grok Build engineers the pages and wires the transitions to those approved pictures and clips
+- [ ] A real compare on that live site, with the still floors and the motion note earning their keep
+- [ ] The `v0.1.0` tag and the npm upload, each only after Matt's explicit yes
 
 **Later, in a galaxy slightly further away**
 - [ ] Cloud mode, for when your laptop would like a nap
 - [ ] Posting your launch kit to X, with your approval
 - [ ] More deploy targets beyond the four already wrapped
+- [ ] A competitor crawl during discovery. The interview question records names and URLs today. It does not crawl.
 
 ---
 
@@ -1306,7 +1412,7 @@ Match the sentence, then run the next command. Longer answers are in the [FAQ](#
 Yes. MIT license, no catch, no upsell. The author has been gently advised to start charging for things. He has gently ignored this advice for years.
 
 **Does it work yet?**
-The desk, the six phases, and the queue runners are in this repo. The CLI version is 0.1.0, alpha, and the package is not on npm yet. Follow the [roadmap](#roadmap), [CHANGELOG.md](CHANGELOG.md), and the commit history. The checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md). All of them are still moving.
+The desk, the six phases, the queue runners, and the Imagine-first sketch loop are in this repo. The CLI version is 0.1.0, alpha, and the package is not on npm yet. The live Imagine draw and the real Grok Build that wires the transitions are the next couple of weeks. Follow [Where We're At vs. Where We're Going](#where-were-at-vs-where-were-going), the [roadmap](#roadmap), [CHANGELOG.md](CHANGELOG.md), and the commit history. The checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md). All of them are still moving.
 
 **The badge says alpha. Is the package finished?**
 No. Alpha means the six phases, the desk, the gates, and a packable CLI are in this repo at `0.1.0`. It does not mean a 1.0, and it does not mean npm already has the package. The roadmap still has later items. Cloud mode is one of them. You can use the desk from a clone today.
@@ -1510,7 +1616,7 @@ The pack smoke installs the tarball in a temporary folder and does not publish. 
 The desk will not use its own source tree, a folder inside it, or a worktree of it, as a site, when you pass `--project`. The sentence names a Hitchhiker Sites folder as an example that lives outside the repo. Create that folder and pass it. `node scripts/start.mjs` does not pass `--project`, so it can still open the desk on this clone and offer the sample.
 
 **`hh --help` did not list the commands.**
-`hh --help` and `hh -h` print `hh doctor [--project <dir>]` and exit 2. They install nothing. An unknown word, such as `hh help`, prints the implemented commands and the skill-only slash names on stderr and exits 2. The full flag list is [Commands and flags](#commands-and-flags).
+`hh --help`, `hh -h`, and `hh help` print one line for each dispatched command and exit 0. They install nothing, and they do not open the desk. `hh doctor --help` still prints `hh doctor [--project <dir>]`. An unknown word prints the usage block on stderr, then the skill-only slash names, and exits 2. The full flag list is [Commands and flags](#commands-and-flags).
 
 **`hh --help` lists every dispatched command.**
 `hh --help`, `hh -h`, and `hh help` print one line for each command the program dispatches and exit 0. They install nothing, and they do not open the desk. `hh doctor --help` still prints `hh doctor [--project <dir>]` and installs nothing. An unknown word prints that usage block on stderr, then the skill-only slash names, and exits 2.
@@ -1525,7 +1631,7 @@ A replay or record value must not silently answer a real interview. Clear it, or
 With no `--port`, the CLI passes 0 and the operating system chooses a free port. The URL `hh app` prints is the one that is open. Port 4175 is reserved: the preview refuses it, so a desk you started with `--port 4175` is left alone. Both bind `127.0.0.1` only.
 
 **A design stage will not approve.**
-The note has to contain text that is not blank. A change request edits the file and leaves the stage waiting. Direction needs a picked id and a reason before that approval is stored. A failing pre-build check blocks Start build. A warning needs an acknowledgement, then an approval. Approving the style guide does not call a model and does not start the queue.
+The note has to contain text that is not blank. A change request edits the file and leaves the stage waiting. Direction needs a picked id and a reason before that approval is stored. A failing pre-build check blocks Start build. A warning needs an acknowledgement, then an approval. Approving the style guide can ask Imagine to draw the sketches once `DESIGN.md` is locked. It does not start the queue.
 
 **`hh context repair` printed usage.**
 Name one of `--decisions`, `--assets`, or `--cursor`. Without one of those, the command exits 2. `--audit` only prints. `hh doctor --context` is the read-only agreement check and exits 1 when it lists a finding. It does not install browsers.
