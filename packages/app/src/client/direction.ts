@@ -46,6 +46,7 @@ async function sendPick(token: string, id: string, reason: string): Promise<void
     headers: {
       "content-type": "application/json",
       "x-hh-csrf": token,
+      "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
     },
     body: JSON.stringify({ id, reason }),
   });

@@ -34,6 +34,24 @@ interface StillModule {
   ): Promise<unknown>;
 }
 
+/**
+ * Attach the signed-in CLI only when the grok command is on PATH.
+ * A missing CLI leaves browser Imagine reachable when that path is on.
+ * A missing CLI with browser Imagine off still attaches a spawn, so the
+ * free CLI path fails instead of becoming a paid-only connection.
+ */
+export function freeCliSpawn(browserOn: boolean, env: NodeJS.ProcessEnv = process.env): SpawnLike | undefined {
+  let command: string | null = null;
+  try {
+    command = resolveGrokCommand(env);
+  } catch {
+    command = null;
+  }
+  if (command === null && browserOn) return undefined;
+  const resolved = command ?? "grok";
+  return (request) => spawnGrok({ ...request, command: resolved });
+}
+
 export async function attachSectionStills(projectDir: string): Promise<void> {
   const href = pathToFileURL(packagedModule("assets", "src/section-generate.ts")).href;
   const mod = (await import(href)) as StillModule;
@@ -49,23 +67,18 @@ export async function attachSectionStills(projectDir: string): Promise<void> {
         key = "";
       }
     }
-    let command = "grok";
-    try {
-      command = resolveGrokCommand(process.env);
-    } catch {
-      command = "grok";
-    }
     const deps: {
-      spawn: SpawnLike;
+      spawn?: SpawnLike;
       env: NodeJS.ProcessEnv;
       fetchImpl: typeof fetch;
       key?: string;
       browserDriver?: unknown;
     } = {
-      spawn: (request) => spawnGrok({ ...request, command }),
       env: process.env,
       fetchImpl: globalThis.fetch,
     };
+    const spawn = freeCliSpawn(settings.browser);
+    if (spawn !== undefined) deps.spawn = spawn;
     if (key !== "") deps.key = key;
     if (settings.browser) {
       const browser = await import("./imagine-browser.ts");

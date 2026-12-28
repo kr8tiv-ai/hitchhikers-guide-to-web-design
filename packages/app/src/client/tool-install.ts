@@ -338,7 +338,11 @@ async function runPlan(env: InstallEnv, dialog: InstallNode, tool: string): Prom
   if (live !== null) live.setAttribute("aria-busy", "true");
   const response = await env.fetch("/api/tools/run", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-hh-csrf": readToken(env.document) },
+    headers: {
+      "content-type": "application/json",
+      "x-hh-csrf": readToken(env.document),
+      "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+    },
     body: JSON.stringify({ token }),
   });
   if (!response.ok || response.body === null) {
@@ -459,7 +463,11 @@ async function postJson(
   try {
     const response = await env.fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-hh-csrf": readToken(env.document) },
+      headers: {
+        "content-type": "application/json",
+        "x-hh-csrf": readToken(env.document),
+        "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+      },
       body: JSON.stringify(body),
     });
     const payload: unknown = await response.json();

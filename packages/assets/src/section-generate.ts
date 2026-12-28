@@ -370,12 +370,13 @@ export function apiMediaProvider(deps: {
 
 export function resolveDeskProvider(projectDir: string, deps: DeskProviderDeps = {}): MediaProvider {
   const settings = readMediaSettings(projectDir);
-  const chain: MediaProvider[] = [];
   for (const name of settings.order) {
     if (name === "grok-cli" && deps.spawn !== undefined) {
-      chain.push(grokCliProvider(projectDir, deps.spawn, deps.env ?? process.env));
+      return chainProvider([grokCliProvider(projectDir, deps.spawn, deps.env ?? process.env)]);
     }
-    if (name === "browser" && settings.browser) chain.push(browserHandsBackProvider(projectDir, deps.browserDriver));
+    if (name === "browser" && settings.browser) {
+      return chainProvider([browserHandsBackProvider(projectDir, deps.browserDriver)]);
+    }
     if (name === "api" && settings.api && deps.key !== undefined && deps.key.trim() !== "" && deps.fetchImpl !== undefined) {
       const api: {
         key: string;
@@ -388,10 +389,10 @@ export function resolveDeskProvider(projectDir: string, deps: DeskProviderDeps =
         projectDir,
       };
       if (deps.client !== undefined) api.client = deps.client;
-      chain.push(apiMediaProvider(api));
+      return chainProvider([apiMediaProvider(api)]);
     }
   }
-  return chainProvider(chain);
+  return chainProvider([]);
 }
 
 export async function generateSectionStills(

@@ -446,6 +446,7 @@ async function postJson(env: WalkEnv, token: string, url: string, body: unknown)
     headers: {
       "content-type": "application/json",
       "x-hh-csrf": token,
+      "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
     },
     body: JSON.stringify(body),
   });

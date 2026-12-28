@@ -18,6 +18,7 @@ test("the hook still calls generateSectionStills and kills a Windows process tre
   const source = readFileSync(hookPath, "utf8");
   assert.match(source, /generateSectionStills/);
   assert.match(source, /resolveDeskProvider/);
+  assert.match(source, /freeCliSpawn\(settings\.browser\)/);
   assert.match(source, /taskkill/);
   assert.match(source, /\/T", "\/F"/);
   assert.match(source, /child\.kill\("SIGKILL"\)/);

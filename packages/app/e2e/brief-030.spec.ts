@@ -26,7 +26,11 @@ test("change something shows progress and then the new goal", async ({ page }) =
       const token = document.querySelector('meta[name="hh-csrf"]')?.getAttribute("content") ?? "";
       const response = await fetch("/api/brief/draft", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hh-csrf": token },
+        headers: {
+          "content-type": "application/json",
+          "x-hh-csrf": token,
+          "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+        },
         body: "{}",
       });
       return { status: response.status, body: await response.text() };

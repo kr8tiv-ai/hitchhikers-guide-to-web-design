@@ -214,7 +214,11 @@ async function skipUntil(page: Page, target: string): Promise<void> {
       async ({ questionId, csrf }) => {
         const response = await fetch("/api/skip", {
           method: "POST",
-          headers: { "content-type": "application/json", "x-hh-csrf": csrf },
+          headers: {
+            "content-type": "application/json",
+            "x-hh-csrf": csrf,
+            "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+          },
           body: JSON.stringify({ questionId }),
         });
         return response.status;

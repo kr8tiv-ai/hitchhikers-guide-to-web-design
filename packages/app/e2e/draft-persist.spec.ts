@@ -315,7 +315,11 @@ test("a picked choice is saved with the choice set", async ({ page }) => {
       async ({ csrf }) => {
         const response = await fetch("/api/draft", {
           method: "POST",
-          headers: { "content-type": "application/json", "x-hh-csrf": csrf },
+          headers: {
+            "content-type": "application/json",
+            "x-hh-csrf": csrf,
+            "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+          },
           body: JSON.stringify({
             questionId: "DP-0.1",
             text: "A quiet page",
@@ -624,7 +628,11 @@ async function postAnswer(page: Page, text: string): Promise<number> {
     async ({ csrf, text: line }) => {
       const response = await fetch("/api/answer", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hh-csrf": csrf },
+        headers: {
+          "content-type": "application/json",
+          "x-hh-csrf": csrf,
+          "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+        },
         body: JSON.stringify({ questionId: "DP-0.1", text: line }),
       });
       return response.status;
@@ -654,7 +662,11 @@ async function skipUntil(page: Page, target: string): Promise<void> {
       async ({ questionId: current, csrf }) => {
         const response = await fetch("/api/skip", {
           method: "POST",
-          headers: { "content-type": "application/json", "x-hh-csrf": csrf },
+          headers: {
+            "content-type": "application/json",
+            "x-hh-csrf": csrf,
+            "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+          },
           body: JSON.stringify({ questionId: current }),
         });
         return response.status;

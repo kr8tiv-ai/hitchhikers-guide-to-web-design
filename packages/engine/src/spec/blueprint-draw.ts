@@ -15,6 +15,8 @@ export interface BlueprintDrawDeps {
   sleep?: (ms: number) => Promise<void>;
   env?: Record<string, string | undefined>;
   confirmed?: boolean;
+  /** Explicit paid API choice for this operation. Separate from a subscription yes. */
+  paidConfirmed?: boolean;
   sceneOptions?: number;
   resolution?: TransitionResolution;
   sectionId?: string;
