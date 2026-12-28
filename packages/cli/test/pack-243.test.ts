@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import {
+  copyFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -15,12 +17,25 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { hiddenChildOptions, launchSpec } from "@hitchhiker/engine";
+import {
+  approveRequiredSketches,
+  featureRequirementId,
+  hiddenChildOptions,
+  launchSpec,
+  pageRequirementId,
+  planFromBrief,
+  renderSiteBrief,
+  writeDesignExports,
+  writeDesignLock,
+  writeSectionLineup,
+  type SiteBrief,
+} from "@hitchhiker/engine";
 import { removeTempDir } from "./remove-temp.ts";
 
 const DESK_PORT = 4175;
@@ -140,6 +155,261 @@ test("npm pack stays within 25 MB and the installed hh serves the desk", { timeo
     }
   }
 });
+
+test(
+  "a standalone install draws, imports, builds, previews, and compares offline",
+  { timeout: 30 * 60 * 1000 },
+  async () => {
+    delete process.env.HH_LIVE;
+    process.env.HH_CASSETTE = "replay";
+    const original = readFileSync(manifestPath, "utf8");
+    const beforeTgz = new Set(tgzNames(cliRoot));
+    const work = mkdtempSync(path.join(os.tmpdir(), "hh-pack-033-"));
+    const packDest = path.join(work, "pack");
+    const prefix = path.join(work, "install");
+    const deskProject = path.join(work, "desk-project");
+    const project = path.join(work, "blueprint-project");
+    const stubDir = path.join(work, "stubs");
+    const stillDir = path.join(work, "stills");
+    mkdirSync(packDest);
+    mkdirSync(prefix);
+    mkdirSync(deskProject);
+    mkdirSync(project);
+    mkdirSync(stubDir);
+    mkdirSync(stillDir);
+    let desk: ChildProcess | null = null;
+    const log: string[] = [];
+    try {
+      await resetManifest(original);
+      const packed = runCommand("npm", ["pack", "--json", "--pack-destination", packDest], {
+        cwd: cliRoot,
+        timeout: 10 * 60 * 1000,
+      });
+      assert.equal(packed.status, 0, `npm pack failed\n${packed.stdout}\n${packed.stderr}\n${packed.error}`);
+      const tarball = tarballFromPack(packed.stdout, packDest);
+      const bytes = statSync(tarball).size;
+      assert.ok(bytes <= TARBALL_BUDGET, `tarball is ${bytes} bytes, over the ${TARBALL_BUDGET} byte budget`);
+      const archive = readTarball(tarball);
+      for (const rel of [
+        "dist/shipped/packages/assets/src/blueprint-generate.js",
+        "dist/shipped/packages/qa/src/comp-compare.js",
+        "dist/shipped/packages/deploy/src/preview.js",
+      ]) {
+        assert.ok(archive.files.has(`package/${rel}`), `tarball is missing ${rel}`);
+      }
+
+      writeFileSync(
+        path.join(prefix, "package.json"),
+        `${JSON.stringify({ name: "hh-pack-standalone", private: true, version: "0.0.0" })}\n`,
+      );
+      const installed = runCommand(
+        "npm",
+        ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", prefix, tarball],
+        { cwd: prefix, timeout: 20 * 60 * 1000 },
+      );
+      assert.equal(installed.status, 0, `npm install failed\n${installed.stdout}\n${installed.stderr}\n${installed.error}`);
+
+      const binDir = path.join(prefix, "node_modules", ".bin");
+      writeGrokStub(stubDir, stillDir, project);
+      const env = standaloneEnv(binDir, stubDir, work);
+      assertInstalledHh(binDir, prefix, env);
+
+      const chromium = runCommand(
+        process.execPath,
+        [path.join(prefix, "node_modules", "playwright", "cli.js"), "install", "chromium"],
+        { cwd: prefix, env, timeout: 10 * 60 * 1000 },
+      );
+      assert.equal(
+        chromium.status,
+        0,
+        `playwright install chromium failed\n${chromium.stdout}\n${chromium.stderr}\n${chromium.error}`,
+      );
+
+      const port = await reservePort();
+      desk = startHh(["app", "--project", deskProject, "--no-open", "--port", String(port)], {
+        cwd: deskProject,
+        env,
+      });
+      const deskLogs = collect(desk);
+      const deskUrl = await waitForUrl(desk, port, deskLogs);
+      const home = await fetch(deskUrl, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+      const homeBody = await home.text();
+      assert.equal(home.status, 200, homeBody.slice(0, 400));
+      const csrf = tokenFrom(homeBody);
+      const session = sessionFrom(homeBody);
+      const started = await fetch(`${deskUrl}api/project/guided-sample`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ csrf, projectSession: session }).toString(),
+        signal: AbortSignal.timeout(30_000),
+      });
+      assert.equal(started.status, 303, await started.text());
+      const sample = await fetch(`${deskUrl}approve`, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+      const sampleBody = await sample.text();
+      assert.equal(sample.status, 200, sampleBody.slice(0, 400));
+      assert.match(sampleBody, /Mostly Towels|guided sample|Guided sample/i);
+      log.push("opened the guided sample and the desk");
+      await stopChild(desk);
+      desk = null;
+
+      seedStandaloneProject(project);
+      await writeStandaloneStills(prefix, project, stillDir);
+      log.push("wrote offline blueprint stills");
+
+      const quoted = runHh(["imagine", "scenes", "quote", "--project", project], { cwd: project, env, timeout: 60_000 });
+      assertCleanRun("scene quote", quoted);
+      assert.equal(quoted.status, 0, quoted.stdout + quoted.stderr);
+      // Later sections wait until the hero is locked, so the hero can travel as reference 1.
+      drawStandaloneScenes(project, env, "hero draw");
+      approveStandaloneScene(project, env, "hero");
+      drawStandaloneScenes(project, env, "later scene draw");
+      for (const section of STANDALONE_SECTIONS) {
+        if (section.id === "hero") continue;
+        approveStandaloneScene(project, env, section.id);
+      }
+      log.push("drew and approved scene options through the blueprint path");
+
+      const transition = runHh(
+        ["imagine", "transitions", "generate", "--project", project, "--yes"],
+        { cwd: project, env, timeout: 2 * 60 * 1000 },
+      );
+      assertCleanRun("transition draw", transition);
+      const transitionText = `${transition.stdout}\n${transition.stderr}`;
+      if (transition.status === 0) {
+        for (const seam of STANDALONE_SEAMS) {
+          const clipRel = `reference/transitions/${seam.from}-${seam.to}/option-1.mp4`;
+          const clip = path.join(project, clipRel);
+          assert.equal(existsSync(clip), true, `missing transition ${seam.from}-${seam.to}`);
+          const approved = runHh(
+            [
+              "imagine",
+              "transitions",
+              "approve",
+              "--project",
+              project,
+              "--from",
+              seam.from,
+              "--to",
+              seam.to,
+              "--file",
+              clipRel,
+            ],
+            { cwd: project, env, timeout: 60_000 },
+          );
+          assertCleanRun(`transition approve ${seam.from}-${seam.to}`, approved);
+          assert.equal(approved.status, 0, approved.stdout + approved.stderr);
+        }
+      } else {
+        assert.match(transitionText, /cannot pin both ends|designed handover/i);
+        for (const seam of STANDALONE_SEAMS) {
+          const fallback = runHh(
+            ["imagine", "transitions", "fallback", "--project", project, "--from", seam.from, "--to", seam.to],
+            { cwd: project, env, timeout: 60_000 },
+          );
+          assertCleanRun(`transition fallback ${seam.from}-${seam.to}`, fallback);
+          assert.equal(fallback.status, 0, fallback.stdout + fallback.stderr);
+        }
+      }
+      log.push("drew a transition through the blueprint path");
+
+      const uploadPng = path.join(work, "import-hero.png");
+      copyFileSync(path.join(stillDir, "hero.png"), uploadPng);
+      const uploaded = runHh(
+        ["imagine", "scenes", "upload", "--project", project, "--section", "hero", "--file", uploadPng],
+        { cwd: project, env, timeout: 60_000 },
+      );
+      assertCleanRun("scene image import", uploaded);
+      assert.equal(uploaded.status, 0, uploaded.stdout + uploaded.stderr);
+      log.push("imported a scene image");
+
+      const blueprintPort = await reservePort();
+      desk = startHh(["app", "--project", project, "--no-open", "--port", String(blueprintPort)], {
+        cwd: project,
+        env,
+      });
+      const blueprintLogs = collect(desk);
+      const blueprintUrl = await waitForUrl(desk, blueprintPort, blueprintLogs);
+      const approvePage = await fetch(`${blueprintUrl}approve`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(20_000),
+      });
+      const approveBody = await approvePage.text();
+      assert.equal(approvePage.status, 200, approveBody.slice(0, 400));
+      const glb = readFileSync(path.join(cliRoot, "..", "assets", "test", "fixtures", "three-d", "triangle.glb"));
+      const glbUpload = await postMultipart(
+        `${blueprintUrl}api/blueprint-upload?csrf=${encodeURIComponent(tokenFrom(approveBody))}&kind=glb&section=hero&projectSession=${encodeURIComponent(sessionFrom(approveBody))}`,
+        sessionFrom(approveBody),
+        "triangle.glb",
+        "model/gltf-binary",
+        glb,
+      );
+      assert.equal(glbUpload.status, 303, glbUpload.body.slice(0, 400));
+      assert.equal(existsSync(path.join(project, "assets", "production", "hero.glb")), true);
+      log.push("imported a GLB");
+      await stopChild(desk);
+      desk = null;
+
+      const exported = runHh(["imagine", "export", "--project", project], { cwd: project, env, timeout: 60_000 });
+      assertCleanRun("export", exported);
+      assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+      log.push("exported the blueprint spec");
+
+      const built = runHh(["build", "--resume", "--project", project], {
+        cwd: project,
+        env,
+        timeout: 10 * 60 * 1000,
+      });
+      assertCleanRun("build", built);
+      assert.equal(built.status, 0, built.stdout + built.stderr);
+      assert.equal(existsSync(path.join(project, "dist", "index.html")), true, "build did not write dist/index.html");
+      log.push("built the site from the installed package");
+
+      const previewPort = await reservePort();
+      desk = startHh(["app", "--project", project, "--no-open", "--port", String(previewPort)], {
+        cwd: project,
+        env,
+      });
+      const previewLogs = collect(desk);
+      const previewUrl = await waitForUrl(desk, previewPort, previewLogs);
+      const preview = await fetch(`${previewUrl}site-preview/`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(20_000),
+      });
+      const previewBody = await preview.text();
+      assert.equal(preview.status, 200, previewBody.slice(0, 400));
+      assert.match(previewBody, /Still water at the lake/);
+      log.push("opened the local preview");
+
+      const reports = readdirSync(path.join(project, ".hitchhiker", "qa")).filter((name) =>
+        /^blueprint-compare-.+\.json$/.test(name),
+      );
+      assert.ok(reports.length > 0, "blueprint visual comparison wrote no report");
+      for (const name of reports) {
+        const report = JSON.parse(readFileSync(path.join(project, ".hitchhiker", "qa", name), "utf8")) as {
+          clean?: unknown;
+        };
+        assert.equal(report.clean, true, `${name} was not clean`);
+      }
+      const comparePage = await fetch(`${previewUrl}approve`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(20_000),
+      });
+      const compareBody = await comparePage.text();
+      assert.equal(comparePage.status, 200, compareBody.slice(0, 400));
+      assert.match(compareBody, /data-blueprint-compare/);
+      log.push("ran the blueprint visual comparison");
+      process.stdout.write(`${log.join("\n")}\n`);
+    } finally {
+      await stopChild(desk);
+      removeTempDir(work);
+      await resetManifest(original);
+      for (const name of tgzNames(cliRoot)) {
+        if (!beforeTgz.has(name)) removeTempDir(path.join(cliRoot, name));
+      }
+    }
+  },
+);
 
 function tgzNames(dir: string): string[] {
   return readdirSync(dir).filter((name) => name.endsWith(".tgz"));
@@ -474,3 +744,562 @@ async function stopChild(child: ChildProcess | null): Promise<void> {
     });
   });
 }
+
+const STANDALONE_SECTIONS = [
+  { id: "hero", title: "Hero", purpose: "Open the still-lake visit." },
+  { id: "story", title: "Story", purpose: "Walk the quiet path beside the lake." },
+  { id: "offer", title: "Offer", purpose: "Invite the visitor to book a shoreline hour." },
+] as const;
+
+const STANDALONE_SEAMS = [
+  { from: "hero", to: "story" },
+  { from: "story", to: "offer" },
+] as const;
+
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function standaloneEnv(binDir: string, stubDir: string, work: string): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...process.env };
+  delete next.HH_LIVE;
+  delete next.NODE_PATH;
+  delete next.NODE_TEST_CONTEXT;
+  // The installed CLI is a user process. Cassette replay would skip the stubbed Grok CLI.
+  next.HH_CASSETTE = "off";
+  next.XAI_API_KEY = "";
+  next.HH_E2E_PROJECT = work;
+  next.HH_PROJECT_HOME = work;
+  next.HH_PACK_STILLS = path.join(work, "stills");
+  next.HH_PACK_PROJECT = path.join(work, "blueprint-project");
+  if (typeof next.NODE_OPTIONS === "string") {
+    const cleaned = next.NODE_OPTIONS.replaceAll("--experimental-strip-types", "").replace(/\s+/g, " ").trim();
+    if (cleaned.length === 0) delete next.NODE_OPTIONS;
+    else next.NODE_OPTIONS = cleaned;
+  }
+  const pathKey = Object.keys(next).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  const current = next[pathKey] ?? "";
+  next[pathKey] = [stubDir, binDir, ...pathOutsideRepo(current)].join(path.delimiter);
+  return next;
+}
+
+function repoRoot(): string {
+  return path.resolve(cliRoot, "..", "..");
+}
+
+function pathOutsideRepo(pathValue: string): string[] {
+  const root = repoRoot();
+  return pathValue.split(path.delimiter).filter((part) => {
+    if (part.length === 0) return false;
+    const resolved = path.resolve(part);
+    const rel = path.relative(root, resolved);
+    return rel.startsWith("..") || path.isAbsolute(rel);
+  });
+}
+
+function assertInstalledHh(binDir: string, prefix: string, env: NodeJS.ProcessEnv): void {
+  const shim = process.platform === "win32" ? path.join(binDir, "hh.cmd") : path.join(binDir, "hh");
+  assert.equal(existsSync(shim), true, "npm did not link the hh bin");
+  const resolved = realpathSync(shim);
+  const installedRoot = realpathSync(prefix);
+  const rel = path.relative(installedRoot, resolved);
+  assert.equal(rel.startsWith("..") || path.isAbsolute(rel), false, `hh resolved outside the install prefix: ${resolved}`);
+  const pathKey = Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  const search = env[pathKey] ?? "";
+  for (const part of search.split(path.delimiter)) {
+    if (part.length === 0) continue;
+    const resolvedPart = path.resolve(part);
+    const inside = path.relative(repoRoot(), resolvedPart);
+    assert.equal(
+      inside.startsWith("..") || path.isAbsolute(inside),
+      true,
+      `repo path stayed on the module search path: ${part}`,
+    );
+  }
+}
+
+function runHh(
+  args: readonly string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number },
+): RunResult {
+  return runCommand("hh", args, options);
+}
+
+function drawStandaloneScenes(project: string, env: NodeJS.ProcessEnv, label: string): void {
+  const drawn = runHh(
+    ["imagine", "scenes", "generate", "--project", project, "--yes"],
+    { cwd: project, env, timeout: 5 * 60 * 1000 },
+  );
+  assertCleanRun(label, drawn);
+  assert.equal(drawn.status, 0, `${label} failed\n${drawn.stdout}\n${drawn.stderr}\n${drawn.error}`);
+}
+
+function approveStandaloneScene(project: string, env: NodeJS.ProcessEnv, sectionId: string): void {
+  const candidateRel = `reference/scenes/${sectionId}/option-1.png`;
+  const candidate = path.join(project, candidateRel);
+  const sceneDir = path.join(project, "reference", "scenes", sectionId);
+  const present = existsSync(sceneDir) ? readdirSync(sceneDir).join(", ") : "(missing directory)";
+  assert.equal(existsSync(candidate), true, `missing drawn scene ${sectionId}; found ${present}`);
+  const approved = runHh(
+    ["imagine", "scenes", "approve", "--project", project, "--section", sectionId, "--file", candidateRel],
+    { cwd: project, env, timeout: 60_000 },
+  );
+  assertCleanRun(`scene approve ${sectionId}`, approved);
+  assert.equal(approved.status, 0, approved.stdout + approved.stderr + approved.error);
+}
+
+function assertCleanRun(label: string, result: RunResult): void {
+  const text = `${result.stdout}\n${result.stderr}\n${result.error}`;
+  assert.equal(text.includes("Cannot find module"), false, `${label} missed a shipped module\n${text}`);
+  assert.equal(/Cannot find package|ERR_MODULE_NOT_FOUND/.test(text), false, `${label} missed a shipped file\n${text}`);
+}
+
+function tokenFrom(html: string): string {
+  const matched = /<meta name="hh-csrf" content="([0-9a-f]{64})"/.exec(html) ?? /name="csrf" value="([^"]+)"/.exec(html);
+  assert.ok(matched?.[1], "csrf token");
+  return matched[1];
+}
+
+function sessionFrom(html: string): string {
+  const matched =
+    /name="hh-project-session" content="([^"]+)"/.exec(html) ?? /name="projectSession" value="([^"]+)"/.exec(html);
+  assert.ok(matched?.[1], "project session");
+  return matched[1];
+}
+
+function standaloneBrief(): SiteBrief {
+  const line = "The still-lake site helps a visitor book a shoreline hour.";
+  return {
+    goal: "Help a visitor book a shoreline hour beside the still lake.",
+    visitor: "A first-time visitor who wants a quiet hour by the water.",
+    action: "Book a shoreline hour from the offer section.",
+    offer: "One shoreline hour, booked from the lake page.",
+    vibe: "Still water, warm paper, and a deep green glass panel.",
+    references: "Owner JPEG of the lake edge, marked must appear.",
+    exists: "No live site yet. The owner has one JPEG of the lake.",
+    protected: "Never invent a phone number or a street address.",
+    motion: "Quiet fades only. Motion score 3. Reduced motion hands over.",
+    limits: "No 3D scene. No paid Imagine API. Words stay live HTML.",
+    hosting: "A static folder on this computer.",
+    pages: "Home.",
+    features: "A visit note the owner can read.",
+    maintainer: "The owner updates the visit note.",
+    cadence: "Once a month.",
+    languages: "English.",
+    imagery: "Owner JPEG first. Blueprint stills stay visual truth.",
+    budget: "Keep the first load small. Hero image budget stays under 200KB.",
+    session: "One sitting on the desk.",
+    logo: "A wordmark in live type.",
+    palette: "Paper #f4f1ea, ink #1a1a1a, lake green #1f6b4a.",
+    coverage: line,
+  };
+}
+
+function standaloneDesign(): string {
+  return [
+    "---",
+    "colors:",
+    '  ink: "#1a1a1a"',
+    '  paper: "#f4f1ea"',
+    '  accent: "#1f6b4a"',
+    "---",
+    "",
+    "## Overview",
+    "",
+    "A still-lake visit with live type and a glass panel. The page names one signature technique: a still-lake fade.",
+    "",
+    "## Brand idea",
+    "",
+    "Still water holds one quiet visit.",
+    "",
+    "## Colors",
+    "",
+    "Ink #1a1a1a on paper #f4f1ea, with lake green #1f6b4a.",
+    "",
+    "## Typography",
+    "",
+    "Families: Fraunces and Instrument Sans.",
+    "Ratio: 1.333 (perfect fourth).",
+    "Type scale holds at 360, 390, 768, and 1440.",
+    "",
+    "## Layout",
+    "",
+    "A single column. Tap targets stay 44px. viewport-fit=cover and a safe-area inset.",
+    "",
+    "## Elevation",
+    "",
+    "A glass panel sits above the lake field.",
+    "",
+    "## Shapes",
+    "",
+    "A 12px glass corner.",
+    "",
+    "## Components",
+    "",
+    "One 44px button and a visit toggle.",
+    "",
+    "## Do's and Don'ts",
+    "",
+    "Keep the lake palette. No interaction is hover-only.",
+    "",
+    "## Image direction",
+    "",
+    "Owner photos come first. Generated stills may show the lake and may not show a stock scene.",
+    "Hero image budget: 200KB.",
+    "",
+    "## Signature moments",
+    "",
+    "None locked yet.",
+    "",
+  ].join("\n");
+}
+
+function seedStandaloneProject(projectDir: string): void {
+  const hitch = path.join(projectDir, ".hitchhiker");
+  mkdirSync(hitch, { recursive: true });
+  mkdirSync(path.join(hitch, "assets"), { recursive: true });
+  mkdirSync(path.join(hitch, "prompts"), { recursive: true });
+  const draft = standaloneBrief();
+  const brief = renderSiteBrief(draft);
+  writeFileSync(path.join(hitch, "SITE-BRIEF.md"), brief);
+  writeFileSync(path.join(hitch, "sitemap.md"), "# Sitemap\n\n## Primary\n\n- Home at /\n  - Hero\n  - Story\n  - Offer\n", "utf8");
+  writeFileSync(path.join(hitch, "wireframe.md"), "# Wireframe\n\n## Home\n\nHero, story, then offer.\n", "utf8");
+  writeFileSync(path.join(projectDir, "DESIGN.md"), standaloneDesign(), "utf8");
+  writeDesignExports(projectDir, standaloneDesign());
+  writeFileSync(
+    path.join(hitch, "directions.json"),
+    `${JSON.stringify({
+      pickedId: "dir-sample",
+      directions: [
+        {
+          id: "dir-sample",
+          name: "Still lake",
+          description: "A quiet lake direction.",
+          citationId: "sample",
+          title: "Still lake",
+          url: "https://example.com/still-lake",
+          display: "Fraunces",
+          body: "Instrument Sans",
+          sectionOrder: ["hero", "story", "offer"],
+          hue: "#1f6b4a",
+        },
+      ],
+    })}\n`,
+  );
+  writeFileSync(
+    path.join(hitch, "design-stages.json"),
+    `${JSON.stringify({
+      sitemap: "Approved.",
+      wireframe: "Approved.",
+      styleGuide: "Approved.",
+      direction: "Approved.",
+      prebuild: "Approved.",
+      warningsAck: true,
+    })}\n`,
+  );
+  writeFileSync(
+    path.join(hitch, "brief-pending.json"),
+    `${JSON.stringify({
+      status: "approved",
+      draft,
+      buildStarted: false,
+      planApproved: true,
+      error: "",
+      note: "",
+      fallback: false,
+    })}\n`,
+  );
+  writeFileSync(path.join(hitch, "assets", "media.json"), `${JSON.stringify({ api: false, browser: false })}\n`);
+  const refs = path.join(projectDir, "reference", "refs");
+  mkdirSync(refs, { recursive: true });
+  for (let index = 0; index < 6; index += 1) {
+    writeFileSync(path.join(refs, `shot-${index}.png`), PNG_1X1);
+  }
+  writeDesignLock(projectDir, "dir-sample");
+  writeSectionLineup(projectDir, [...STANDALONE_SECTIONS]);
+  approveRequiredSketches(projectDir, PNG_1X1);
+  const planned = planFromBrief(brief);
+  const all = planned.requirements.map((row) => row.id);
+  if (all.length === 0) all.push(pageRequirementId("home"), featureRequirementId("contact-form"));
+  writeFileSync(
+    path.join(hitch, "prompts", "001.md"),
+    ["# Set up the still-lake project", "", "## Task", "", `Requirements: ${all.join(", ")}`, "", "Write the static lake page.", ""].join(
+      "\n",
+    ),
+    "utf8",
+  );
+  STANDALONE_SECTIONS.forEach((section, index) => {
+    const id = String(index + 2).padStart(3, "0");
+    writeFileSync(
+      path.join(hitch, "prompts", `${id}.md`),
+      [
+        `# ${section.title}`,
+        "",
+        "## Task",
+        "",
+        `Requirements: ${pageRequirementId("home")}`,
+        `Scene blueprint: reference/scenes/${section.id}/approved.png sha256:pending`,
+        "",
+        `Build the ${section.id} section as live HTML.`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+  });
+}
+
+function standaloneHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Still lake visit</title>
+  <link rel="stylesheet" href="./site.css">
+</head>
+<body>
+  <a class="skip" href="#hero">Skip to the lake</a>
+  <header>
+    <nav aria-label="Lake sections">
+      <a href="#hero">Hero</a>
+      <a href="#story">Story</a>
+      <a href="#offer">Offer</a>
+      <button type="button" id="visit-toggle" aria-expanded="false" aria-controls="visit-panel">Visit hours</button>
+    </nav>
+    <p id="visit-panel" hidden>Shoreline hours stay open from morning until the last still light.</p>
+  </header>
+  <main>
+    <section id="hero" data-section="hero">
+      <div class="glass">
+        <h1>Still water at the lake</h1>
+        <p>A quiet first screen for the shoreline visit, with live type and a glass panel.</p>
+      </div>
+    </section>
+    <section id="story" data-section="story">
+      <div class="glass">
+        <h2>The path keeps the same light</h2>
+        <p>Walk the quiet path beside the lake and keep the copy readable on a phone.</p>
+      </div>
+    </section>
+    <section id="offer" data-section="offer">
+      <div class="glass">
+        <h2>Book a shoreline hour</h2>
+        <p>Choose a still hour by the water. The words stay in the page, not in a picture.</p>
+      </div>
+    </section>
+  </main>
+  <script src="./site.js"></script>
+</body>
+</html>
+`;
+}
+
+function standaloneCss(): string {
+  return `html, body { margin: 0; background: #f4f1ea; color: #1a1a1a; font-family: Georgia, serif; font-size: 16px; }
+.skip { position: absolute; left: 8px; top: 8px; transform: translateY(-150%); min-width: 44px; min-height: 44px; padding: 0 12px; background: #f4f1ea; color: #1a1a1a; }
+.skip:focus { transform: none; }
+header { padding: 12px 16px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; }
+nav a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
+#hero, #story, #offer { background: #1f6b4a; color: #f4f1ea; }
+.glass { max-width: 36rem; padding: 24px; border: 1px solid rgba(244, 241, 234, 0.45); background: rgba(244, 241, 234, 0.16); backdrop-filter: blur(12px); }
+h1, h2 { margin: 0 0 12px; line-height: 1.2; }
+p { margin: 0; max-width: 38rem; line-height: 1.5; }
+@media (max-width: 767px) {
+  section { min-height: 70vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+`;
+}
+
+function standaloneJs(): string {
+  return `const toggle = document.getElementById("visit-toggle");
+const panel = document.getElementById("visit-panel");
+if (toggle && panel) {
+  const setOpen = (open) => {
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    panel.hidden = !open;
+  };
+  toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
+}
+`;
+}
+
+async function writeStandaloneStills(prefix: string, projectDir: string, stillDir: string): Promise<void> {
+  const dist = path.join(projectDir, "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), standaloneHtml(), "utf8");
+  writeFileSync(path.join(dist, "site.css"), standaloneCss(), "utf8");
+  writeFileSync(path.join(dist, "site.js"), standaloneJs(), "utf8");
+  const preview = await serveFolder(dist);
+  const playwrightEntry = existsSync(path.join(prefix, "node_modules", "playwright", "index.mjs"))
+    ? path.join(prefix, "node_modules", "playwright", "index.mjs")
+    : path.join(prefix, "node_modules", "playwright", "index.js");
+  const playwright = (await import(pathToFileURL(playwrightEntry).href)) as {
+    chromium: {
+      launch: (opts: { args: string[] }) => Promise<{
+        newPage: (opts: { viewport: { width: number; height: number } }) => Promise<{
+          goto: (url: string, opts: { waitUntil: "load" }) => Promise<unknown>;
+          locator: (sel: string) => { screenshot: (opts: { type: "png"; animations: "disabled" }) => Promise<Buffer> };
+        }>;
+        close: () => Promise<void>;
+      }>;
+    };
+  };
+  const browser = await playwright.chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(preview.url, { waitUntil: "load" });
+    for (const section of STANDALONE_SECTIONS) {
+      const shot = await page.locator(`#${section.id}`).screenshot({ type: "png", animations: "disabled" });
+      writeFileSync(path.join(stillDir, `${section.id}.png`), shot);
+    }
+  } finally {
+    await browser.close();
+    await preview.close();
+    removeTempDir(dist);
+  }
+}
+
+function serveFolder(dir: string): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createHttpServer((req, res) => {
+    const raw = req.url === undefined || req.url === "/" ? "/index.html" : (req.url.split("?")[0] ?? "/index.html");
+    const file = path.resolve(dir, raw.replace(/^\/+/, ""));
+    if (!file.startsWith(dir)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    try {
+      const bytes = readFileSync(file);
+      const ext = path.extname(file);
+      const type = ext === ".css" ? "text/css" : ext === ".js" ? "text/javascript" : "text/html; charset=utf-8";
+      res.writeHead(200, { "content-type": type });
+      res.end(bytes);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  return new Promise((resolve, reject) => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        reject(new Error("The still preview did not bind."));
+        return;
+      }
+      resolve({
+        url: `http://127.0.0.1:${address.port}/`,
+        close: () =>
+          new Promise((done, fail) => {
+            server.close((error) => (error ? fail(error) : done()));
+          }),
+      });
+    });
+  });
+}
+
+async function postMultipart(
+  url: string,
+  session: string,
+  filename: string,
+  mime: string,
+  bytes: Buffer,
+): Promise<{ status: number; body: string }> {
+  const boundary = "hhpack033boundary";
+  const chunks = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="projectSession"\r\n\r\n${session}\r\n`,
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`,
+  ];
+  const body = Buffer.concat([
+    Buffer.from(chunks[0] ?? "", "utf8"),
+    Buffer.from(chunks[1] ?? "", "utf8"),
+    bytes,
+    Buffer.from(`\r\n--${boundary}--\r\n`, "utf8"),
+  ]);
+  const response = await fetch(url, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    body,
+    signal: AbortSignal.timeout(60_000),
+  });
+  return { status: response.status, body: await response.text() };
+}
+
+function writeGrokStub(stubDir: string, stillDir: string, projectDir: string): void {
+  writeFileSync(path.join(stubDir, "package.json"), "{\"type\":\"module\"}\n", "utf8");
+  const stub = path.join(stubDir, "stub.mjs");
+  writeFileSync(stub, grokStubSource(stillDir, projectDir), "utf8");
+  if (process.platform === "win32") {
+    writeFileSync(path.join(stubDir, "grok.cmd"), `@echo off\r\n"${process.execPath}" "${stub}" %*\r\n`, "utf8");
+    return;
+  }
+  writeFileSync(path.join(stubDir, "grok"), "#!/usr/bin/env node\nimport \"./stub.mjs\";\n", { encoding: "utf8", mode: 0o755 });
+}
+
+function grokStubSource(stillDir: string, projectDir: string): string {
+  return `import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const args = process.argv.slice(2);
+const stillDir = ${JSON.stringify(stillDir)};
+const projectDir = ${JSON.stringify(projectDir)};
+function say(text) { process.stdout.write(text + "\\n"); }
+if (args[0] === "--version") { say("grok 0.0.0-test"); process.exit(0); }
+if (args[0] === "--help") {
+  say("-s, --session-id <UUID>");
+  say("Use a UUID for a new session.");
+  say("--prompt-file --prompt-json --output-format --json-schema -m --model --effort --reasoning-effort");
+  say("--no-auto-update --no-alt-screen --permission-mode --tools --max-turns --cwd");
+  say("--auth-status  Show whether you are signed in.");
+  process.exit(0);
+}
+if (args[0] === "--auth-status") { say("Signed in"); process.exit(0); }
+const promptAt = args.indexOf("--prompt-file");
+const promptFile = promptAt >= 0 ? args[promptAt + 1] : "";
+const text = typeof promptFile === "string" && promptFile !== "" && existsSync(promptFile) ? readFileSync(promptFile, "utf8") : "";
+const imageDest = /Save the image bytes to (.+)/.exec(text)?.[1]?.trim() ?? "";
+const videoDest = /Save the video bytes to (.+)/.exec(text)?.[1]?.trim() ?? "";
+if (imageDest !== "") {
+  mkdirSync(path.dirname(imageDest), { recursive: true });
+  writeFileSync(imageDest, stillFor(text));
+  process.exit(0);
+}
+if (videoDest !== "") {
+  mkdirSync(path.dirname(videoDest), { recursive: true });
+  writeFileSync(videoDest, Buffer.from("ftypisom-pack-clip"));
+  process.exit(0);
+}
+if (args.includes("streaming-json") || args.includes("--cwd")) {
+  writeBuiltSite();
+  say(JSON.stringify({ type: "result", result: "built" }));
+  process.exit(0);
+}
+if (/Review the first screen|hero-review|"verdict"/.test(text)) {
+  say(JSON.stringify({ verdict: "ship", findings: [] }));
+  process.exit(0);
+}
+say(JSON.stringify({ faults: [] }));
+process.exit(0);
+function stillFor(prompt) {
+  const title = /Section:\\s*([A-Za-z0-9-]+)/.exec(prompt)?.[1]?.toLowerCase() ?? "";
+  const id = title === "story" || title === "offer" || title === "hero" ? title : /\\bstory\\b/i.test(prompt) ? "story" : /\\boffer\\b/i.test(prompt) ? "offer" : "hero";
+  const file = path.join(stillDir, id + ".png");
+  if (existsSync(file)) return readFileSync(file);
+  return Buffer.from(${JSON.stringify(PNG_1X1.toString("base64"))}, "base64");
+}
+function writeBuiltSite() {
+  const dist = path.join(projectDir, "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), ${JSON.stringify(standaloneHtml())});
+  writeFileSync(path.join(dist, "site.css"), ${JSON.stringify(standaloneCss())});
+  writeFileSync(path.join(dist, "site.js"), ${JSON.stringify(standaloneJs())});
+  writeFileSync(path.join(projectDir, "index.html"), ${JSON.stringify(standaloneHtml())});
+}
+`;
+}
+

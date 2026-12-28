@@ -4,7 +4,7 @@
  * Source package.json keeps bin ./src/main.ts. npm pack overlays publishConfig.
  */
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
@@ -58,11 +58,14 @@ const SIDE_ENTRIES = [
   "packages/qa/src/detail-pass.ts",
   "packages/qa/src/copy-refine.ts",
   "packages/qa/src/report.ts",
+  "packages/qa/src/comp-compare.ts",
   "packages/orchestrator/src/elevate-drive.ts",
   "packages/orchestrator/src/ship-gate.ts",
+  "packages/orchestrator/src/phase-lock.ts",
   "packages/deploy/src/post-deploy-live.ts",
   "packages/deploy/src/dispatch.ts",
   "packages/deploy/src/cli-run.ts",
+  "packages/deploy/src/preview.ts",
   "packages/app/src/server/server.ts",
   "packages/assets/src/imagine-run.ts",
   "packages/assets/src/imagine-http.ts",
@@ -71,6 +74,11 @@ const SIDE_ENTRIES = [
   "packages/assets/src/diy-pack.ts",
   "packages/assets/src/diy-import.ts",
   "packages/assets/src/section-generate.ts",
+  "packages/assets/src/blueprint-generate.ts",
+  "packages/assets/src/prices.ts",
+  "packages/assets/src/spend-reserve.ts",
+  "packages/assets/src/imagine-jobs.ts",
+  "packages/crawler/src/reference-shots.ts",
   "packages/engine/src/tools/discover.ts",
   "packages/engine/src/tools/install.ts",
   "packages/engine/src/spec/before-jump.ts",
@@ -258,7 +266,69 @@ async function buildBundle() {
     throw new Error("dist/main.js still asks Node to strip types");
   }
   assertNoRepoPath("dist/main.js", mainText);
+  await assertPackagedModulesShipped();
   console.log(`bundled dist/main.js with ${external.size} external packages`);
+}
+
+const PACKAGED_MODULE_RE = /packagedModule\(\s*["']([^"']+)["']\s*,\s*["']([^"']+)["']\s*\)/g;
+
+async function listScanFiles(dir) {
+  const found = [];
+  let entries = [];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    if (SKIP_DIR.has(entry.name)) continue;
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...(await listScanFiles(abs)));
+      continue;
+    }
+    if (entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".mts") || entry.name.endsWith(".js"))) {
+      found.push(abs);
+    }
+  }
+  return found;
+}
+
+function shippedModulePath(pkg, relPosix) {
+  const rel = relPosix.split("/").join(path.sep);
+  const tsFile = path.join(shippedPackages, pkg, rel);
+  const jsFile = tsFile.endsWith(".ts") ? `${tsFile.slice(0, -3)}.js` : tsFile;
+  return { tsFile, jsFile };
+}
+
+async function assertPackagedModulesShipped() {
+  const missing = [];
+  const files = await listScanFiles(path.join(repoRoot, "packages"));
+  for (const file of files) {
+    const text = await readFile(file, "utf8");
+    PACKAGED_MODULE_RE.lastIndex = 0;
+    for (const match of text.matchAll(PACKAGED_MODULE_RE)) {
+      const pkg = match[1];
+      const rel = match[2];
+      if (pkg === undefined || rel === undefined) continue;
+      const sourceRel = `packages/${pkg}/${rel}`;
+      const shipped = shippedModulePath(pkg, rel);
+      // A bundle cannot run TypeScript from node_modules, so a copied .ts file is not enough.
+      const compiled = rel.endsWith(".ts")
+        ? existsSync(shipped.jsFile)
+        : existsSync(shipped.tsFile) || existsSync(shipped.jsFile);
+      if (compiled) continue;
+      missing.push(`${sourceRel} from ${path.relative(repoRoot, file).replaceAll("\\", "/")}`);
+    }
+  }
+  for (const rel of SIDE_ENTRIES) {
+    const shippedJs = path.join(shippedPackages, rel.replace(/^packages\//, "").replace(/\.ts$/, ".js"));
+    if (!existsSync(shippedJs)) missing.push(`${rel} side entry wrote no compiled file`);
+  }
+  if (missing.length > 0) {
+    throw new Error(`packagedModule target is not shipped:\n${missing.join("\n")}`);
+  }
+  console.log(`packagedModule scan passed for ${files.length} source files`);
 }
 
 await buildBundle();
