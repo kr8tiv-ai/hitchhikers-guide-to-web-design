@@ -325,6 +325,44 @@ test("scene and transition quotes use the price card and stay offline", () => {
   }
 });
 
+test("a selected seam quote covers that seam, including explore and an approved redraw", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+      { id: "shore", title: "Shore", purpose: "Arrive" },
+    ]);
+    const batch = estimateTransitionBatch(dir, "480p");
+    const one = estimateTransitionBatch(dir, "480p", false, "hero", "path");
+    const explored = estimateTransitionBatch(dir, "480p", true, "hero", "path");
+    assert.equal(one.usd, 0.5);
+    assert.equal(batch.usd, 1);
+    assert.equal(explored.usd, 1.5);
+    assert.deepEqual(one.lines, ["hero to path: 1 clips, $0.500"]);
+    for (const id of ["hero", "path", "shore"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    const clip = transitionCandidateRel("hero", "path", 1);
+    mkdirSync(path.join(dir, "reference", "transitions", "hero-path"), { recursive: true });
+    writeFileSync(path.join(dir, clip), Buffer.from("clip"));
+    recordSeamCandidates(dir, "hero", "path", [{ file: clip, sha256: "x", prompt: "move" }], "move");
+    approveTransition(dir, "hero", "path", clip, WHEN);
+    const remaining = estimateTransitionBatch(dir, "480p");
+    const redraw = estimateTransitionBatch(dir, "480p", false, "hero", "path");
+    assert.equal(remaining.usd, 0.5);
+    assert.equal(redraw.usd, 0.5);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("quick preview plans 12 outputs for a five-section page, and explore more keeps the full set", () => {
   const dir = tempDir();
   try {

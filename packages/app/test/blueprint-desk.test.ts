@@ -90,6 +90,28 @@ test("paid API preflight shows an estimated API cost only after opt-in", () => {
   assert.equal(html.includes("$0 API cost (Grok subscription)"), false);
 });
 
+test("paid API seam forms quote that seam and its explore mode", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-seam-cost-"));
+  mkdirSync(path.join(dir, ".hitchhiker", "assets"), { recursive: true });
+  writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n", "utf8");
+  writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+  writeSectionLineup(dir, [
+    { id: "hero", title: "Hero", purpose: "Open" },
+    { id: "path", title: "Path", purpose: "Walk" },
+    { id: "shore", title: "Shore", purpose: "Arrive" },
+  ]);
+  writeFileSync(path.join(dir, ".hitchhiker", "assets", "media.json"), `${JSON.stringify({ api: true })}\n`);
+  const html = renderBlueprintDesk(dir, "token");
+  const seam = html.split('data-seam="hero-path"')[1]?.split("</article>")[0] ?? "";
+  assert.match(seam, /Draw this seam/);
+  assert.match(seam, /Estimated API cost: \$0\.50/);
+  assert.match(seam, /hero to path: 1 clips/);
+  assert.equal(seam.includes("path to shore"), false);
+  assert.match(seam, /Estimated API cost: \$1\.50/);
+  assert.match(seam, /hero to path: 3 clips/);
+  assert.match(html, /data-transition-quote[^>]*>Estimated API cost: \$1\.00/);
+});
+
 test("the blueprint desk picks a scene thumbnail and shows a before and after tweak", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-tweak-"));
   mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });

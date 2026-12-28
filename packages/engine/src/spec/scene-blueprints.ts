@@ -618,6 +618,8 @@ export function estimateTransitionBatch(
   projectDir: string,
   resolution?: TransitionResolution,
   explore = false,
+  from?: string,
+  to?: string,
 ): { usd: number; lines: string[] } {
   const doc = syncBlueprintLineup(projectDir);
   const picked = resolution ?? doc.transitionResolution;
@@ -625,8 +627,13 @@ export function estimateTransitionBatch(
   const lines: string[] = [];
   let micros = 0;
   const clips = transitionDrawCount(projectDir, explore);
+  const selected = from !== undefined && to !== undefined;
   for (const seam of doc.seams) {
-    if (seamApprovalHolds(projectDir, seam)) continue;
+    if (selected) {
+      if (seam.from !== from || seam.to !== to) continue;
+    } else if (seamApprovalHolds(projectDir, seam)) {
+      continue;
+    }
     const part = clips * (TRANSITION_SECONDS * perSecond + 2 * 10_000);
     micros += part;
     lines.push(`${seam.from} to ${seam.to}: ${clips} clips, $${(part / 1_000_000).toFixed(3)}`);

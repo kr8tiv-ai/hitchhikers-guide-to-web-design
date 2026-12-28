@@ -233,6 +233,7 @@ function renderSceneSection(
     })
     .join("");
   const quote = waitingOnHero ? null : estimateSceneBatch(projectDir, section.id);
+  const exploreQuote = waitingOnHero ? null : estimateSceneBatch(projectDir, section.id, true);
   const draw = waitingOnHero
     ? `<p>Lock the hero scene before drawing this section.</p>`
     : `<form method="post" action="/approve">
@@ -248,7 +249,7 @@ function renderSceneSection(
         <input type="hidden" name="action" value="scenes-generate" />
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
         <input type="hidden" name="explore" value="yes" />
-        <p>${escapeHtml(sceneCostLine(projectDir, quote?.usd ?? 0, quote?.lines ?? []))}</p>
+        <p>${escapeHtml(sceneCostLine(projectDir, exploreQuote?.usd ?? 0, exploreQuote?.lines ?? []))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this section spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>`;
@@ -397,7 +398,7 @@ function renderSeam(
         <input type="hidden" name="action" value="transitions-generate" />
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
-        <p>${escapeHtml(seamCostLine(projectDir))}</p>
+        <p>${escapeHtml(seamCostLine(projectDir, seam.from, seam.to))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this seam</button>
       </form>
@@ -407,7 +408,7 @@ function renderSeam(
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <input type="hidden" name="explore" value="yes" />
-        <p>${escapeHtml(seamCostLine(projectDir))}</p>
+        <p>${escapeHtml(seamCostLine(projectDir, seam.from, seam.to, true))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
@@ -501,9 +502,9 @@ function tweakCostLine(projectDir: string): string {
   return "$0 API cost (Grok subscription)";
 }
 
-function seamCostLine(projectDir: string): string {
+function seamCostLine(projectDir: string, from: string, to: string, explore = false): string {
   if (paidApiOptedIn(projectDir)) {
-    const quote = estimateTransitionBatch(projectDir);
+    const quote = estimateTransitionBatch(projectDir, undefined, explore, from, to);
     return `Estimated API cost: $${quote.usd.toFixed(2)}. ${quote.lines.join(" ")}`;
   }
   return "$0 API cost (Grok subscription)";
