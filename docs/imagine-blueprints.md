@@ -9,9 +9,9 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 1. Lock `DESIGN.md`. Write or edit `sections.md`. Add owner pictures under `references/`, each marked inspiration or must appear.
 2. Pick Quick, Studio, or Cinematic. The desk shows a pre-flight count of remaining hero candidates, later scene candidates, transition clips, and total outputs. Approved work is skipped. The signed-in Grok CLI stays the default. The summary shows `$0 API cost (Grok subscription)` until paid API mode is opted in.
 3. Ask for a scene quote. Confirm the spend. Quick draws 4 hero options, then 1 later scene. Studio draws the full option set. Cinematic draws 5 scene options and 720p clips. With no pictures Imagine uses `POST /v1/images/generations`. With pictures it uses `POST /v1/images/edits` and sends at most five. Later sections wait until the hero is locked, then send that hero first. Explore more expands one section or seam without changing the saved mode.
-4. Pick one option, tweak one with feedback, redraw the section, or upload your own. Nothing is approved until you say so. Approving the hero writes `.hitchhiker/visual-identity.json`.
-5. When every scene is locked, ask for a transition quote. Confirm the spend. Each seam gets 1 clip in Quick and 3 clips in Studio or Cinematic from `grok-imagine-video-1.5`, about 6 seconds. The request pins the first scene as `image` and the next scene as `last_frame`, then polls until the clip is saved.
-6. Pick one clip, change the motion words and redraw, swap a scene, or lock a designed handover.
+4. Pick one option, tweak one with feedback, redraw the section, or upload your own. Nothing is approved until you say so. Approving the hero writes `.hitchhiker/visual-identity.json`. A later hero swap or revert rewrites that file and marks later sections stale. Revert to previous version restores the prior approval.
+5. When every scene is locked, ask for a transition quote. Confirm the spend. Each seam gets 1 clip in Quick and 3 clips in Studio or Cinematic from `grok-imagine-video-1.5`, about 6 seconds. The request pins the first scene as `image` and the next scene as `last_frame`, then polls until the clip is saved. Transition Motion Style is Keep consistent animations, or Use different animations per seam, with an agency preset or a custom description.
+6. Pick one clip, change the motion words and redraw, swap a scene, revert a seam, or lock a designed handover.
 7. Optional: open Production layers on an approved scene to turn on glass, a shader with a CSS fallback, an ambient clip, or a GLB. Blueprint pictures stay visual truth.
 8. Export `spec/`. Grok Build reads `SPEC.md`, `DESIGN.md`, `STACK.md`, `LAYERS.md`, and the numbered prompts. Each prompt names the exact locked files, the visual identity, and the layer split. A miss is a redo of that prompt. Unchanged inputs skip a second export.
 
@@ -21,7 +21,7 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 |---|---|
 | `sections.md` | Ordered section lineup. |
 | `references/` | Owner pictures and `index.json` roles. |
-| `.hitchhiker/blueprints.json` | Candidates, notes, approvals, and the saved mode. |
+| `.hitchhiker/blueprints.json` | Candidates, notes, approvals, approval history, stale flags, the saved mode, and Transition Motion Style. |
 | `.hitchhiker/visual-identity.json` | Palette, lighting, materials, camera, motion, texture, and contrast from the locked hero. |
 | `.hitchhiker/blueprint-cache.json` | Content hashes for scenes, seams, motion clips, and the export. |
 | `.hitchhiker/blueprint-layers.json` | Per-section production layers and per-seam motion plans. |
@@ -29,15 +29,15 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 | `reference/transitions/<from>-<to>/` | Transition options, the locked clip, or a handover note. |
 | `assets/production/` | Optional ambient clips and GLB models. Never a copy of a blueprint. |
 | `spec/SPEC.md` | Locked handoff. |
-| `spec/DESIGN.md` | Copy of the locked style. |
-| `spec/STACK.md` | GSAP, ScrollTrigger, Lenis, optional Three.js, 60fps, Core Web Vitals, mobile, reduced motion. |
+| `spec/DESIGN.md` | Copy of the locked style, plus motion grammar and photo direction. |
+| `spec/STACK.md` | GSAP, ScrollTrigger, Lenis, optional Three.js, 60fps, Core Web Vitals, mobile, reduced motion, motion grammar, and photo direction. |
 | `spec/LAYERS.json` | Machine-readable production layer manifest. |
 | `spec/LAYERS.md` | Layer separation checklist for Grok Build. |
 | `spec/prompts/` | Numbered section and seam prompts for `grok-4.7` at `xhigh`. |
 
 ## Cost and keys
 
-A scene still on `grok-imagine-image` is $0.02. An edit bills the $0.02 output and $0.002 for each input. A `grok-imagine-video-1.5` clip is $0.08 a second at 480p and $0.14 a second at 720p, plus $0.01 for each starting image, last frame, and reference image. The desk and `hh imagine` show the batch total before any paid call. The signed-in Grok CLI stays the default and is not on this card.
+A scene still on `grok-imagine-image` is $0.02. An edit bills the $0.02 output and $0.002 for each input. A `grok-imagine-video-1.5` clip is $0.08 a second at 480p and $0.14 a second at 720p, plus $0.01 for each starting image, last frame, and reference image. The desk and `hh imagine` show the batch total before any paid call. Until `media.json` sets `api: true`, the quote is `$0 API cost (Grok subscription)`. The signed-in Grok CLI stays the default and is not on this card.
 
 The key is `XAI_API_KEY`, then the OS keychain. It travels only in the Authorization header. It is not written into the spec, the blueprint state, or the logs.
 

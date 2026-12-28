@@ -61,6 +61,11 @@ function project(dir: string): void {
   ]);
 }
 
+function paid(dir: string): void {
+  mkdirSync(path.join(dir, ".hitchhiker", "assets"), { recursive: true });
+  writeFileSync(path.join(dir, ".hitchhiker", "assets", "media.json"), `${JSON.stringify({ api: true })}\n`);
+}
+
 test("last_frame posts with the first frame and does not put the key in the body", async () => {
   const calls: { url: string; body: string; authorization: string }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -95,6 +100,7 @@ test("scene generate refuses without confirm, then draws four options and does n
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const quote = quoteSceneBatch(dir, { sectionId: "hero" });
     assert.equal(quote.usd, 0.08);
     await assert.rejects(() => generateSceneBatch(dir, { key: KEY, sectionId: "hero" }), /Pass --yes/);
@@ -136,6 +142,7 @@ test("an explicit scene option count is quoted and drawn", async () => {
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const quote = quoteSceneBatch(dir, { sectionId: "hero", sceneOptions: 5 });
     assert.equal(quote.usd, 0.1);
     let posts = 0;
@@ -169,6 +176,7 @@ test("later scenes edit with the approved hero as the first source", async () =>
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const rel = sceneCandidateRel("hero", 1);
     mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
     writeFileSync(path.join(dir, rel), PNG);
@@ -196,6 +204,7 @@ test("later scenes refuse until the hero is approved", async () => {
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     await assert.rejects(
       () => generateSceneBatch(dir, { key: KEY, confirmed: true, sectionId: "path" }),
       /Approve the hero scene/,
@@ -209,6 +218,7 @@ test("transition generate polls, saves clips, and stays unapproved", async () =>
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     for (const id of ["hero", "path"]) {
       const rel = sceneCandidateRel(id, 1);
       mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
@@ -265,6 +275,7 @@ test("a matching scene cache skips a second draw and leaves an owner upload in p
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const uploaded = addSceneCandidateBytes(dir, "hero", PNG, ".png");
     let posts = 0;
     const fetchImpl: typeof fetch = async (input) => {
@@ -410,6 +421,7 @@ test("a partial scene failure resumes unfinished options and does not redraw com
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     let posts = 0;
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -466,6 +478,7 @@ test("after hero approval a scene batch draws later sections and leaves the hero
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const hero = sceneCandidateRel("hero", 1);
     mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
     writeFileSync(path.join(dir, hero), PNG);
@@ -503,6 +516,7 @@ test("a deferred image job resumes the same request id and does not post again",
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     let posts = 0;
     let allowDone = false;
     const fetchImpl: typeof fetch = async (input) => {
@@ -635,6 +649,7 @@ test("generateSceneBatch with sceneOptions 5 draws 5 candidates matching its quo
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const quote = quoteSceneBatch(dir, { sectionId: "hero", sceneOptions: 5 });
     assert.match(quote.lines.join(" "), /5 stills/);
     let posts = 0;
@@ -666,6 +681,7 @@ test("a scene tweak records the parent file and the owner edit note", async () =
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     const rel = sceneCandidateRel("hero", 1);
     mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
     writeFileSync(path.join(dir, rel), PNG);
@@ -695,6 +711,7 @@ test("redrawing one section or seam leaves unrelated approved work and owner ref
   const dir = tempDir();
   try {
     project(dir);
+    paid(dir);
     writeSectionLineup(dir, [
       { id: "hero", title: "Hero", purpose: "Open" },
       { id: "path", title: "Path", purpose: "Walk" },

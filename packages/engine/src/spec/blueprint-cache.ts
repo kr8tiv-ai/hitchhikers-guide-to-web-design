@@ -12,8 +12,8 @@ import { sha256File } from "./reference-shots.ts";
 import { visualIdentityHash } from "./visual-identity.ts";
 
 export const BLUEPRINT_CACHE_REL = ".hitchhiker/blueprint-cache.json";
-export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v3";
-export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v2";
+export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v4";
+export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v3";
 
 export interface BlueprintCacheFile {
   version: 1;
@@ -140,6 +140,7 @@ export function exportCacheHolds(projectDir: string, inputHash: string): boolean
   if (!fileReady(projectDir, "spec/STACK.md")) return false;
   if (!fileReady(projectDir, "spec/LAYERS.json")) return false;
   if (!fileReady(projectDir, "spec/LAYERS.md")) return false;
+  if (!lockedExportHashesHold(projectDir)) return false;
   return exportedPromptReady(projectDir);
 }
 
@@ -150,6 +151,7 @@ export function sceneInputHash(input: {
   prompt: string;
   sources: readonly string[];
   index: number;
+  motionKey?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -158,6 +160,7 @@ export function sceneInputHash(input: {
     input.prompt,
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
+    input.motionKey ?? "",
     String(input.index),
     ...input.sources.map((rel) => `${rel}:${fileContentHash(input.projectDir, rel)}`),
   ]);
@@ -174,6 +177,7 @@ export function transitionInputHash(input: {
   toSha: string;
   resolution: string;
   index: number;
+  motionKey?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -187,6 +191,7 @@ export function transitionInputHash(input: {
     input.resolution,
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
+    input.motionKey ?? "",
     String(input.index),
   ]);
 }
@@ -248,6 +253,7 @@ export function exportInputHash(input: {
   scenes: readonly { id: string; sha256: string }[];
   seams: readonly { from: string; to: string; sha256: string; kind: string; prompt?: string }[];
   layersHash?: string;
+  motionKey?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -256,6 +262,7 @@ export function exportInputHash(input: {
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
     input.layersHash ?? "",
+    input.motionKey ?? "",
     ...input.scenes.map((scene) => `${scene.id}:${scene.sha256}`),
     ...input.seams.map((seam) => `${seam.from}>${seam.to}:${seam.kind}:${seam.sha256}:${seam.prompt ?? ""}`),
   ]);
@@ -312,7 +319,59 @@ function exportedPromptReady(projectDir: string): boolean {
   } catch {
     return false;
   }
-  return names.some((name) => name.endsWith(".md") && fileReady(projectDir, `spec/prompts/${name}`));
+  const prompts = names.filter((name) => name.endsWith(".md") && fileReady(projectDir, `spec/prompts/${name}`));
+  if (prompts.length === 0) return false;
+  const expected = expectedPromptCount(projectDir);
+  return expected === 0 || prompts.length >= expected;
+}
+
+function expectedPromptCount(projectDir: string): number {
+  const file = path.join(projectDir, ".hitchhiker", "blueprints.json");
+  if (!existsSync(file)) return 0;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { sections?: unknown; seams?: unknown };
+    const sections = Array.isArray(raw.sections) ? raw.sections.length : 0;
+    const seams = Array.isArray(raw.seams) ? raw.seams.length : 0;
+    return sections + seams;
+  } catch {
+    return 0;
+  }
+}
+
+function lockedExportHashesHold(projectDir: string): boolean {
+  const file = path.join(projectDir, ".hitchhiker", "blueprints.json");
+  if (!existsSync(file)) return false;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+      sections?: { approved?: { file?: unknown; sha256?: unknown }; stale?: unknown }[];
+      seams?: { approved?: { file?: unknown; sha256?: unknown }; stale?: unknown }[];
+    };
+    const sections = Array.isArray(raw.sections) ? raw.sections : [];
+    const seams = Array.isArray(raw.seams) ? raw.seams : [];
+    if (sections.length === 0) return false;
+    for (const section of sections) {
+      if (section.stale === true) return false;
+      if (!approvalHashHolds(projectDir, section.approved)) return false;
+    }
+    for (const seam of seams) {
+      if (seam.stale === true) return false;
+      if (!approvalHashHolds(projectDir, seam.approved)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function approvalHashHolds(projectDir: string, approved: { file?: unknown; sha256?: unknown } | undefined): boolean {
+  if (approved === undefined || typeof approved.file !== "string" || typeof approved.sha256 !== "string") return false;
+  const abs = path.join(projectDir, ...approved.file.split("/"));
+  if (!existsSync(abs)) return false;
+  try {
+    return sha256File(abs) === approved.sha256;
+  } catch {
+    return false;
+  }
 }
 
 function emptyCache(): BlueprintCacheFile {

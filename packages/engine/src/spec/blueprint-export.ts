@@ -4,9 +4,16 @@
  * or background video dumps. Words stay live HTML.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { exportCacheHolds, exportInputHash, fileContentHash, rememberExportCache } from "./blueprint-cache.ts";
+import {
+  motionGrammarMarkdown,
+  motionGrammarPromptLines,
+  photoDirectionPromptLines,
+  transitionMotionKey,
+  transitionMotionPromptBlock,
+} from "./blueprint-motion.ts";
 import {
   BLUEPRINT_LAYERS_REL,
   SPEC_LAYERS_JSON_REL,
@@ -22,6 +29,7 @@ import { listOwnerReferences } from "./owner-references.ts";
 import {
   blueprintsReadyForExport,
   BlueprintError,
+  lockedBlueprintHashesHold,
   readBlueprints,
   sceneApprovalHolds,
   seamApprovalHolds,
@@ -63,6 +71,9 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
     throw new BlueprintError("Approve every scene and every seam before exporting the build package.");
   }
   validateBlueprintLayers(projectDir);
+  if (!lockedBlueprintHashesHold(projectDir)) {
+    throw new BlueprintError("A locked scene or motion clip hash no longer matches its file.");
+  }
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
   const inputHash = currentExportHash(projectDir);
@@ -77,11 +88,15 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
     };
   }
   const promptsDir = path.join(projectDir, SPEC_PROMPTS_DIR);
-  rmSync(promptsDir, { recursive: true, force: true });
   mkdirSync(promptsDir, { recursive: true });
   const designSrc = path.join(projectDir, "DESIGN.md");
   copyFileSync(designSrc, path.join(projectDir, SPEC_DESIGN_REL));
-  writeFileSync(path.join(projectDir, SPEC_STACK_REL), renderStack(), "utf8");
+  writeFileSync(
+    path.join(projectDir, SPEC_DESIGN_REL),
+    `${readFileSync(path.join(projectDir, SPEC_DESIGN_REL), "utf8").trimEnd()}\n\n${motionGrammarMarkdown(doc.transitionMotion)}`,
+    "utf8",
+  );
+  writeFileSync(path.join(projectDir, SPEC_STACK_REL), renderStack(doc.transitionMotion), "utf8");
   writeFileSync(path.join(projectDir, SPEC_MD_REL), renderSpec(projectDir, lineup.map((section) => section.id)), "utf8");
   const layers = validateBlueprintLayers(projectDir);
   writeFileSync(path.join(projectDir, SPEC_LAYERS_JSON_REL), `${JSON.stringify(layers, null, 2)}\n`, "utf8");
@@ -93,7 +108,7 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
       throw new BlueprintError(`Scene ${section.id} is not locked.`);
     }
     const rel = `${SPEC_PROMPTS_DIR}/${pad(n)}-${section.id}.md`;
-    writeFileSync(path.join(projectDir, rel), renderSectionPrompt(projectDir, section.id, n), "utf8");
+    writePromptIfChanged(projectDir, rel, renderSectionPrompt(projectDir, section.id, n));
     prompts.push(rel);
     n += 1;
   }
@@ -102,10 +117,11 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
       throw new BlueprintError(`Seam ${seam.from} to ${seam.to} is not locked.`);
     }
     const rel = `${SPEC_PROMPTS_DIR}/${pad(n)}-${seam.from}-to-${seam.to}.md`;
-    writeFileSync(path.join(projectDir, rel), renderSeamPrompt(projectDir, seam.from, seam.to, n), "utf8");
+    writePromptIfChanged(projectDir, rel, renderSeamPrompt(projectDir, seam.from, seam.to, n));
     prompts.push(rel);
     n += 1;
   }
+  removeStalePrompts(projectDir, prompts);
   installBlueprintBuildQueue(projectDir);
   rememberExportCache(projectDir, inputHash);
   return {
@@ -272,7 +288,7 @@ function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-function renderStack(): string {
+function renderStack(style: ReturnType<typeof readBlueprints>["transitionMotion"]): string {
   return [
     "# Stack",
     "",
@@ -296,6 +312,8 @@ function renderStack(): string {
     "",
     "Honor prefers-reduced-motion. Replace scroll-linked motion with a still layout and instant state changes.",
     "A locked transition clip is a motion blueprint. Under reduced motion, use the designed handover instead of playing the clip.",
+    "",
+    motionGrammarMarkdown(style).trimEnd(),
     "",
   ].join("\n");
 }
@@ -323,6 +341,8 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
   ];
   const identity = visualIdentityPromptBlock(projectDir);
   if (identity !== "") lines.push(identity, "");
+  lines.push(...photoDirectionPromptLines(), "");
+  lines.push(...motionGrammarPromptLines(doc.transitionMotion), "");
   const layers = ensureBlueprintLayers(projectDir);
   const plan = layers.sections.find((item) => item.sectionId === sectionId);
   if (plan !== undefined) {
@@ -354,6 +374,14 @@ function renderSeamPrompt(projectDir: string, from: string, to: string, n: numbe
   const layers = ensureBlueprintLayers(projectDir);
   const plan = layers.seams.find((seam) => seam.from === from && seam.to === to);
   const checklist = plan === undefined ? [] : seamMotionChecklist(plan);
+  const doc = readBlueprints(projectDir);
+  const seam = doc.seams.find((item) => item.from === from && item.to === to);
+  const lockedPrompt = seam?.prompt ?? "";
+  const consistentLock =
+    doc.transitionMotion.mode === "consistent"
+      ? (doc.seams.find((item) => item.approved !== undefined)?.prompt ?? lockedPrompt)
+      : lockedPrompt;
+  const motion = transitionMotionPromptBlock(doc.transitionMotion, seam?.motion, consistentLock);
   return [
     `# ${pad(n)} ${from} to ${to}`,
     "",
@@ -366,6 +394,8 @@ function renderSeamPrompt(projectDir: string, from: string, to: string, n: numbe
     "Honor prefers-reduced-motion with the designed handover.",
     "Follow spec/STACK.md for GSAP, ScrollTrigger, and Lenis.",
     "Follow spec/LAYERS.md for the seam motion plan.",
+    motion,
+    ...motionGrammarPromptLines(doc.transitionMotion),
     ...checklist,
     identity,
     "When this prompt finishes, review the seam against the blueprint.",
@@ -399,7 +429,38 @@ function currentExportHash(projectDir: string): string {
         prompt: seam.prompt,
       })),
     layersHash: fileContentHash(projectDir, BLUEPRINT_LAYERS_REL),
+    motionKey: [
+      transitionMotionKey(doc.transitionMotion),
+      ...doc.seams.map((seam) => transitionMotionKey(doc.transitionMotion, seam.motion)),
+    ].join(";"),
   });
+}
+
+function writePromptIfChanged(projectDir: string, rel: string, body: string): void {
+  const abs = path.join(projectDir, rel);
+  if (existsSync(abs)) {
+    try {
+      if (readFileSync(abs, "utf8") === body) return;
+    } catch {
+      // Rewrite a prompt that cannot be read.
+    }
+  }
+  writeFileSync(abs, body, "utf8");
+}
+
+function removeStalePrompts(projectDir: string, keep: readonly string[]): void {
+  const dir = path.join(projectDir, SPEC_PROMPTS_DIR);
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  const wanted = new Set(keep.map((rel) => path.basename(rel)));
+  for (const name of names) {
+    if (!name.endsWith(".md") || wanted.has(name)) continue;
+    unlinkSync(path.join(dir, name));
+  }
 }
 
 function listExportedPrompts(projectDir: string): string[] {

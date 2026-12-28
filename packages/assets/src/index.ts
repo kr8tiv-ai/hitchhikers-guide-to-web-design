@@ -80,7 +80,14 @@ export {
 } from "./blueprint-generate.ts";
 export { describeImagineConnection } from "./imagine-provider.ts";
 export type { Capabilities, ImagineProvider, ImagineProviderDeps, JobResult, VideoJob } from "./imagine-provider.ts";
+export {
+  acquireDrawLock,
+  recoverInterruptedJobs,
+  releaseDrawLock,
+  withDrawLock,
+} from "./generation-state.ts";
 export type { GenerationRecord, GenerationStatus } from "./generation-state.ts";
+export { GenerationLockError } from "./generation-state.ts";
 export type {
   BlueprintGenerateDeps,
   BlueprintQuote,

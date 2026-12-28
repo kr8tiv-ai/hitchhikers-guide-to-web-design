@@ -9,7 +9,7 @@ import path from "node:path";
 import { invalidateBlueprintCache, paidApiOptedIn } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences, rankedOwnerReferenceFiles } from "./owner-references.ts";
-import { REFERENCE_IMAGE_EXTENSIONS, sha256File } from "./reference-shots.ts";
+import { REFERENCE_IMAGE_EXTENSIONS, sha256File, sniffImageExtension } from "./reference-shots.ts";
 import {
   SECTION_LINEUP_REL,
   ensureSectionLineup,
@@ -17,6 +17,16 @@ import {
   readSectionLineup,
   type LineupSection,
 } from "./section-lineup.ts";
+import {
+  DEFAULT_TRANSITION_MOTION,
+  isTransitionMotionMode,
+  isTransitionPresetId,
+  parseSeamMotionOverride,
+  parseTransitionMotion,
+  presetById,
+  type SeamMotionOverride,
+  type TransitionMotionStyle,
+} from "./blueprint-motion.ts";
 import { persistVisualIdentity, readVisualIdentity, visualIdentityHolds } from "./visual-identity.ts";
 
 export const BLUEPRINTS_REL = ".hitchhiker/blueprints.json";
@@ -83,6 +93,8 @@ export interface SceneSectionState {
   candidates: BlueprintCandidate[];
   notes: string[];
   approved?: SceneApproval;
+  history: SceneApproval[];
+  stale: boolean;
 }
 
 export interface SeamState {
@@ -92,6 +104,9 @@ export interface SeamState {
   candidates: BlueprintCandidate[];
   notes: string[];
   approved?: SeamApproval;
+  history: SeamApproval[];
+  stale: boolean;
+  motion?: SeamMotionOverride;
 }
 
 export interface BlueprintFile {
@@ -101,8 +116,17 @@ export interface BlueprintFile {
   /** True when the saved mode is Studio or Cinematic. Quick stays false. */
   explore: boolean;
   mode: BlueprintMode;
+  transitionMotion: TransitionMotionStyle;
   sections: SceneSectionState[];
   seams: SeamState[];
+}
+
+export type BlueprintStage = "describe" | "imagine" | "approve" | "build" | "preview";
+
+export interface BlueprintNextAction {
+  stage: BlueprintStage;
+  label: string;
+  detail: string;
 }
 
 export class BlueprintError extends Error {
@@ -113,8 +137,19 @@ export class BlueprintError extends Error {
   }
 }
 
-export function sceneCandidateRel(sectionId: string, index: number): string {
-  return `reference/scenes/${sectionId}/option-${index}.png`;
+export function sceneCandidateRel(sectionId: string, index: number, ext = ".png"): string {
+  const safe = normalizeImageExt(ext);
+  return `reference/scenes/${sectionId}/option-${index}${safe}`;
+}
+
+export { sniffImageExtension };
+
+export function findSceneCandidateRel(projectDir: string, sectionId: string, index: number): string | null {
+  for (const ext of [".png", ".jpg", ".jpeg", ".webp"]) {
+    const rel = sceneCandidateRel(sectionId, index, ext);
+    if (existsSync(absFromRel(projectDir, rel))) return rel;
+  }
+  return null;
 }
 
 export function sceneUploadRel(sectionId: string, index: number, ext: string): string {
@@ -157,12 +192,22 @@ export function syncBlueprintLineup(projectDir: string): BlueprintFile {
   doc.sections = lineup.map((section) => {
     const stored = prior.get(section.id);
     if (stored === undefined) {
-      return { id: section.id, title: section.title, purpose: section.purpose, candidates: [], notes: [] };
+      return {
+        id: section.id,
+        title: section.title,
+        purpose: section.purpose,
+        candidates: [],
+        notes: [],
+        history: [],
+        stale: false,
+      };
     }
     return {
       ...stored,
       title: section.title,
       purpose: section.purpose,
+      history: stored.history ?? [],
+      stale: stored.stale === true,
     };
   });
   doc.seams = seamsFor(lineup, doc.seams);
@@ -326,7 +371,130 @@ export function setSeamPrompt(projectDir: string, from: string, to: string, prom
   seam.prompt = words;
   seam.notes = [...seam.notes, words];
   writeBlueprints(projectDir, doc);
+  invalidateBlueprintCache(projectDir, {
+    seams: [`${from}-${to}`],
+    exported: true,
+  });
   return doc;
+}
+
+export function setTransitionMotionStyle(
+  projectDir: string,
+  input: {
+    mode: string;
+    preset?: string;
+    custom?: string;
+  },
+): BlueprintFile {
+  if (!isTransitionMotionMode(input.mode)) {
+    throw new BlueprintError("Choose Keep consistent animations, or Use different animations per seam.");
+  }
+  const doc = syncBlueprintLineup(projectDir);
+  const preset =
+    input.preset !== undefined && isTransitionPresetId(input.preset) ? input.preset : doc.transitionMotion.preset;
+  const custom = input.custom?.trim() ?? doc.transitionMotion.custom;
+  const named = presetById(preset);
+  doc.transitionMotion = {
+    mode: input.mode,
+    preset: custom !== "" && (input.preset === undefined || input.preset === "custom") ? "custom" : preset,
+    custom,
+    easing: named?.easing ?? doc.transitionMotion.easing,
+    motionDirection: named?.motionDirection ?? doc.transitionMotion.motionDirection,
+  };
+  if (doc.transitionMotion.mode === "consistent" && doc.transitionMotion.preset !== "custom") {
+    const locked = doc.seams.find((seam) => seam.approved !== undefined);
+    if (locked !== undefined && locked.prompt.trim() !== "" && custom === "") {
+      doc.transitionMotion.custom = "";
+    }
+  }
+  writeBlueprints(projectDir, doc);
+  invalidateBlueprintCache(projectDir, {
+    seams: doc.seams.map((seam) => `${seam.from}-${seam.to}`),
+    exported: true,
+  });
+  return doc;
+}
+
+export function setSeamMotionOverride(
+  projectDir: string,
+  from: string,
+  to: string,
+  input: { preset?: string; custom?: string },
+): BlueprintFile {
+  const doc = syncBlueprintLineup(projectDir);
+  const seam = requireSeam(doc, from, to);
+  const override: SeamMotionOverride = {};
+  if (input.preset !== undefined && isTransitionPresetId(input.preset)) override.preset = input.preset;
+  if (input.custom !== undefined && input.custom.trim() !== "") override.custom = input.custom.trim();
+  if (override.custom !== undefined) seam.prompt = override.custom;
+  if (override.preset !== undefined || override.custom !== undefined) seam.motion = override;
+  writeBlueprints(projectDir, doc);
+  invalidateBlueprintCache(projectDir, { seams: [`${from}-${to}`], exported: true });
+  return doc;
+}
+
+export function blueprintNextAction(projectDir: string): BlueprintNextAction {
+  const lineup = readSectionLineup(projectDir);
+  if (lineup.length === 0) {
+    return {
+      stage: "describe",
+      label: "Describe the sections",
+      detail: "Write the ordered section lineup before Imagine draws.",
+    };
+  }
+  const doc = syncBlueprintLineup(projectDir);
+  const hero = doc.sections[0];
+  if (hero !== undefined && !sceneApprovalHolds(projectDir, hero) && hero.candidates.length === 0) {
+    return {
+      stage: "imagine",
+      label: "Draw hero options",
+      detail: "Imagine draws the hero first. Later sections wait until that picture is locked.",
+    };
+  }
+  const waitingScene = doc.sections.find((section) => !sceneApprovalHolds(projectDir, section));
+  if (waitingScene !== undefined) {
+    if (waitingScene.candidates.length === 0 || waitingScene.stale) {
+      return {
+        stage: "imagine",
+        label: waitingScene.stale ? `Redraw ${waitingScene.title}` : `Draw ${waitingScene.title}`,
+        detail: waitingScene.stale
+          ? "The hero changed. Rebuild this dependent section so the visual identity stays in sync."
+          : "Draw the remaining scene options, then pick one.",
+      };
+    }
+    return {
+      stage: "approve",
+      label: `Approve ${waitingScene.title}`,
+      detail: "Pick one scene. Nothing is approved until you say so.",
+    };
+  }
+  const waitingSeam = doc.seams.find((seam) => !seamApprovalHolds(projectDir, seam));
+  if (waitingSeam !== undefined) {
+    if (waitingSeam.candidates.length === 0 || waitingSeam.stale) {
+      return {
+        stage: "imagine",
+        label: `Draw ${waitingSeam.from} to ${waitingSeam.to}`,
+        detail: "Draw the transition between the two locked scenes.",
+      };
+    }
+    return {
+      stage: "approve",
+      label: `Approve ${waitingSeam.from} to ${waitingSeam.to}`,
+      detail: "Pick one transition clip, or lock a designed handover.",
+    };
+  }
+  if (!existsSync(path.join(projectDir, "spec", "SPEC.md"))) {
+    return {
+      stage: "build",
+      label: "Build my website",
+      detail: "Every scene and seam is locked. Export the package and start the build.",
+    };
+  }
+  return {
+    stage: "preview",
+    label: "Preview the build",
+    detail: "The build package is written. Preview the site against the locked blueprints.",
+  };
 }
 
 export function assertReadyForSceneGeneration(projectDir: string): LineupSection[] {
@@ -384,6 +552,31 @@ export function sectionsForSceneDraw(projectDir: string, sectionId?: string): Sc
   return doc.sections.filter((section) => !sceneApprovalHolds(projectDir, section));
 }
 
+export function lockedBlueprintHashesHold(projectDir: string): boolean {
+  const doc = readBlueprints(projectDir);
+  for (const section of doc.sections) {
+    if (section.approved === undefined) return false;
+    const abs = absFromRel(projectDir, section.approved.file);
+    if (!existsSync(abs)) return false;
+    try {
+      if (sha256File(abs) !== section.approved.sha256) return false;
+    } catch {
+      return false;
+    }
+  }
+  for (const seam of doc.seams) {
+    if (seam.approved === undefined) return false;
+    const abs = absFromRel(projectDir, seam.approved.file);
+    if (!existsSync(abs)) return false;
+    try {
+      if (sha256File(abs) !== seam.approved.sha256) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function sceneSourcesFor(projectDir: string, sectionId: string): string[] {
   const doc = syncBlueprintLineup(projectDir);
   const sources: string[] = [];
@@ -418,14 +611,17 @@ export function addSceneCandidateBytes(
   prompt = "Uploaded by the owner.",
   lineage: { parentFile?: string; editNote?: string } = {},
 ): BlueprintCandidate {
-  if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(ext.toLowerCase())) {
+  if (bytes.byteLength === 0) throw new BlueprintError("That scene upload is empty.");
+  const sniffed = sniffImageExtension(bytes);
+  if (sniffed === null) throw new BlueprintError("A scene upload must be a png, jpg, or webp.");
+  const named = ext.toLowerCase() === ".jpeg" ? ".jpg" : ext.toLowerCase();
+  if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(named) && named !== sniffed) {
     throw new BlueprintError("A scene upload must be a png, jpg, or webp.");
   }
-  if (bytes.byteLength === 0) throw new BlueprintError("That scene upload is empty.");
   const doc = syncBlueprintLineup(projectDir);
   const section = requireSection(doc, sectionId);
   const index = section.candidates.filter((item) => item.file.includes("/upload-")).length + 1;
-  const rel = sceneUploadRel(sectionId, index, ext.toLowerCase());
+  const rel = sceneUploadRel(sectionId, index, sniffed);
   const abs = absFromRel(projectDir, rel);
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, bytes);
@@ -457,12 +653,23 @@ export function approveScene(projectDir: string, sectionId: string, candidateFil
     from: candidate.file,
     approvedAt: at,
   };
+  const previous = section.approved;
+  if (previous !== undefined && previous.sha256 !== approval.sha256) {
+    section.history = [...(section.history ?? []), previous];
+  }
   section.approved = approval;
-  invalidateSeamsTouching(projectDir, doc, sectionId);
-  writeBlueprints(projectDir, doc);
+  section.stale = false;
   const hero = doc.sections[0];
-  if (hero !== undefined && hero.id === sectionId) {
+  const heroPictureChanged =
+    hero !== undefined && hero.id === sectionId && previous !== undefined && previous.sha256 !== approval.sha256;
+  const firstHeroLock = hero !== undefined && hero.id === sectionId && previous === undefined;
+  if (heroPictureChanged) markDownstreamStale(doc, sectionId);
+  else if (hero === undefined || hero.id !== sectionId) invalidateSeamsTouching(projectDir, doc, sectionId);
+  writeBlueprints(projectDir, doc);
+  if (heroPictureChanged || firstHeroLock) {
     persistVisualIdentity(projectDir, approval, at);
+  }
+  if (heroPictureChanged) {
     invalidateBlueprintCache(projectDir, {
       scenes: doc.sections.filter((item) => item.id !== sectionId).map((item) => item.id),
       seams: doc.seams.map((seam) => `${seam.from}-${seam.to}`),
@@ -478,6 +685,27 @@ export function approveScene(projectDir: string, sectionId: string, candidateFil
     });
   }
   return approval;
+}
+
+export function revertSceneApproval(projectDir: string, sectionId: string, at = new Date().toISOString()): SceneApproval {
+  const doc = syncBlueprintLineup(projectDir);
+  const section = requireSection(doc, sectionId);
+  const previous = section.history?.at(-1);
+  if (previous === undefined) throw new BlueprintError("There is no previous scene version to restore.");
+  const sourceRel = previous.from !== "" && existsSync(absFromRel(projectDir, previous.from)) ? previous.from : previous.file;
+  const sourceAbs = absFromRel(projectDir, sourceRel);
+  if (!existsSync(sourceAbs)) {
+    throw new BlueprintError("The previous scene version is missing.");
+  }
+  if (!section.candidates.some((item) => item.file === sourceRel)) {
+    section.candidates = [
+      ...section.candidates,
+      { file: sourceRel, sha256: sha256File(sourceAbs), prompt: "Restored previous version." },
+    ];
+  }
+  section.history = section.history.slice(0, -1);
+  writeBlueprints(projectDir, doc);
+  return approveScene(projectDir, sectionId, sourceRel, at);
 }
 
 export function recordSeamCandidates(
@@ -519,10 +747,44 @@ export function approveTransition(
     from: candidate.file,
     approvedAt: at,
   };
+  if (seam.approved !== undefined && seam.approved.sha256 !== approval.sha256) {
+    seam.history = [...(seam.history ?? []), seam.approved];
+  }
   seam.approved = approval;
+  seam.stale = false;
   writeBlueprints(projectDir, doc);
   invalidateBlueprintCache(projectDir, { exported: true });
   return approval;
+}
+
+export function revertSeamApproval(
+  projectDir: string,
+  from: string,
+  to: string,
+  at = new Date().toISOString(),
+): SeamApproval {
+  const doc = syncBlueprintLineup(projectDir);
+  const seam = requireSeam(doc, from, to);
+  const previous = seam.history?.at(-1);
+  if (previous === undefined) throw new BlueprintError("There is no previous transition version to restore.");
+  seam.history = seam.history.slice(0, -1);
+  if (previous.kind === "handover") {
+    writeBlueprints(projectDir, doc);
+    return chooseHandoverFallback(projectDir, from, to, at);
+  }
+  const sourceRel = previous.from !== "" && existsSync(absFromRel(projectDir, previous.from)) ? previous.from : previous.file;
+  const sourceAbs = absFromRel(projectDir, sourceRel);
+  if (!existsSync(sourceAbs)) {
+    throw new BlueprintError("The previous transition version is missing.");
+  }
+  if (!seam.candidates.some((item) => item.file === sourceRel)) {
+    seam.candidates = [
+      ...seam.candidates,
+      { file: sourceRel, sha256: sha256File(sourceAbs), prompt: seam.prompt },
+    ];
+  }
+  writeBlueprints(projectDir, doc);
+  return approveTransition(projectDir, from, to, sourceRel, at);
 }
 
 export function chooseHandoverFallback(
@@ -552,13 +814,18 @@ export function chooseHandoverFallback(
     from: rel,
     approvedAt: at,
   };
+  if (seam.approved !== undefined && seam.approved.sha256 !== approval.sha256) {
+    seam.history = [...(seam.history ?? []), seam.approved];
+  }
   seam.approved = approval;
+  seam.stale = false;
   writeBlueprints(projectDir, doc);
   invalidateBlueprintCache(projectDir, { exported: true });
   return approval;
 }
 
 export function sceneApprovalHolds(projectDir: string, section: SceneSectionState): boolean {
+  if (section.stale === true) return false;
   const approved = section.approved;
   if (approved === undefined) return false;
   const abs = absFromRel(projectDir, approved.file);
@@ -571,6 +838,7 @@ export function sceneApprovalHolds(projectDir: string, section: SceneSectionStat
 }
 
 export function seamApprovalHolds(projectDir: string, seam: SeamState): boolean {
+  if (seam.stale === true) return false;
   const approved = seam.approved;
   if (approved === undefined) return false;
   const abs = absFromRel(projectDir, approved.file);
@@ -736,6 +1004,7 @@ function emptyBlueprints(): BlueprintFile {
     transitionResolution: "480p",
     explore: false,
     mode: "quick",
+    transitionMotion: { ...DEFAULT_TRANSITION_MOTION },
     sections: [],
     seams: [],
   };
@@ -753,7 +1022,16 @@ function parseBlueprints(raw: unknown): BlueprintFile {
   const explore = mode !== "quick";
   const sections = Array.isArray(raw.sections) ? raw.sections.map(parseSection).filter((row) => row !== null) : [];
   const seams = Array.isArray(raw.seams) ? raw.seams.map(parseSeam).filter((row) => row !== null) : [];
-  return { version: 1, sceneOptions, transitionResolution, explore, mode, sections, seams };
+  return {
+    version: 1,
+    sceneOptions,
+    transitionResolution,
+    explore,
+    mode,
+    transitionMotion: parseTransitionMotion(raw.transitionMotion),
+    sections,
+    seams,
+  };
 }
 
 function parseMode(value: unknown, explore: boolean): BlueprintMode {
@@ -769,6 +1047,8 @@ function parseSection(value: unknown): SceneSectionState | null {
     purpose: typeof value.purpose === "string" ? value.purpose : "",
     candidates: Array.isArray(value.candidates) ? value.candidates.map(parseCandidate).filter((row) => row !== null) : [],
     notes: Array.isArray(value.notes) ? value.notes.filter((note) => typeof note === "string") : [],
+    history: Array.isArray(value.history) ? value.history.map(parseSceneApproval).filter((row) => row !== null) : [],
+    stale: value.stale === true,
   };
   const approved = parseSceneApproval(value.approved);
   if (approved !== null) section.approved = approved;
@@ -784,9 +1064,13 @@ function parseSeam(value: unknown): SeamState | null {
     prompt: typeof value.prompt === "string" ? value.prompt : "",
     candidates: Array.isArray(value.candidates) ? value.candidates.map(parseCandidate).filter((row) => row !== null) : [],
     notes: Array.isArray(value.notes) ? value.notes.filter((note) => typeof note === "string") : [],
+    history: Array.isArray(value.history) ? value.history.map(parseSeamApproval).filter((row) => row !== null) : [],
+    stale: value.stale === true,
   };
   const approved = parseSeamApproval(value.approved);
   if (approved !== null) seam.approved = approved;
+  const motion = parseSeamMotionOverride(value.motion);
+  if (motion !== undefined) seam.motion = motion;
   return seam;
 }
 
@@ -843,6 +1127,8 @@ function seamsFor(lineup: readonly LineupSection[], prior: readonly SeamState[])
       prompt: defaultSeamPrompt(from, to),
       candidates: [],
       notes: [],
+      history: [],
+      stale: false,
     });
   }
   return seams;
@@ -863,9 +1149,30 @@ function requireSeam(doc: BlueprintFile, from: string, to: string): SeamState {
 function invalidateSeamsTouching(_projectDir: string, doc: BlueprintFile, sectionId: string): void {
   for (const seam of doc.seams) {
     if (seam.from !== sectionId && seam.to !== sectionId) continue;
+    if (seam.approved !== undefined) seam.history = [...(seam.history ?? []), seam.approved];
     delete seam.approved;
     seam.candidates = [];
+    seam.stale = true;
   }
+}
+
+function markDownstreamStale(doc: BlueprintFile, heroId: string): void {
+  for (const section of doc.sections) {
+    if (section.id === heroId) continue;
+    if (section.approved !== undefined || section.candidates.length > 0) section.stale = true;
+  }
+  for (const seam of doc.seams) {
+    if (seam.approved !== undefined) seam.history = [...(seam.history ?? []), seam.approved];
+    delete seam.approved;
+    seam.stale = true;
+  }
+}
+
+function normalizeImageExt(ext: string): ".png" | ".jpg" | ".webp" {
+  const lower = ext.toLowerCase();
+  if (lower === ".jpg" || lower === ".jpeg") return ".jpg";
+  if (lower === ".webp") return ".webp";
+  return ".png";
 }
 
 function hashedCandidate(projectDir: string, item: BlueprintCandidate): BlueprintCandidate {

@@ -33,7 +33,8 @@ test("scene generate without --yes prints the quote and spends nothing", async (
     writeSectionLineup(dir, [{ id: "hero", title: "Hero", purpose: "Open" }]);
     const quoted = await runImagineCommand(["scenes", "generate", "--project", dir]);
     assert.equal(quoted.exitCode, 2);
-    assert.match(quoted.stdout, /Pass --yes to spend/);
+    assert.match(quoted.stdout, /Pass --yes to draw/);
+    assert.match(quoted.stdout, /\$0 API cost \(Grok subscription\)/);
     assert.equal(quoted.stdout.includes("xai-"), false);
   } finally {
     removeTempDir(dir);

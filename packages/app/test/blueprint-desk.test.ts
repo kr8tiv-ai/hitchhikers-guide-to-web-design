@@ -42,6 +42,12 @@ test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   assert.match(html, /Transition clips: 1/);
   assert.match(html, /Total outputs: 6/);
   assert.match(html, /\$0 API cost \(Grok subscription\)/);
+  assert.match(html, /data-blueprint-next/);
+  assert.match(html, /Next: Draw hero options/);
+  assert.match(html, /Keep consistent animations/);
+  assert.match(html, /Use different animations per seam/);
+  assert.match(html, /Cinematic Camera Dolly/);
+  assert.match(html, /Refractive Glass Wipe/);
   assert.match(html, /signed-in Grok CLI/);
   assert.match(html, /browser handoff off/);
   assert.match(html, /paid API off/);
@@ -151,4 +157,29 @@ test("the blueprint desk picks a scene thumbnail and shows a before and after tw
   assert.match(html, /Use this scene/);
   assert.match(html, /\$0 API cost \(Grok subscription\)/);
   assert.match(html, /I confirm this tweak spend/);
+});
+
+test("the desk offers revert after a second scene approval", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-revert-"));
+  mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n", "utf8");
+  writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+  writeSectionLineup(dir, [
+    { id: "hero", title: "Hero", purpose: "Open" },
+    { id: "path", title: "Path", purpose: "Walk" },
+  ]);
+  const first = sceneCandidateRel("hero", 1);
+  const second = sceneCandidateRel("hero", 2);
+  mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+  writeFileSync(path.join(dir, first), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  writeFileSync(path.join(dir, second), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 2]));
+  recordSceneCandidates(dir, "hero", [
+    { file: first, sha256: "x", prompt: "hero" },
+    { file: second, sha256: "y", prompt: "hero-2" },
+  ]);
+  approveScene(dir, "hero", first, "2026-12-27T12:00:00.000Z");
+  approveScene(dir, "hero", second, "2026-12-27T12:00:01.000Z");
+  const html = renderBlueprintDesk(dir, "token");
+  assert.match(html, /Revert to previous version/);
+  assert.match(html, /scene-revert/);
 });

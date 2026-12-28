@@ -1707,6 +1707,7 @@ Come for the notes. Stay because someone there has already made the mistake you 
 
 **Standing on the shoulders of:**
 
+- [ATTRIBUTION.md](ATTRIBUTION.md), for Hallmark, Impeccable, Taste Skill, Emil Kowalski's Skills, Jakub Krehel's Skills, and Google DESIGN.md
 - [open-gsd/gsd-core](https://github.com/open-gsd/gsd-core) (MIT), for the spec-driven spine this whole thing is built on
 - [Grok Build and Grok 4.7](https://x.ai) by xAI, the engine (and, currently, the construction crew)
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp), for free local speech recognition
