@@ -11,7 +11,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ### Fixed
 
-- Spec 025 binds every desk write to the project session on the page. A stale Mostly Towels tab gets HTTP 409 and does not draw on a real project. Sample forms no longer carry a hidden spend confirmation. A signed-in Grok CLI failure stays on the free path: the paid xAI REST API runs only after a separate confirmation, a fresh budget hold, and `media.json` `api: true`. A saved `XAI_API_KEY` alone still spends nothing.
+- Spec 025 binds every desk write to the project session on the page. A stale Mostly Towels tab gets HTTP 409 and does not draw on a real project. Sample forms no longer carry a hidden spend confirmation. A signed-in Grok CLI failure stays on the free path: the paid xAI REST API runs only after a separate confirmation, a fresh budget hold, and `media.json` `api: true`. A saved `XAI_API_KEY` alone still spends nothing. When the Grok CLI is not on PATH and browser Imagine is on, the desk draws with the browser instead of treating a missing CLI spawn as the only free path.
 
 ### Added
 

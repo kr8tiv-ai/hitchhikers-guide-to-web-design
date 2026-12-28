@@ -7,11 +7,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   packagedModule,
-  resolveGrokCommand,
   type DraftRenderDeps,
   type SpawnLike,
 } from "@hitchhiker/engine";
-import { spawnGrok } from "./section-stills-hook.ts";
+import { freeCliSpawn } from "./section-stills-hook.ts";
 
 interface MediaModule {
   readMediaSettings(projectDir: string): { browser: boolean };
@@ -27,22 +26,17 @@ export function setDeskDrawSpawn(projectDir: string, spawn: SpawnLike | null): v
 }
 
 /** Same Grok setup the first draw uses. Never includes an API key. */
-export async function deskImagineDeps(projectDir: string): Promise<DraftRenderDeps> {
+export async function deskImagineDeps(
+  projectDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<DraftRenderDeps> {
   const href = pathToFileURL(packagedModule("assets", "src/section-generate.ts")).href;
   const media = (await import(href)) as MediaModule;
   const settings = media.readMediaSettings(projectDir);
   const installed = spawns.get(path.resolve(projectDir));
-  let spawn = installed;
-  if (spawn === undefined) {
-    let command = "grok";
-    try {
-      command = resolveGrokCommand(process.env);
-    } catch {
-      command = "grok";
-    }
-    spawn = (request) => spawnGrok({ ...request, command });
-  }
-  const deps: DraftRenderDeps = { spawn, env: process.env };
+  const spawn = installed ?? freeCliSpawn(settings.browser, env);
+  const deps: DraftRenderDeps = { env };
+  if (spawn !== undefined) deps.spawn = spawn;
   if (settings.browser) {
     const browser = await import("./imagine-browser.ts");
     deps.browserDriver = await browser.embeddedImagineDriver(projectDir);

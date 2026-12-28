@@ -20,7 +20,7 @@ import {
   tweakSceneCandidate,
 } from "../src/blueprint-generate.ts";
 import { resolveImagineProvider } from "../src/imagine-provider.ts";
-import { ImagineHandsBack } from "../src/section-generate.ts";
+import { ImagineHandsBack, resolveDeskProvider } from "../src/section-generate.ts";
 import { readPaidLedger } from "../src/spend-reserve.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -218,6 +218,114 @@ test("unsupported last-frame, browser hand-back, and CLI success never cross pro
     );
     assert.equal(posts.count, 0);
     await assertIdleLedger(dir);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("browser Imagine draws when the CLI is not attached, and a CLI failure does not switch providers", async () => {
+  const dir = tempDir();
+  try {
+    project(dir, 5);
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "assets", "media.json"),
+      `${JSON.stringify({ browser: true, api: true })}\n`,
+    );
+    const posts = { count: 0 };
+    let browserCalls = 0;
+    const drawn = await generateSceneBatch(dir, {
+      confirmed: true,
+      sectionId: "hero",
+      fetchImpl: countingFetch(posts),
+      key: KEY,
+      browserDriver: {
+        async submitStill() {
+          browserCalls += 1;
+          return { bytes: PNG };
+        },
+      },
+    });
+    assert.equal(drawn[0]?.files.length, 4);
+    assert.equal(browserCalls, 4);
+    assert.equal(posts.count, 0);
+    await assertIdleLedger(dir);
+
+    const caps = await resolveImagineProvider(dir, {
+      fetchImpl: countingFetch(posts),
+      key: KEY,
+      browserDriver: {
+        async submitStill() {
+          return { bytes: PNG };
+        },
+      },
+    });
+    assert.equal((await caps.capabilities()).provider, "browser");
+
+    const hero = drawn[0]?.files[0];
+    assert.equal(typeof hero, "string");
+    approveScene(dir, "hero", hero ?? "", WHEN);
+
+    browserCalls = 0;
+    await assert.rejects(
+      () =>
+        generateSceneBatch(dir, {
+          confirmed: true,
+          sectionId: "path",
+          spawn: failingCli(),
+          fetchImpl: countingFetch(posts),
+          key: KEY,
+          browserDriver: {
+            async submitStill() {
+              browserCalls += 1;
+              return { bytes: PNG };
+            },
+          },
+        }),
+      /Grok CLI media generation failed/,
+    );
+    assert.equal(browserCalls, 0);
+    assert.equal(posts.count, 0);
+    await assertIdleLedger(dir);
+
+    let deskBrowserCalls = 0;
+    const deskBrowser = resolveDeskProvider(dir, {
+      browserDriver: {
+        async submitStill() {
+          deskBrowserCalls += 1;
+          return { bytes: PNG };
+        },
+      },
+      key: KEY,
+      fetchImpl: countingFetch(posts),
+    });
+    const still = await deskBrowser.generateImage({
+      model: "grok-imagine-image-2.0",
+      prompt: "A quiet path.",
+      aspect: "16:9",
+      n: 1,
+    });
+    assert.equal(still.length, 1);
+    assert.equal(deskBrowserCalls, 1);
+    assert.equal(posts.count, 0);
+
+    deskBrowserCalls = 0;
+    const deskCli = resolveDeskProvider(dir, {
+      spawn: failingCli(),
+      browserDriver: {
+        async submitStill() {
+          deskBrowserCalls += 1;
+          return { bytes: PNG };
+        },
+      },
+      key: KEY,
+      fetchImpl: countingFetch(posts),
+    });
+    await assert.rejects(
+      () => deskCli.generateImage({ model: "grok-imagine-image-2.0", prompt: "A quiet path.", aspect: "16:9", n: 1 }),
+      /Grok CLI media generation failed/,
+    );
+    assert.equal(deskBrowserCalls, 0);
+    assert.equal(posts.count, 0);
   } finally {
     removeTempDir(dir);
   }

@@ -1,7 +1,8 @@
 /**
  * One Imagine provider for scene, edit, video, and resume.
  * Each operation resolves one provider before it runs.
- * Signed-in Grok CLI first, then browser Imagine. Paid REST stays off
+ * Signed-in Grok CLI when that command is attached, otherwise browser Imagine
+ * when that path is on. Paid REST stays off
  * unless media.json sets api: true and this operation chose that path.
  * A CLI error, timeout, unsupported feature, or browser hand-back never
  * crosses into the paid API on its own.

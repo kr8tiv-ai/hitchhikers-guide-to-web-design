@@ -198,7 +198,7 @@ async function scenesCommand(
         ...(sectionId === undefined ? {} : { sectionId }),
         ...(sceneOptions === undefined ? {} : { sceneOptions }),
         ...(explore ? { explore: true } : {}),
-      }),
+      }, project),
     );
     return { exitCode: 0, stdout: "Scene options are ready to pick. Nothing was approved.\n" };
   }
@@ -224,7 +224,7 @@ async function scenesCommand(
       const quoted = await quoteBlueprintTweak(project, sectionId, file);
       return { exitCode: 2, stdout: `${quoted.lines.join("\n")}\n${quoted.confirm}\n` };
     }
-    const saved = await tweakBlueprintScene(project, sectionId, file, feedback, drawDeps(deps, argv, { confirmed: true }));
+    const saved = await tweakBlueprintScene(project, sectionId, file, feedback, drawDeps(deps, argv, { confirmed: true }, project));
     return { exitCode: 0, stdout: `${saved}\n` };
   }
   return { exitCode: 2, stdout: `${USAGE}\n` };
@@ -268,7 +268,7 @@ async function transitionsCommand(
         ...(to === undefined ? {} : { to }),
         ...(resolution === undefined ? {} : { resolution }),
         ...(explore ? { explore: true } : {}),
-      }),
+      }, project),
     );
     return { exitCode: 0, stdout: "Transition options are ready to pick. Nothing was approved.\n" };
   }
@@ -304,14 +304,15 @@ function drawDeps(
     resolution?: TransitionResolution;
     explore?: boolean;
   },
+  project?: string,
 ) {
-  const spawn = deps.spawn ?? defaultImagineSpawn(deps.env);
+  const spawn = deps.spawn ?? defaultImagineSpawn(deps.env, project);
   return {
     ...(deps.env === undefined ? {} : { env: deps.env }),
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     ...(deps.key === undefined ? {} : { key: deps.key }),
-    ...(argv.includes("--paid") ? { paidConfirmed: true } : { spawn }),
+    ...(argv.includes("--paid") ? { paidConfirmed: true } : spawn === undefined ? {} : { spawn }),
     ...(extra.confirmed === true ? { confirmed: true } : {}),
     ...(extra.sectionId === undefined ? {} : { sectionId: extra.sectionId }),
     ...(extra.sceneOptions === undefined ? {} : { sceneOptions: extra.sceneOptions }),
@@ -323,14 +324,30 @@ function drawDeps(
   };
 }
 
-function defaultImagineSpawn(env: Record<string, string | undefined> | undefined): SpawnLike {
-  let command = "grok";
+function defaultImagineSpawn(
+  env: Record<string, string | undefined> | undefined,
+  project?: string,
+): SpawnLike | undefined {
+  let command: string | null = null;
   try {
-    command = resolveGrokCommand(env ?? process.env);
+    command = resolveGrokCommand((env ?? process.env) as NodeJS.ProcessEnv);
   } catch {
-    command = "grok";
+    command = null;
   }
-  return (request) => spawnGrok({ ...request, command });
+  if (command === null && project !== undefined && browserImagineOn(project)) return undefined;
+  const resolved = command ?? "grok";
+  return (request) => spawnGrok({ ...request, command: resolved });
+}
+
+function browserImagineOn(projectDir: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "assets", "media.json"), "utf8")) as {
+      browser?: unknown;
+    };
+    return raw.browser === true;
+  } catch {
+    return false;
+  }
 }
 
 function projectFrom(argv: readonly string[], cwd: string): string {
