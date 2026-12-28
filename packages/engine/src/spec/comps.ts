@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig, saveConfig, type MotionRefConfig } from "../config.ts";
-import { motionCacheHit, motionClipInputHash, rememberMotionCache } from "./blueprint-cache.ts";
+import { motionCacheHit, motionClipInputHash, readBlueprintCache, rememberMotionCache } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
 import { readBlueprints } from "./scene-blueprints.ts";
 import { visualIdentityPromptBlock } from "./visual-identity.ts";
@@ -606,7 +606,13 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       used += 1;
       continue;
     }
-    if (motionCacheHit(projectDir, cacheKey, inputHash, rel) || alreadyDrawn(abs, promptAbs, prompt)) {
+    const cachedMotion = readBlueprintCache(projectDir).motion[cacheKey];
+    if (motionCacheHit(projectDir, cacheKey, inputHash, rel)) {
+      rememberMotion(projectDir, item.page, item.id, rel);
+      used += 1;
+      continue;
+    }
+    if (cachedMotion === undefined && alreadyDrawn(abs, promptAbs, prompt)) {
       rememberMotion(projectDir, item.page, item.id, rel);
       rememberMotionCache(projectDir, cacheKey, inputHash);
       used += 1;

@@ -29,6 +29,9 @@ export const BUILD_PROMPTS_DIR = ".hitchhiker/prompts";
 const HANDOFF_MARK = "Blueprint handoff";
 const HANDOFF_START = "<!-- hh:blueprint-handoff:start -->";
 const HANDOFF_END = "<!-- hh:blueprint-handoff:end -->";
+const LEGACY_HANDOFF_END = "End blueprint handoff";
+const HANDOFF_WORDS = "Words stay live HTML from the brief.";
+const IDENTITY_KEEP = "Keep this palette, lighting, materials, camera, motion, texture, and contrast.";
 
 export interface BlueprintExport {
   spec: string;
@@ -114,7 +117,6 @@ export function installBlueprintBuildQueue(projectDir: string): string[] {
   }
   const ids: string[] = [];
   const block = handoffBlock(projectDir);
-  const inputHash = currentExportHash(projectDir);
   for (const name of names.sort()) {
     const match = /^(\d{3})\.md$/.exec(name);
     const id = match?.[1];
@@ -125,7 +127,6 @@ export function installBlueprintBuildQueue(projectDir: string): string[] {
     if (next !== text) writeFileSync(file, next, "utf8");
     ids.push(id);
   }
-  if (inputHash !== "") rememberExportCache(projectDir, inputHash);
   return ids;
 }
 
@@ -155,18 +156,38 @@ function replaceHandoff(text: string, block: string): string {
   const start = text.indexOf(HANDOFF_START);
   const end = text.indexOf(HANDOFF_END);
   if (start >= 0 && end > start) {
-    const after = text.slice(end + HANDOFF_END.length).replace(/^\n/, "");
+    const after = skipLeadingBreaks(text.slice(end + HANDOFF_END.length));
     return `${text.slice(0, start)}${block}${after}`;
   }
   if (!text.includes(HANDOFF_MARK)) return `${block}${text}`;
   const mark = text.indexOf(HANDOFF_MARK);
   const prefix = text.slice(0, mark);
   const rest = text.slice(mark);
+  const legacyMarked = rest.indexOf(LEGACY_HANDOFF_END);
+  if (legacyMarked >= 0) {
+    return `${prefix}${block}${skipLeadingBreaks(rest.slice(legacyMarked + LEGACY_HANDOFF_END.length))}`;
+  }
+  const legacy = legacyHandoffEnd(rest);
+  if (legacy > 0) return `${prefix}${block}${rest.slice(legacy)}`;
   const req = rest.indexOf("\nRequirements:");
   if (req >= 0) return `${prefix}${block}${rest.slice(req + 1)}`;
   const heading = rest.search(/\n# /);
   if (heading >= 0) return `${prefix}${block}${rest.slice(heading + 1)}`;
   return `${block}${text}`;
+}
+
+function legacyHandoffEnd(rest: string): number {
+  const words = rest.indexOf(HANDOFF_WORDS);
+  if (words < 0) return 0;
+  let end = words + HANDOFF_WORDS.length;
+  const keep = rest.indexOf(IDENTITY_KEEP, end);
+  if (keep >= 0) end = keep + IDENTITY_KEEP.length;
+  while (rest[end] === "\r" || rest[end] === "\n") end += 1;
+  return end;
+}
+
+function skipLeadingBreaks(text: string): string {
+  return text.replace(/^\r?\n+/, "");
 }
 
 function renderSpec(projectDir: string, sectionIds: readonly string[]): string {

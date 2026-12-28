@@ -181,6 +181,70 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(buildPrompt, /<!-- hh:blueprint-handoff:start -->/);
     assert.match(buildPrompt, /<!-- hh:blueprint-handoff:end -->/);
     assert.match(buildPrompt, /spec\/prompts\/01-hero.md/);
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "prompts", "001.md"),
+      [
+        "---",
+        "id: 001",
+        "title: Home",
+        "---",
+        "",
+        "# Home",
+        "",
+        "## Site Brief",
+        "",
+        "Book a visit.",
+        "",
+        "## Task",
+        "",
+        "Prompt 001. Home",
+        "Files: index.html",
+        "Requirements: REQ-ART-DIRECTION",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    installBlueprintBuildQueue(dir);
+    installBlueprintBuildQueue(dir);
+    const kept = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
+    assert.match(kept, /## Site Brief/);
+    assert.match(kept, /Book a visit/);
+    assert.match(kept, /Prompt 001\. Home/);
+    assert.match(kept, /Files: index\.html/);
+    assert.match(kept, /Requirements: REQ-ART-DIRECTION/);
+    assert.match(kept, /<!-- hh:blueprint-handoff:end -->/);
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "prompts", "001.md"),
+      [
+        "Blueprint handoff",
+        "Read spec/SPEC.md, spec/DESIGN.md, and spec/STACK.md before you write code.",
+        "Open the locked scene and seam blueprints named in spec/SPEC.md.",
+        "Match composition, spacing, scale, palette, and photo treatment.",
+        "Do not use a blueprint as a page image or a background video.",
+        "Words stay live HTML from the brief.",
+        "",
+        "---",
+        "id: 001",
+        "title: Home",
+        "---",
+        "",
+        "# Home",
+        "",
+        "## Site Brief",
+        "",
+        "Keep the legacy brief.",
+        "",
+        "Requirements: REQ-ART-DIRECTION",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    installBlueprintBuildQueue(dir);
+    const legacy = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
+    assert.match(legacy, /Keep the legacy brief/);
+    assert.match(legacy, /## Site Brief/);
+    assert.match(legacy, /Requirements: REQ-ART-DIRECTION/);
+    assert.match(legacy, /<!-- hh:blueprint-handoff:start -->/);
   } finally {
     removeTempDir(dir);
   }
