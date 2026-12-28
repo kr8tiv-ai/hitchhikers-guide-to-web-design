@@ -2455,6 +2455,7 @@ async function handleApproveForm(
           approveScene(projectDir, sectionId, candidate);
         } else if (action === "scene-tweak") {
           if (!confirmSpend) throw new Error("Confirm the tweak spend before Imagine draws.");
+          if (candidate.trim() === "") throw new Error("Pick a scene first.");
           const imagine = await deskImagineDeps(projectDir);
           await tweakBlueprintScene(projectDir, sectionId, candidate, changes, {
             confirmed: true,

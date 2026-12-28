@@ -248,6 +248,7 @@ function renderSceneSection(
         <input type="hidden" name="action" value="scenes-generate" />
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
         <input type="hidden" name="explore" value="yes" />
+        <p>${escapeHtml(sceneCostLine(projectDir, quote?.usd ?? 0, quote?.lines ?? []))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this section spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>`;
@@ -263,15 +264,8 @@ function renderSceneSection(
         ${cards}
         <button class="hh-btn hh-btn--primary" type="submit"${section.candidates.length === 0 ? " disabled" : ""}>Use this scene</button>
       </form>
-      <form method="post" action="/approve">
-        <input type="hidden" name="csrf" value="${csrf}" />
-        <input type="hidden" name="action" value="scene-tweak" />
-        <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
-        <label>Option path <input type="text" name="candidate" /></label>
-        <label>Change <input type="text" name="changes" /></label>
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this tweak spend</label>
-        <button class="hh-btn hh-btn--secondary" type="submit">Tweak this option</button>
-      </form>
+      ${renderTweakPreview(csrf, section)}
+      ${renderSceneTweak(projectDir, csrf, section)}
       <form method="post" action="${escapeHtml(upload)}" enctype="multipart/form-data">
         <label>Upload my own
           <input type="file" name="file" accept="image/png,image/jpeg,image/webp" />
@@ -279,6 +273,74 @@ function renderSceneSection(
         <button class="hh-btn hh-btn--secondary" type="submit">Upload scene</button>
       </form>
     </article>`;
+}
+
+function renderSceneTweak(
+  projectDir: string,
+  csrf: string,
+  section: ReturnType<typeof readBlueprints>["sections"][number],
+): string {
+  const empty = section.candidates.length === 0;
+  const preferred = section.approved?.from ?? section.candidates[section.candidates.length - 1]?.file ?? "";
+  const picks = section.candidates
+    .map((candidate, index) => {
+      const checked = candidate.file === preferred ? " checked" : "";
+      return `<label class="hh-blueprint-pick" data-tweak-option="${escapeHtml(candidate.file)}">
+        <img src="${sketchSrc(candidate.file)}" alt="${escapeHtml(`${section.title} option ${index + 1}`)}" />
+        <input type="radio" name="candidate" value="${escapeHtml(candidate.file)}"${checked}${empty ? " disabled" : ""} />
+        Option ${index + 1}
+      </label>`;
+    })
+    .join("");
+  const hint = empty
+    ? `<p data-tweak-hint>Draw or upload a scene option first. Then pick a picture and say what to change.</p>`
+    : "";
+  return `<form class="hh-blueprint-tweak" method="post" action="/approve" data-scene-tweak="${escapeHtml(section.id)}">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="scene-tweak" />
+        <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
+        ${hint}
+        <fieldset class="hh-blueprint-picks"${empty ? " disabled" : ""}>
+          <legend>Pick a scene to tweak</legend>
+          ${picks === "" ? "<p>No scene options yet.</p>" : picks}
+        </fieldset>
+        <label>Describe the change
+          <textarea name="changes" rows="3" placeholder="Describe what to change, e.g. warmer rim light and cleaner headline space"${empty ? " disabled" : ""}></textarea>
+        </label>
+        <p>${escapeHtml(tweakCostLine(projectDir))}</p>
+        <label><input type="checkbox" name="confirm" value="yes"${empty ? " disabled" : ""} /> I confirm this tweak spend</label>
+        <button class="hh-btn hh-btn--secondary" type="submit"${empty ? " disabled" : ""}>Tweak this option</button>
+      </form>`;
+}
+
+function renderTweakPreview(
+  csrf: string,
+  section: ReturnType<typeof readBlueprints>["sections"][number],
+): string {
+  const tweaked = [...section.candidates].reverse().find((candidate) => (candidate.parentFile ?? "") !== "");
+  if (tweaked === undefined || tweaked.parentFile === undefined) return "";
+  const note = tweaked.editNote?.trim() === "" || tweaked.editNote === undefined ? "No edit note saved." : tweaked.editNote;
+  return `<div class="hh-tweak-preview" data-tweak-preview="${escapeHtml(section.id)}">
+        <h5>Before and after</h5>
+        <div class="hh-tweak-preview__pair">
+          <figure>
+            <img src="${sketchSrc(tweaked.parentFile)}" alt="${escapeHtml(`${section.title} before the tweak`)}" />
+            <figcaption>Before</figcaption>
+          </figure>
+          <figure>
+            <img src="${sketchSrc(tweaked.file)}" alt="${escapeHtml(`${section.title} after the tweak`)}" />
+            <figcaption>After</figcaption>
+          </figure>
+        </div>
+        <p data-tweak-note>${escapeHtml(note)}</p>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${csrf}" />
+          <input type="hidden" name="action" value="scene-approve" />
+          <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
+          <input type="hidden" name="candidate" value="${escapeHtml(tweaked.file)}" />
+          <button class="hh-btn hh-btn--primary" type="submit">Use this scene</button>
+        </form>
+      </div>`;
 }
 
 function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof readBlueprints>): string {
@@ -335,6 +397,7 @@ function renderSeam(
         <input type="hidden" name="action" value="transitions-generate" />
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
+        <p>${escapeHtml(seamCostLine(projectDir))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this seam</button>
       </form>
@@ -344,6 +407,7 @@ function renderSeam(
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <input type="hidden" name="explore" value="yes" />
+        <p>${escapeHtml(seamCostLine(projectDir))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
@@ -428,6 +492,19 @@ function imagineConnectionLine(projectDir: string): string {
 function sceneCostLine(projectDir: string, usd: number, lines: readonly string[]): string {
   if (paidApiOptedIn(projectDir)) {
     return `Estimated API cost: $${usd.toFixed(2)}. ${lines.join(" ")}`;
+  }
+  return "$0 API cost (Grok subscription)";
+}
+
+function tweakCostLine(projectDir: string): string {
+  if (paidApiOptedIn(projectDir)) return "Estimated API cost applies. Confirm before Imagine draws.";
+  return "$0 API cost (Grok subscription)";
+}
+
+function seamCostLine(projectDir: string): string {
+  if (paidApiOptedIn(projectDir)) {
+    const quote = estimateTransitionBatch(projectDir);
+    return `Estimated API cost: $${quote.usd.toFixed(2)}. ${quote.lines.join(" ")}`;
   }
   return "$0 API cost (Grok subscription)";
 }

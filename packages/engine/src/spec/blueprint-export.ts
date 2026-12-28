@@ -27,6 +27,8 @@ export const SPEC_STACK_REL = "spec/STACK.md";
 export const SPEC_PROMPTS_DIR = "spec/prompts";
 export const BUILD_PROMPTS_DIR = ".hitchhiker/prompts";
 const HANDOFF_MARK = "Blueprint handoff";
+const HANDOFF_START = "<!-- hh:blueprint-handoff:start -->";
+const HANDOFF_END = "<!-- hh:blueprint-handoff:end -->";
 
 export interface BlueprintExport {
   spec: string;
@@ -129,31 +131,42 @@ export function installBlueprintBuildQueue(projectDir: string): string[] {
 
 function handoffBlock(projectDir: string): string {
   const identity = visualIdentityPromptBlock(projectDir);
-  return [
+  const prompts = listExportedPrompts(projectDir);
+  const promptLines =
+    prompts.length === 0
+      ? ["No exported prompts are written yet."]
+      : ["Open these exported prompts:", ...prompts.map((rel) => `- ${rel}`)];
+  const inner = [
     HANDOFF_MARK,
     "Read spec/SPEC.md, spec/DESIGN.md, and spec/STACK.md before you write code.",
     "Open the locked scene and seam blueprints named in spec/SPEC.md.",
+    ...promptLines,
     "Match composition, spacing, scale, palette, and photo treatment.",
     "Do not use a blueprint as a page image or a background video.",
     "Words stay live HTML from the brief.",
     identity === "" ? "" : identity,
-    "",
   ]
     .filter((line) => line !== "")
-    .join("\n")
-    .concat("\n");
+    .join("\n");
+  return `${HANDOFF_START}\n${inner}\n${HANDOFF_END}\n`;
 }
 
 function replaceHandoff(text: string, block: string): string {
+  const start = text.indexOf(HANDOFF_START);
+  const end = text.indexOf(HANDOFF_END);
+  if (start >= 0 && end > start) {
+    const after = text.slice(end + HANDOFF_END.length).replace(/^\n/, "");
+    return `${text.slice(0, start)}${block}${after}`;
+  }
   if (!text.includes(HANDOFF_MARK)) return `${block}${text}`;
-  const start = text.indexOf(HANDOFF_MARK);
-  const rest = text.slice(start);
-  const marker = "\nRequirements:";
-  const req = rest.indexOf(marker);
-  if (req >= 0) return `${text.slice(0, start)}${block}${rest.slice(req + 1)}`;
+  const mark = text.indexOf(HANDOFF_MARK);
+  const prefix = text.slice(0, mark);
+  const rest = text.slice(mark);
+  const req = rest.indexOf("\nRequirements:");
+  if (req >= 0) return `${prefix}${block}${rest.slice(req + 1)}`;
   const heading = rest.search(/\n# /);
-  if (heading >= 0) return `${text.slice(0, start)}${block}${rest.slice(heading + 1)}`;
-  return `${block}${text.slice(start + rest.length)}`;
+  if (heading >= 0) return `${prefix}${block}${rest.slice(heading + 1)}`;
+  return `${block}${text}`;
 }
 
 function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
@@ -329,6 +342,7 @@ function currentExportHash(projectDir: string): string {
         to: seam.to,
         sha256: seam.approved?.sha256 ?? "",
         kind: seam.approved?.kind ?? "video",
+        prompt: seam.prompt,
       })),
   });
 }

@@ -10,9 +10,13 @@ import {
   addOwnerReferenceBytes,
   addSceneCandidateBytes,
   approveScene,
+  approveTransition,
+  readBlueprints,
   readVisualIdentity,
   recordSceneCandidates,
+  recordSeamCandidates,
   sceneCandidateRel,
+  transitionCandidateRel,
   writeDesignLock,
   writeSectionLineup,
 } from "@hitchhiker/engine";
@@ -24,6 +28,7 @@ import {
   quoteTransitionBatch,
   reportImagineCapabilities,
   scenePrompt,
+  tweakSceneCandidate,
 } from "../src/blueprint-generate.ts";
 import { readGeneration } from "../src/generation-state.ts";
 import { fileToDataUri, startVideo } from "../src/imagine-http.ts";
@@ -588,6 +593,133 @@ test("an opted-in paid API stays unused while the signed-in CLI can draw", async
     assert.equal(caps.provider, "grok-cli");
     assert.equal(caps.lastFrame, false);
     assert.equal(caps.paid, false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("generateSceneBatch with sceneOptions 5 draws 5 candidates matching its quote", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const quote = quoteSceneBatch(dir, { sectionId: "hero", sceneOptions: 5 });
+    assert.match(quote.lines.join(" "), /5 stills/);
+    let posts = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/generations")) {
+        posts += 1;
+        return json(200, { data: [{ b64_json: pngB64(`opt${posts}`) }] });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const drawn = await generateSceneBatch(dir, {
+      key: KEY,
+      fetchImpl,
+      confirmed: true,
+      sectionId: "hero",
+      sceneOptions: 5,
+    });
+    assert.equal(posts, 5);
+    assert.equal(drawn[0]?.files.filter((file) => file.includes("/option-")).length, 5);
+    assert.equal(readBlueprints(dir).sceneOptions, 5);
+    assert.equal(existsSync(path.join(dir, "reference", "scenes", "hero", "option-5.png")), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a scene tweak records the parent file and the owner edit note", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const rel = sceneCandidateRel("hero", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, rel), PNG);
+    recordSceneCandidates(dir, "hero", [{ file: rel, sha256: "x", prompt: "hero" }]);
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/edits")) {
+        return json(200, { data: [{ b64_json: pngB64("tweak") }] });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const tweaked = await tweakSceneCandidate(dir, "hero", rel, "warmer rim light and cleaner headline space", {
+      key: KEY,
+      fetchImpl,
+      confirmed: true,
+    });
+    const saved = readBlueprints(dir).sections[0]?.candidates.find((item) => item.file === tweaked);
+    assert.equal(saved?.parentFile, rel);
+    assert.equal(saved?.editNote, "warmer rim light and cleaner headline space");
+    assert.equal(existsSync(path.join(dir, rel)), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("redrawing one section or seam leaves unrelated approved work and owner references", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+      { id: "shore", title: "Shore", purpose: "Arrive" },
+    ]);
+    addOwnerReferenceBytes(dir, "mood.png", PNG, "inspiration", "soft light");
+    for (const id of ["hero", "path", "shore"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), Buffer.concat([PNG, Buffer.from(id)]));
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    for (const [from, to] of [
+      ["hero", "path"],
+      ["path", "shore"],
+    ] as const) {
+      const clip = transitionCandidateRel(from, to, 1);
+      mkdirSync(path.join(dir, "reference", "transitions", `${from}-${to}`), { recursive: true });
+      writeFileSync(path.join(dir, clip), Buffer.from(`${from}-${to}-clip`));
+      recordSeamCandidates(dir, from, to, [{ file: clip, sha256: "x", prompt: "move" }], "move");
+      approveTransition(dir, from, to, clip, WHEN);
+    }
+    const heroApproved = readFileSync(path.join(dir, "reference", "scenes", "hero", "approved.png"));
+    const shoreApproved = readFileSync(path.join(dir, "reference", "scenes", "shore", "approved.png"));
+    const shoreSeam = readFileSync(path.join(dir, "reference", "transitions", "path-shore", "approved.mp4"));
+    const owner = readFileSync(path.join(dir, "references", "mood.png"));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/edits") || url.endsWith("/v1/images/generations")) {
+        return json(200, { data: [{ b64_json: pngB64("redraw") }] });
+      }
+      if (url.endsWith("/v1/videos/generations")) return json(200, { request_id: "job-redraw" });
+      if (url.includes("/v1/videos/job-redraw")) {
+        return json(200, { status: "done", video: { url: "https://cdn.example/redraw.mp4" } });
+      }
+      if (url === "https://cdn.example/redraw.mp4") {
+        return new Response(Buffer.from("redraw-clip"), { status: 200, headers: { "content-type": "video/mp4" } });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    await generateSceneBatch(dir, { key: KEY, fetchImpl, confirmed: true, sectionId: "path" });
+    await generateTransitionBatch(dir, {
+      key: KEY,
+      fetchImpl,
+      sleep: async () => undefined,
+      confirmed: true,
+      from: "hero",
+      to: "path",
+    });
+    assert.deepEqual(readFileSync(path.join(dir, "reference", "scenes", "hero", "approved.png")), heroApproved);
+    assert.deepEqual(readFileSync(path.join(dir, "reference", "scenes", "shore", "approved.png")), shoreApproved);
+    assert.deepEqual(readFileSync(path.join(dir, "reference", "transitions", "path-shore", "approved.mp4")), shoreSeam);
+    assert.deepEqual(readFileSync(path.join(dir, "references", "mood.png")), owner);
+    const state = readBlueprints(dir);
+    assert.equal(state.sections.find((section) => section.id === "hero")?.approved?.file, "reference/scenes/hero/approved.png");
+    assert.equal(state.sections.find((section) => section.id === "shore")?.approved?.file, "reference/scenes/shore/approved.png");
+    assert.equal(state.seams.find((seam) => seam.from === "path")?.approved?.file, "reference/transitions/path-shore/approved.mp4");
   } finally {
     removeTempDir(dir);
   }

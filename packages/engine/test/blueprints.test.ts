@@ -178,6 +178,43 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(buildPrompt, /Blueprint handoff/);
     assert.match(buildPrompt, /Requirements: REQ-ART-DIRECTION/);
     assert.match(buildPrompt, /spec\/SPEC.md/);
+    assert.match(buildPrompt, /<!-- hh:blueprint-handoff:start -->/);
+    assert.match(buildPrompt, /<!-- hh:blueprint-handoff:end -->/);
+    assert.match(buildPrompt, /spec\/prompts\/01-hero.md/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("installing the build queue twice keeps a prompt with no Requirements and no heading", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    for (const id of ["hero", "path"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    chooseHandoverFallback(dir, "hero", "path", WHEN);
+    exportBlueprintSpec(dir);
+    const body = "Keep every instruction in this prompt.\nDo not drop a line.\n";
+    mkdirSync(path.join(dir, ".hitchhiker", "prompts"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), body, "utf8");
+    installBlueprintBuildQueue(dir);
+    installBlueprintBuildQueue(dir);
+    const queued = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
+    assert.equal(queued.includes(body), true);
+    assert.equal(queued.endsWith(body), true);
+    assert.match(queued, /<!-- hh:blueprint-handoff:start -->/);
+    assert.match(queued, /spec\/prompts\/01-hero.md/);
+    assert.equal(queued.includes("Requirements:"), false);
   } finally {
     removeTempDir(dir);
   }

@@ -3,7 +3,7 @@
  * No network. Owner uploads and approved files stay on disk.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -13,6 +13,7 @@ import {
   approveScene,
   chooseHandoverFallback,
   exportBlueprintSpec,
+  exportCacheHolds,
   exportInputHash,
   fileContentHash,
   invalidateBlueprintCache,
@@ -35,6 +36,7 @@ import {
   writeDesignLock,
   writeSectionLineup,
   recordSceneCandidates,
+  setSeamPrompt,
 } from "../src/index.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -132,7 +134,7 @@ test("scene, seam, motion, and export hashes change when identity or mode change
       mode: "quick",
       designSha: fileContentHash(dir, "DESIGN.md"),
       scenes: [{ id: "hero", sha256: "hero" }],
-      seams: [],
+      seams: [{ from: "hero", to: "path", sha256: "seam", kind: "handover", prompt: "slow drift" }],
     });
     setBlueprintMode(dir, "studio");
     assert.notEqual(
@@ -179,7 +181,17 @@ test("scene, seam, motion, and export hashes change when identity or mode change
         mode: "studio",
         designSha: fileContentHash(dir, "DESIGN.md"),
         scenes: [{ id: "hero", sha256: "hero" }],
-        seams: [],
+        seams: [{ from: "hero", to: "path", sha256: "seam", kind: "handover", prompt: "slow drift" }],
+      }),
+      exported,
+    );
+    assert.notEqual(
+      exportInputHash({
+        projectDir: dir,
+        mode: "quick",
+        designSha: fileContentHash(dir, "DESIGN.md"),
+        scenes: [{ id: "hero", sha256: "hero" }],
+        seams: [{ from: "hero", to: "path", sha256: "seam", kind: "handover", prompt: "warmer rim light" }],
       }),
       exported,
     );
@@ -279,6 +291,54 @@ test("a second export skips a rewrite when the locked inputs are unchanged", () 
     exportBlueprintSpec(dir);
     assert.equal(readFileSync(specPath, "utf8").includes("cache-marker"), false);
     assert.match(readFileSync(specPath, "utf8"), /visual-identity\.json/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a missing STACK.md makes the export cache miss and regenerates the file", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    lockHero(dir);
+    const pathRel = sceneCandidateRel("path", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "path"), { recursive: true });
+    writeFileSync(path.join(dir, pathRel), PNG);
+    recordSceneCandidates(dir, "path", [{ file: pathRel, sha256: "x", prompt: "path" }]);
+    approveScene(dir, "path", pathRel, WHEN);
+    chooseHandoverFallback(dir, "hero", "path", WHEN);
+    exportBlueprintSpec(dir);
+    const cache = readBlueprintCache(dir);
+    assert.equal(exportCacheHolds(dir, cache.exportHash), true);
+    rmSync(path.join(dir, "spec", "STACK.md"));
+    assert.equal(exportCacheHolds(dir, cache.exportHash), false);
+    exportBlueprintSpec(dir);
+    const stack = readFileSync(path.join(dir, "spec", "STACK.md"), "utf8");
+    assert.equal(stack.trim() === "", false);
+    assert.match(stack, /GSAP/);
+    assert.equal(exportCacheHolds(dir, readBlueprintCache(dir).exportHash), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("editing a seam motion note changes the export hash", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    lockHero(dir);
+    const pathRel = sceneCandidateRel("path", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "path"), { recursive: true });
+    writeFileSync(path.join(dir, pathRel), PNG);
+    recordSceneCandidates(dir, "path", [{ file: pathRel, sha256: "x", prompt: "path" }]);
+    approveScene(dir, "path", pathRel, WHEN);
+    chooseHandoverFallback(dir, "hero", "path", WHEN);
+    exportBlueprintSpec(dir);
+    const specPath = path.join(dir, "spec", "SPEC.md");
+    writeFileSync(specPath, `${readFileSync(specPath, "utf8")}\n<!-- cache-marker -->\n`, "utf8");
+    setSeamPrompt(dir, "hero", "path", "Hold on the lake, then ease into the path.");
+    exportBlueprintSpec(dir);
+    assert.equal(readFileSync(specPath, "utf8").includes("cache-marker"), false);
   } finally {
     removeTempDir(dir);
   }

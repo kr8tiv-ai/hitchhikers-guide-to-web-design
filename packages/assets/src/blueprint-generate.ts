@@ -33,6 +33,7 @@ import {
   seamCacheHit,
   sectionsForSceneDraw,
   setBlueprintMode,
+  setSceneOptions,
   setTransitionResolution,
   syncBlueprintLineup,
   transitionCandidateRel,
@@ -226,7 +227,7 @@ export async function generateSceneBatch(projectDir: string, deps: BlueprintGene
     const files = await drawSection(
       projectDir,
       section.id,
-      sceneDrawCount(projectDir, section.id, deps.explore === true),
+      sceneBatchDrawCount(projectDir, section.id, deps),
       provider,
       deps,
     );
@@ -256,9 +257,14 @@ export async function tweakSceneOption(
   const first = images[0];
   if (first === undefined) throw new BlueprintError("Imagine returned no tweak.");
   const bytes = await imageBytes(first, deps);
-  const saved = addSceneCandidateBytes(projectDir, sectionId, bytes, ".png", prompt);
+  const saved = addSceneCandidateBytes(projectDir, sectionId, bytes, ".png", prompt, {
+    parentFile: candidateFile,
+    editNote: words,
+  });
   return saved.file;
 }
+
+export const tweakSceneCandidate = tweakSceneOption;
 
 export async function generateTransitionBatch(
   projectDir: string,
@@ -832,6 +838,12 @@ function applyDrawSettings(projectDir: string, deps: BlueprintGenerateDeps): voi
     if (!isBlueprintMode(deps.mode)) throw new BlueprintError("Choose Quick, Studio, or Cinematic.");
     setBlueprintMode(projectDir, deps.mode);
   }
+  if (deps.sceneOptions !== undefined) setSceneOptions(projectDir, deps.sceneOptions);
+}
+
+function sceneBatchDrawCount(projectDir: string, sectionId: string, deps: BlueprintGenerateDeps): number {
+  if (deps.sceneOptions !== undefined) return deps.sceneOptions;
+  return sceneDrawCount(projectDir, sectionId, deps.explore === true);
 }
 
 /** Sync digest. The engine index exports a different async sha256File for installs. */
