@@ -127,6 +127,39 @@ test("scene generate refuses without confirm, then draws four options and does n
   }
 });
 
+test("an explicit scene option count is quoted and drawn", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const quote = quoteSceneBatch(dir, { sectionId: "hero", sceneOptions: 5 });
+    assert.equal(quote.usd, 0.1);
+    let posts = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/generations")) {
+        posts += 1;
+        return json(200, { data: [{ b64_json: pngB64(`five${posts}`) }] });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const drawn = await generateSceneBatch(dir, {
+      key: KEY,
+      fetchImpl,
+      confirmed: true,
+      sectionId: "hero",
+      sceneOptions: 5,
+    });
+    assert.equal(posts, 5);
+    assert.equal(drawn[0]?.files.length, 5);
+    const saved = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "blueprints.json"), "utf8")) as {
+      sceneOptions?: number;
+    };
+    assert.equal(saved.sceneOptions, 5);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("later scenes edit with the approved hero as the first source", async () => {
   const dir = tempDir();
   try {

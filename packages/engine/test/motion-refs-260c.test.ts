@@ -322,6 +322,12 @@ test("only motion-led sections get clips, capped at max, from the approved comp"
     assert.deepEqual(again, []);
     assert.equal(calls.length, 2);
 
+    writeConfig(dir, { design: { comps: { long: false }, motionRefs: { max: 2, resolution: "720p" } } });
+    const redrawn = await draftMotionRefs(dir, { provider: recordingProvider(calls) });
+    assert.equal(redrawn.length, 2);
+    assert.equal(calls.length, 4);
+    assert.equal(calls[2]?.resolution, "720p");
+
     assert.deepEqual(approvedMotionRefs(dir), []);
     assert.throws(() => approveMotionRef(dir, "/", "the-path"), /No motion clip for that section/);
     const approval = approveMotionRef(dir, "/", "still-water");
