@@ -774,6 +774,94 @@ textarea {
   }
 }
 
+[data-blueprint-desk] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-blueprint-desk] article,
+[data-scene-tweak],
+[data-tweak-preview] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hh-blueprint-picks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  min-width: 0;
+}
+
+.hh-blueprint-pick {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.hh-blueprint-pick img,
+.hh-tweak-preview img,
+[data-scene-option] img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: var(--color-line);
+}
+
+.hh-blueprint-pick:focus-within,
+[data-scene-option]:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.hh-blueprint-tweak textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: var(--space-2);
+}
+
+.hh-tweak-preview {
+  margin: var(--space-4) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-line-strong);
+}
+
+.hh-tweak-preview__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.hh-tweak-preview figure {
+  margin: 0;
+  min-width: 0;
+}
+
+.hh-tweak-preview figcaption {
+  margin-top: var(--space-2);
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-size: var(--type-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+@media (min-width: 40rem) {
+  .hh-blueprint-picks,
+  .hh-tweak-preview__pair {
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  }
+}
+
 .hh-table-wrap {
   min-width: 0;
   overflow-x: auto;

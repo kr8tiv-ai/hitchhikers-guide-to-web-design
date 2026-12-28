@@ -57,6 +57,8 @@ export interface BlueprintCandidate {
   file: string;
   sha256: string;
   prompt: string;
+  parentFile?: string;
+  editNote?: string;
 }
 
 export interface SceneApproval {
@@ -414,6 +416,7 @@ export function addSceneCandidateBytes(
   bytes: Uint8Array,
   ext: string,
   prompt = "Uploaded by the owner.",
+  lineage: { parentFile?: string; editNote?: string } = {},
 ): BlueprintCandidate {
   if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(ext.toLowerCase())) {
     throw new BlueprintError("A scene upload must be a png, jpg, or webp.");
@@ -426,7 +429,11 @@ export function addSceneCandidateBytes(
   const abs = absFromRel(projectDir, rel);
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, bytes);
-  const candidate = { file: rel, sha256: sha256File(abs), prompt };
+  const candidate: BlueprintCandidate = { file: rel, sha256: sha256File(abs), prompt };
+  const parentFile = lineage.parentFile?.trim() ?? "";
+  const editNote = lineage.editNote?.trim() ?? "";
+  if (parentFile !== "") candidate.parentFile = parentFile;
+  if (editNote !== "") candidate.editNote = editNote;
   section.candidates = [...section.candidates, candidate];
   writeBlueprints(projectDir, doc);
   return candidate;
@@ -611,6 +618,8 @@ export function estimateTransitionBatch(
   projectDir: string,
   resolution?: TransitionResolution,
   explore = false,
+  from?: string,
+  to?: string,
 ): { usd: number; lines: string[] } {
   const doc = syncBlueprintLineup(projectDir);
   const picked = resolution ?? doc.transitionResolution;
@@ -618,8 +627,13 @@ export function estimateTransitionBatch(
   const lines: string[] = [];
   let micros = 0;
   const clips = transitionDrawCount(projectDir, explore);
+  const selected = from !== undefined && to !== undefined;
   for (const seam of doc.seams) {
-    if (seamApprovalHolds(projectDir, seam)) continue;
+    if (selected) {
+      if (seam.from !== from || seam.to !== to) continue;
+    } else if (seamApprovalHolds(projectDir, seam)) {
+      continue;
+    }
     const part = clips * (TRANSITION_SECONDS * perSecond + 2 * 10_000);
     micros += part;
     lines.push(`${seam.from} to ${seam.to}: ${clips} clips, $${(part / 1_000_000).toFixed(3)}`);
@@ -778,11 +792,14 @@ function parseSeam(value: unknown): SeamState | null {
 
 function parseCandidate(value: unknown): BlueprintCandidate | null {
   if (!isRecord(value) || typeof value.file !== "string" || value.file.trim() === "") return null;
-  return {
+  const candidate: BlueprintCandidate = {
     file: value.file,
     sha256: typeof value.sha256 === "string" ? value.sha256 : "",
     prompt: typeof value.prompt === "string" ? value.prompt : "",
   };
+  if (typeof value.parentFile === "string" && value.parentFile.trim() !== "") candidate.parentFile = value.parentFile;
+  if (typeof value.editNote === "string" && value.editNote.trim() !== "") candidate.editNote = value.editNote;
+  return candidate;
 }
 
 function parseSceneApproval(value: unknown): SceneApproval | null {

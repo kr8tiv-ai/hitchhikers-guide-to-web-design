@@ -9,7 +9,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
-import { renderSiteBrief, writeDesignLock, writeSectionLineup, type SiteBrief } from "@hitchhiker/engine";
+import {
+  recordSceneCandidates,
+  renderSiteBrief,
+  sceneCandidateRel,
+  writeDesignLock,
+  writeSectionLineup,
+  type SiteBrief,
+} from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +51,35 @@ test("the blueprint desk saves Studio and updates the pre-flight summary", async
   }
 });
 
+test("the blueprint desk picks a scene thumbnail and shows a before and after tweak", async ({ page }) => {
+  const projectDir = await mkdtemp(path.join(tmpdir(), "hh-blueprint-tweak-"));
+  seed(projectDir);
+  seedTweak(projectDir);
+  const child = startDesk(projectDir);
+  try {
+    const url = await readUrl(child);
+    await page.goto(`${url.replace(/\/$/, "")}/approve`);
+    const skip = page.getByRole("button", { name: "Skip tour" });
+    if (await skip.count()) await skip.click();
+    const desk = page.locator("[data-blueprint-desk]");
+    await expect(desk).toBeVisible();
+    await expect(desk.locator('input[type="text"][name="candidate"]')).toHaveCount(0);
+    const hero = desk.locator('[data-scene-section="hero"]');
+    await hero.locator('[data-tweak-option] input[name="candidate"]').first().check();
+    await hero.locator('textarea[name="changes"]').fill("warmer rim light and cleaner headline space");
+    await expect(hero.locator("[data-tweak-preview]")).toBeVisible();
+    await expect(hero.locator("[data-tweak-preview]")).toContainText("Before");
+    await expect(hero.locator("[data-tweak-preview]")).toContainText("After");
+    await expect(hero.locator("[data-tweak-preview] img")).toHaveCount(2);
+    await expect(hero.locator("[data-tweak-note]")).toContainText("warmer rim light and cleaner headline space");
+    await expect(hero.getByRole("button", { name: "Use this scene" }).last()).toBeVisible();
+    await expect(hero.locator("[data-scene-tweak]")).toContainText("$0 API cost (Grok subscription)");
+  } finally {
+    await stopChild(child);
+    await removeTempDir(projectDir);
+  }
+});
+
 function briefDraft(): SiteBrief {
   const line = "The site helps a visitor book a visit.";
   return {
@@ -70,6 +106,26 @@ function briefDraft(): SiteBrief {
     palette: line,
     coverage: line,
   };
+}
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
+function seedTweak(projectDir: string): void {
+  const first = sceneCandidateRel("hero", 1);
+  const tweaked = "reference/scenes/hero/upload-1.png";
+  mkdirSync(path.join(projectDir, "reference", "scenes", "hero"), { recursive: true });
+  writeFileSync(path.join(projectDir, first), PNG);
+  writeFileSync(path.join(projectDir, tweaked), Buffer.concat([PNG, Buffer.from("tweak")]));
+  recordSceneCandidates(projectDir, "hero", [
+    { file: first, sha256: "x", prompt: "hero" },
+    {
+      file: tweaked,
+      sha256: "y",
+      prompt: "tweak",
+      parentFile: first,
+      editNote: "warmer rim light and cleaner headline space",
+    },
+  ]);
 }
 
 function seed(projectDir: string): void {

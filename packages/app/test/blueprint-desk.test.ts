@@ -6,6 +6,8 @@ import { test } from "node:test";
 import {
   addSceneCandidateBytes,
   approveScene,
+  recordSceneCandidates,
+  sceneCandidateRel,
   setBlueprintMode,
   writeDesignLock,
   writeSectionLineup,
@@ -51,6 +53,10 @@ test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   assert.match(html, /Export the build package/);
   assert.equal(html.includes("XAI_API_KEY"), false);
   assert.equal(html.includes("Quick Preview"), false);
+  assert.equal(html.includes('type="text" name="candidate"'), false);
+  assert.equal(html.includes("Option path"), false);
+  assert.match(html, /data-tweak-hint/);
+  assert.match(html, /Describe what to change, e.g. warmer rim light and cleaner headline space/);
 
   setBlueprintMode(dir, "studio");
   const studio = renderBlueprintDesk(dir, "token");
@@ -82,4 +88,63 @@ test("paid API preflight shows an estimated API cost only after opt-in", () => {
   assert.match(html, /Estimated API cost: \$/);
   assert.match(html, /paid API opted in/);
   assert.equal(html.includes("$0 API cost (Grok subscription)"), false);
+});
+
+test("paid API seam forms quote that seam and its explore mode", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-seam-cost-"));
+  mkdirSync(path.join(dir, ".hitchhiker", "assets"), { recursive: true });
+  writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n", "utf8");
+  writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+  writeSectionLineup(dir, [
+    { id: "hero", title: "Hero", purpose: "Open" },
+    { id: "path", title: "Path", purpose: "Walk" },
+    { id: "shore", title: "Shore", purpose: "Arrive" },
+  ]);
+  writeFileSync(path.join(dir, ".hitchhiker", "assets", "media.json"), `${JSON.stringify({ api: true })}\n`);
+  const html = renderBlueprintDesk(dir, "token");
+  const seam = html.split('data-seam="hero-path"')[1]?.split("</article>")[0] ?? "";
+  assert.match(seam, /Draw this seam/);
+  assert.match(seam, /Estimated API cost: \$0\.50/);
+  assert.match(seam, /hero to path: 1 clips/);
+  assert.equal(seam.includes("path to shore"), false);
+  assert.match(seam, /Estimated API cost: \$1\.50/);
+  assert.match(seam, /hero to path: 3 clips/);
+  assert.match(html, /data-transition-quote[^>]*>Estimated API cost: \$1\.00/);
+});
+
+test("the blueprint desk picks a scene thumbnail and shows a before and after tweak", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-tweak-"));
+  mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n", "utf8");
+  writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+  writeSectionLineup(dir, [
+    { id: "hero", title: "Hero", purpose: "Open" },
+    { id: "path", title: "Path", purpose: "Walk" },
+  ]);
+  const first = sceneCandidateRel("hero", 1);
+  const tweaked = "reference/scenes/hero/upload-1.png";
+  mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+  writeFileSync(path.join(dir, first), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  writeFileSync(path.join(dir, tweaked), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]));
+  recordSceneCandidates(dir, "hero", [
+    { file: first, sha256: "x", prompt: "hero" },
+    {
+      file: tweaked,
+      sha256: "y",
+      prompt: "tweak",
+      parentFile: first,
+      editNote: "warmer rim light and cleaner headline space",
+    },
+  ]);
+  const html = renderBlueprintDesk(dir, "token");
+  assert.equal(html.includes('type="text" name="candidate"'), false);
+  assert.match(html, /data-tweak-option="/);
+  assert.match(html, /<textarea name="changes"/);
+  assert.match(html, /data-tweak-preview="hero"/);
+  assert.match(html, /Before/);
+  assert.match(html, /After/);
+  assert.match(html, /warmer rim light and cleaner headline space/);
+  assert.match(html, /Use this scene/);
+  assert.match(html, /\$0 API cost \(Grok subscription\)/);
+  assert.match(html, /I confirm this tweak spend/);
 });

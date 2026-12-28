@@ -178,6 +178,9 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(buildPrompt, /Blueprint handoff/);
     assert.match(buildPrompt, /Requirements: REQ-ART-DIRECTION/);
     assert.match(buildPrompt, /spec\/SPEC.md/);
+    assert.match(buildPrompt, /<!-- hh:blueprint-handoff:start -->/);
+    assert.match(buildPrompt, /<!-- hh:blueprint-handoff:end -->/);
+    assert.match(buildPrompt, /spec\/prompts\/01-hero.md/);
     writeFileSync(
       path.join(dir, ".hitchhiker", "prompts", "001.md"),
       [
@@ -209,7 +212,7 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(kept, /Prompt 001\. Home/);
     assert.match(kept, /Files: index\.html/);
     assert.match(kept, /Requirements: REQ-ART-DIRECTION/);
-    assert.equal(kept.includes("End blueprint handoff"), true);
+    assert.match(kept, /<!-- hh:blueprint-handoff:end -->/);
     writeFileSync(
       path.join(dir, ".hitchhiker", "prompts", "001.md"),
       [
@@ -241,6 +244,41 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(legacy, /Keep the legacy brief/);
     assert.match(legacy, /## Site Brief/);
     assert.match(legacy, /Requirements: REQ-ART-DIRECTION/);
+    assert.match(legacy, /<!-- hh:blueprint-handoff:start -->/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("installing the build queue twice keeps a prompt with no Requirements and no heading", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    for (const id of ["hero", "path"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    chooseHandoverFallback(dir, "hero", "path", WHEN);
+    exportBlueprintSpec(dir);
+    const body = "Keep every instruction in this prompt.\nDo not drop a line.\n";
+    mkdirSync(path.join(dir, ".hitchhiker", "prompts"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), body, "utf8");
+    installBlueprintBuildQueue(dir);
+    installBlueprintBuildQueue(dir);
+    const queued = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
+    assert.equal(queued.includes(body), true);
+    assert.equal(queued.endsWith(body), true);
+    assert.match(queued, /<!-- hh:blueprint-handoff:start -->/);
+    assert.match(queued, /spec\/prompts\/01-hero.md/);
+    assert.equal(queued.includes("Requirements:"), false);
   } finally {
     removeTempDir(dir);
   }
@@ -346,6 +384,44 @@ test("scene and transition quotes use the price card and stay offline", () => {
     assert.equal(exploreScenes.usd, 0.082);
     const exploreClips = estimateTransitionBatch(dir, "480p");
     assert.equal(exploreClips.usd, 1.5);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a selected seam quote covers that seam, including explore and an approved redraw", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+      { id: "shore", title: "Shore", purpose: "Arrive" },
+    ]);
+    const batch = estimateTransitionBatch(dir, "480p");
+    const one = estimateTransitionBatch(dir, "480p", false, "hero", "path");
+    const explored = estimateTransitionBatch(dir, "480p", true, "hero", "path");
+    assert.equal(one.usd, 0.5);
+    assert.equal(batch.usd, 1);
+    assert.equal(explored.usd, 1.5);
+    assert.deepEqual(one.lines, ["hero to path: 1 clips, $0.500"]);
+    for (const id of ["hero", "path", "shore"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    const clip = transitionCandidateRel("hero", "path", 1);
+    mkdirSync(path.join(dir, "reference", "transitions", "hero-path"), { recursive: true });
+    writeFileSync(path.join(dir, clip), Buffer.from("clip"));
+    recordSeamCandidates(dir, "hero", "path", [{ file: clip, sha256: "x", prompt: "move" }], "move");
+    approveTransition(dir, "hero", "path", clip, WHEN);
+    const remaining = estimateTransitionBatch(dir, "480p");
+    const redraw = estimateTransitionBatch(dir, "480p", false, "hero", "path");
+    assert.equal(remaining.usd, 0.5);
+    assert.equal(redraw.usd, 0.5);
   } finally {
     removeTempDir(dir);
   }

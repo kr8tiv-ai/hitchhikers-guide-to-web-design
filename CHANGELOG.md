@@ -18,6 +18,8 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 - The blueprint desk and `hh imagine` offer Quick, Studio, and Cinematic, with a pre-flight count and a subscription or opted-in API cost. Explore more still expands one section or seam.
 - Motion clips, transition previews, and the exported build package reuse content hashes when their inputs are unchanged. Cache invalidation never deletes owner uploads or approved candidates.
 - Approving the hero writes `.hitchhiker/visual-identity.json`. Later scene, seam, motion, and export prompts carry that identity.
+- The blueprint desk picks a scene thumbnail and a written change, then shows the original and the tweak side by side. A single section or seam redraw leaves the other approved work in place. Paid API quotes on a seam or section form match that redraw, including Explore more.
+- The Grok Build handoff replaces only its own block, lists the exported prompts, and the export cache checks `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, and at least one `spec/prompts/*.md`. A seam motion note is part of that cache key.
 
 ## 0.1.0
 

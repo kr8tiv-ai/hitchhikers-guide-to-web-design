@@ -6,7 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sha256File } from "./reference-shots.ts";
 import { visualIdentityHash } from "./visual-identity.ts";
@@ -135,7 +135,10 @@ export function motionCacheHit(projectDir: string, key: string, inputHash: strin
 export function exportCacheHolds(projectDir: string, inputHash: string): boolean {
   const cache = readBlueprintCache(projectDir);
   if (cache.exportHash === "" || cache.exportHash !== inputHash) return false;
-  return existsSync(path.join(projectDir, "spec", "SPEC.md"));
+  if (!fileReady(projectDir, "spec/SPEC.md")) return false;
+  if (!fileReady(projectDir, "spec/DESIGN.md")) return false;
+  if (!fileReady(projectDir, "spec/STACK.md")) return false;
+  return exportedPromptReady(projectDir);
 }
 
 export function sceneInputHash(input: {
@@ -214,7 +217,7 @@ export function exportInputHash(input: {
   mode: string;
   designSha: string;
   scenes: readonly { id: string; sha256: string }[];
-  seams: readonly { from: string; to: string; sha256: string; kind: string }[];
+  seams: readonly { from: string; to: string; sha256: string; kind: string; prompt?: string }[];
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -223,7 +226,7 @@ export function exportInputHash(input: {
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
     ...input.scenes.map((scene) => `${scene.id}:${scene.sha256}`),
-    ...input.seams.map((seam) => `${seam.from}>${seam.to}:${seam.kind}:${seam.sha256}`),
+    ...input.seams.map((seam) => `${seam.from}>${seam.to}:${seam.kind}:${seam.sha256}:${seam.prompt ?? ""}`),
   ]);
 }
 
@@ -268,6 +271,17 @@ function fileReady(projectDir: string, rel: string): boolean {
   } catch {
     return false;
   }
+}
+
+function exportedPromptReady(projectDir: string): boolean {
+  const dir = path.join(projectDir, "spec", "prompts");
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  return names.some((name) => name.endsWith(".md") && fileReady(projectDir, `spec/prompts/${name}`));
 }
 
 function emptyCache(): BlueprintCacheFile {

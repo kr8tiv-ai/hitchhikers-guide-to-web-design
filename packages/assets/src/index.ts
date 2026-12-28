@@ -72,6 +72,7 @@ export {
   quoteTransitionBatch,
   reportImagineCapabilities,
   scenePrompt,
+  tweakSceneCandidate,
   tweakSceneOption,
 } from "./blueprint-generate.ts";
 export { describeImagineConnection } from "./imagine-provider.ts";
