@@ -10,7 +10,8 @@
  * package: still weak after the local checks.
  */
 
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, renameSync } from "node:fs";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { grade, type GradeFacts } from "./grade.ts";
 
@@ -252,17 +253,68 @@ export function renderAssets(rows: readonly AssetRow[]): string {
   return `${preamble()}${renderTable(rows)}`;
 }
 
-export async function writeTextAtomic(file: string, text: string): Promise<void> {
+export async function writeTextAtomic(
+  file: string,
+  text: string,
+  options?: { beforeReplace?: () => Promise<void> },
+): Promise<void> {
   const dir = path.dirname(file);
   await mkdir(dir, { recursive: true });
-  const temp = path.join(dir, `.${path.basename(file)}.${process.pid}.tmp`);
-  await writeFile(temp, text, "utf8");
+  restoreOrphanBackup(file);
+  const token = `${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
+  const temp = path.join(dir, `.${path.basename(file)}.${token}.tmp`);
+  const backup = path.join(dir, `.${path.basename(file)}.${token}.bak`);
+  const handle = await open(temp, "w");
   try {
-    await rm(file, { force: true });
-    await rename(temp, file);
+    await handle.writeFile(text, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    if (options?.beforeReplace !== undefined) await options.beforeReplace();
+    if (existsSync(file)) {
+      await rename(file, backup);
+      try {
+        await rename(temp, file);
+      } catch (error) {
+        if (!existsSync(file) && existsSync(backup)) await rename(backup, file);
+        throw error;
+      }
+      await rm(backup, { force: true });
+    } else {
+      await rename(temp, file);
+    }
   } catch (error) {
     await rm(temp, { force: true });
+    if (!existsSync(file) && existsSync(backup)) {
+      try {
+        await rename(backup, file);
+      } catch {
+        // The backup stays beside the target if restore also fails.
+      }
+    }
     throw error;
+  }
+}
+
+function restoreOrphanBackup(file: string): void {
+  if (existsSync(file)) return;
+  const dir = path.dirname(file);
+  const prefix = `.${path.basename(file)}.`;
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  const backups = names.filter((name) => name.startsWith(prefix) && name.endsWith(".bak")).sort();
+  const latest = backups[backups.length - 1];
+  if (latest === undefined) return;
+  try {
+    renameSync(path.join(dir, latest), file);
+  } catch {
+    // A later write can try the restore again.
   }
 }
 

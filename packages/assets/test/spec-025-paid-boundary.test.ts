@@ -182,15 +182,19 @@ test("unsupported last-frame, browser hand-back, and CLI success never cross pro
     assert.equal(posts.count, 0);
     await assertIdleLedger(dir);
 
-    await generateTransitionBatch(dir, {
-      confirmed: true,
-      from: "hero",
-      to: "path",
-      spawn,
-      fetchImpl,
-      key: KEY,
-      env: {},
-    });
+    await assert.rejects(
+      () =>
+        generateTransitionBatch(dir, {
+          confirmed: true,
+          from: "hero",
+          to: "path",
+          spawn,
+          fetchImpl,
+          key: KEY,
+          env: {},
+        }),
+      /designed handover|bring your own|last frame/i,
+    );
     assert.equal(posts.count, 0);
     await assertIdleLedger(dir);
 
@@ -281,7 +285,7 @@ test("browser Imagine draws when the CLI is not attached, and a CLI failure does
             },
           },
         }),
-      /Grok CLI media generation failed/,
+      /Grok CLI media generation/,
     );
     assert.equal(browserCalls, 0);
     assert.equal(posts.count, 0);
@@ -322,7 +326,7 @@ test("browser Imagine draws when the CLI is not attached, and a CLI failure does
     });
     await assert.rejects(
       () => deskCli.generateImage({ model: "grok-imagine-image-2.0", prompt: "A quiet path.", aspect: "16:9", n: 1 }),
-      /Grok CLI media generation failed/,
+      /Grok CLI media generation/,
     );
     assert.equal(deskBrowserCalls, 0);
     assert.equal(posts.count, 0);

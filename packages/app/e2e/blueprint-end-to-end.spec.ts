@@ -141,19 +141,22 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
     await offer.getByRole("button", { name: "Use this scene" }).click();
     await expect(page.locator('[data-scene-section="offer"] [data-scene-status]')).toHaveText("Approved");
 
-    // 5. Seam transitions, handover fallback, production layers.
+    // 5. The signed-in CLI cannot pin both ends of a video seam. Refuse the
+    // unpinned draw, then lock designed handovers so the $0 build can continue.
     const seams = page.locator("[data-blueprint-seams]");
     await seams.locator("form").filter({ has: page.getByRole("button", { name: "Draw Quick transitions" }) }).locator('input[name="confirm"]').check();
     await seams.getByRole("button", { name: "Draw Quick transitions" }).click();
+    await expect(page.locator("body")).toContainText("cannot pin both ends of a video transition");
+    await expect(page.locator("body")).toContainText("designed handover");
+    await expect(page.locator("body")).toContainText("bring your own transition clip");
+    expect(readFileSync(path.join(projectDir, ".hitchhiker", IMAGINE_LOG), "utf8")).not.toContain("Save the video bytes");
+    await openDesk(page, root);
     const firstSeam = page.locator('[data-seam="hero-story"]');
-    await expect(firstSeam.locator("[data-transition-option]")).toHaveCount(1);
-    await firstSeam.locator('[data-transition-option] input[name="candidate"]').first().check();
-    await firstSeam.getByRole("button", { name: "Use this transition" }).click();
-    await expect(page.locator('[data-seam="hero-story"] [data-seam-status]')).toHaveText("Approved");
+    await expect(firstSeam.locator("[data-transition-option]")).toHaveCount(0);
+    await firstSeam.getByRole("button", { name: "Use a designed handover" }).click();
+    await expect(page.locator('[data-seam="hero-story"] [data-seam-status]')).toHaveText("Handover");
     await page.locator('[data-seam="story-offer"]').getByRole("button", { name: "Use a designed handover" }).click();
     await expect(page.locator('[data-seam="story-offer"] [data-seam-status]')).toHaveText("Handover");
-    await page.locator('[data-seam="hero-story"]').getByRole("button", { name: "Use a designed handover" }).click();
-    await expect(page.locator('[data-seam="hero-story"] [data-seam-status]')).toHaveText("Handover");
 
     const layers = page.locator('[data-production-layers="hero"]');
     await layers.locator("summary").click();

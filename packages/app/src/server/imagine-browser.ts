@@ -20,6 +20,7 @@ interface PageLike {
     count(): Promise<number>;
     first(): { fill(value: string): Promise<void>; press(key: string): Promise<void> };
     last(): { waitFor(options: { timeout: number }): Promise<void>; getAttribute(name: string): Promise<string | null> };
+    nth?(index: number): { waitFor(options: { timeout: number }): Promise<void>; getAttribute(name: string): Promise<string | null> };
   };
   request: { get(url: string): Promise<{ ok(): boolean; body(): Promise<Buffer> }> };
 }
@@ -84,14 +85,11 @@ async function submit(
     if (BLOCK.test(session.text)) return { handsBack: hands };
     const box = session.page.locator("textarea");
     if ((await box.count()) === 0) return { handsBack: hands };
+    const before = await session.page.locator(selector).count();
     await box.first().fill(prompt);
     await box.first().press("Enter");
-    const media = session.page.locator(selector).last();
-    try {
-      await media.waitFor({ timeout: 120_000 });
-    } catch {
-      return { handsBack: hands };
-    }
+    const media = await waitForNewMedia(session.page, selector, before);
+    if (media === undefined) return { handsBack: hands };
     const src = await media.getAttribute("src");
     if (src === null || src.length === 0) return { handsBack: hands };
     const response = await session.page.request.get(src);
@@ -100,4 +98,26 @@ async function submit(
   } finally {
     await session.context.close();
   }
+}
+
+async function waitForNewMedia(
+  page: PageLike,
+  selector: "img" | "video",
+  before: number,
+): Promise<{ getAttribute(name: string): Promise<string | null> } | undefined> {
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    const count = await page.locator(selector).count();
+    if (count > before) {
+      const node = page.locator(selector).nth?.(before) ?? page.locator(selector).last();
+      try {
+        await node.waitFor({ timeout: Math.max(1, deadline - Date.now()) });
+      } catch {
+        return undefined;
+      }
+      return node;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return undefined;
 }
