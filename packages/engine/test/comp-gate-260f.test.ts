@@ -497,10 +497,10 @@ test("each section clip keeps its own motion sheet and a long clip is marked par
     });
     assert.equal(gate.status, "clean");
     assert.equal(sheets.length, 1);
-    assert.match(sheets[0] ?? "", /qa\/compare\/003\/home\/hero\/motion\.jpg$/);
+    assert.match((sheets[0] ?? "").replaceAll("\\", "/"), /qa\/compare\/003\/home\/hero\/motion\.jpg$/);
     assert.equal(gate.composites.includes("qa/compare/003/home/hero/motion.jpg"), true);
     assert.equal(records.length, 1);
-    assert.match(records[0] ?? "", /qa\/compare\/003\/home\/hero\/record\|10$/);
+    assert.match((records[0] ?? "").replaceAll("\\", "/"), /qa\/compare\/003\/home\/hero\/record\|10$/);
     assert.deepEqual(loops, [true, true]);
     assert.match(lines.join("\n"), /partial/);
   } finally {

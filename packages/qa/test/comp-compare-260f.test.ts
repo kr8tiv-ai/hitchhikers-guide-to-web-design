@@ -18,6 +18,7 @@ import {
   compareToComp,
   endCompareRun,
   extractFrames,
+  ffmpegOnPath,
   resetCompareBrowserLaunches,
   shootBuiltView,
   writeMotionSheet,
@@ -28,6 +29,7 @@ const execFileAsync = promisify(execFile);
 const WIDTH = 160;
 const HEIGHT = 36;
 const MISSING = "Chromium is not installed. The compare cannot shoot the page.";
+const NO_FFMPEG = (await ffmpegOnPath()) ? false : "ffmpeg is not on PATH. The motion frames cannot be read.";
 
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {
@@ -206,7 +208,7 @@ test("one comparison run of three views launches Chromium once", { skip: chromiu
   }
 });
 
-test("a defect near the end of a clip longer than 6 seconds appears on that clip's own sheet", { skip: chromiumReady() ? false : MISSING, timeout: 120_000 }, async () => {
+test("a defect near the end of a clip longer than 6 seconds appears on that clip's own sheet", { skip: chromiumReady() ? NO_FFMPEG : MISSING, timeout: 120_000 }, async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-260f-motion-"));
   try {
     const video = path.join(dir, "clip.mp4");
@@ -260,7 +262,7 @@ test("a defect near the end of a clip longer than 6 seconds appears on that clip
   }
 });
 
-test("a second run does not include frames left by the first run", { timeout: 60_000 }, async () => {
+test("a second run does not include frames left by the first run", { skip: NO_FFMPEG, timeout: 60_000 }, async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-260f-frames-"));
   try {
     const video = path.join(dir, "clip.mp4");
