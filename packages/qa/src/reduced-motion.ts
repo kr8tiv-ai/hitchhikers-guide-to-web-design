@@ -5,7 +5,9 @@
  * may stay. Lenis is optional.
  */
 
+import type { Page } from "playwright";
 import type { DeviceProject } from "./device-matrix.ts";
+import { withChromium } from "./playwright-opener.ts";
 import {
   OPACITY_KEEP_MS,
   OPACITY_KEEP_NOTE,
@@ -252,4 +254,226 @@ function readDuration(value: number, field: string): void {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     throw new Error(`${field} must be a number of milliseconds, zero or more.`);
   }
+}
+
+export interface ReducedMotionClip {
+  selector: string;
+  paused: boolean;
+  muted: boolean;
+  autoplay: boolean;
+}
+
+export interface ReducedMotionAnimation {
+  selector: string;
+  playState: string;
+  iterationCount: string;
+  scrollLinked: boolean;
+}
+
+export interface ReducedMotionSection {
+  selector: string;
+  visible: boolean;
+  text: string;
+}
+
+export interface ReducedMotionHandoverSample {
+  prefersReducedMotion: boolean;
+  animations: readonly ReducedMotionAnimation[];
+  clips: readonly ReducedMotionClip[];
+  sections: readonly ReducedMotionSection[];
+}
+
+export interface ReducedMotionHandoverReport {
+  ok: boolean;
+  problems: readonly string[];
+}
+
+export function evaluateReducedMotionHandover(sample: ReducedMotionHandoverSample): ReducedMotionHandoverReport {
+  const problems: string[] = [];
+  if (!sample.prefersReducedMotion) {
+    problems.push("The sample is not under prefers-reduced-motion: reduce.");
+  }
+  for (const animation of sample.animations) {
+    const states = splitCssList(animation.playState);
+    const iterations = splitCssList(animation.iterationCount);
+    const count = Math.max(states.length, iterations.length, 1);
+    for (let index = 0; index < count; index += 1) {
+      const playState = cssListValue(states, index);
+      const iterationCount = cssListValue(iterations, index);
+      const infinite = iterationCount === "infinite" || Number(iterationCount) > 1;
+      const running = playState === "running";
+      if (running && (infinite || animation.scrollLinked)) {
+        problems.push(
+          `${animation.selector} keeps a ${animation.scrollLinked ? "scroll-linked" : "continuous"} animation under prefers-reduced-motion: reduce.`,
+        );
+        break;
+      }
+    }
+  }
+  for (const clip of sample.clips) {
+    if (!clip.paused || clip.autoplay) {
+      problems.push(`${clip.selector} is still playing under prefers-reduced-motion: reduce.`);
+    }
+    if (!clip.muted) {
+      problems.push(`${clip.selector} is unmuted under prefers-reduced-motion: reduce.`);
+    }
+  }
+  if (sample.sections.length === 0) {
+    problems.push("No section content was measured under prefers-reduced-motion: reduce.");
+  }
+  for (const section of sample.sections) {
+    if (!section.visible) {
+      problems.push(`${section.selector} is hidden under prefers-reduced-motion: reduce.`);
+    }
+    if (section.text.trim() === "") {
+      problems.push(`${section.selector} has no readable text under prefers-reduced-motion: reduce.`);
+    }
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+function splitCssList(value: string): string[] {
+  return value.split(",").map((part) => part.trim()).filter((part) => part !== "");
+}
+
+function cssListValue(list: readonly string[], index: number): string {
+  if (list.length === 0) return "";
+  return list[index % list.length] ?? "";
+}
+
+export async function measureReducedMotionHandover(page: Page): Promise<ReducedMotionHandoverSample> {
+  return page.evaluate(() => {
+    const view = globalThis as unknown as ReducedView;
+    const media = view.matchMedia("(prefers-reduced-motion: reduce)");
+    const animations: ReducedMotionAnimation[] = [];
+    const nodes = view.document.querySelectorAll("body *");
+    for (let i = 0; i < nodes.length; i += 1) {
+      const el = nodes[i];
+      if (el === undefined) continue;
+      const style = view.getComputedStyle(el);
+      const names = splitCssList(style.animationName);
+      const states = splitCssList(style.animationPlayState);
+      const iterations = splitCssList(style.animationIterationCount);
+      const timelines = splitCssList(style.animationTimeline);
+      const marked = el.getAttribute("data-scroll-linked") === "true";
+      const count = Math.max(names.length, states.length, iterations.length, timelines.length, marked ? 1 : 0);
+      for (let a = 0; a < count; a += 1) {
+        const name = cssListValue(names, a);
+        const playState = cssListValue(states, a);
+        const iteration = cssListValue(iterations, a);
+        const timeline = cssListValue(timelines, a);
+        const scrollLinked = marked || timeline.includes("scroll") || timeline.includes("view");
+        if ((name !== "none" && name !== "") || scrollLinked) {
+          animations.push({
+            selector: cssPath(el),
+            playState,
+            iterationCount: iteration,
+            scrollLinked,
+          });
+        }
+      }
+    }
+    const clips: ReducedMotionClip[] = [];
+    const videos = view.document.querySelectorAll("video");
+    for (let i = 0; i < videos.length; i += 1) {
+      const el = videos[i];
+      if (el === undefined) continue;
+      clips.push({
+        selector: cssPath(el),
+        paused: el.paused,
+        muted: el.muted,
+        autoplay: el.autoplay || el.hasAttribute("autoplay"),
+      });
+    }
+    const sections: ReducedMotionSection[] = [];
+    const sectionNodes = view.document.querySelectorAll("section, main, [data-section]");
+    for (let i = 0; i < sectionNodes.length; i += 1) {
+      const el = sectionNodes[i];
+      if (el === undefined) continue;
+      const style = view.getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      const visible =
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0 &&
+        rect.height > 0;
+      sections.push({
+        selector: cssPath(el),
+        visible,
+        text: el.innerText.replace(/\s+/g, " ").trim(),
+      });
+    }
+    return {
+      prefersReducedMotion: media.matches,
+      animations,
+      clips,
+      sections,
+    };
+
+    function cssPath(el: ReducedEl): string {
+      if (el.id) return `#${el.id}`;
+      const cls = classToken(el);
+      if (cls !== "") return `${el.tagName.toLowerCase()}.${cls}`;
+      return el.tagName.toLowerCase();
+    }
+
+    function classToken(el: ReducedEl): string {
+      const attr = el.getAttribute("class");
+      const raw = attr !== null && attr.trim() !== "" ? attr : typeof el.className === "string" ? el.className : "";
+      return raw.trim().split(/\s+/).filter((part) => part !== "")[0] ?? "";
+    }
+
+    function splitCssList(value: string): string[] {
+      return value.split(",").map((part) => part.trim()).filter((part) => part !== "");
+    }
+
+    function cssListValue(list: readonly string[], index: number): string {
+      if (list.length === 0) return "";
+      return list[index % list.length] ?? "";
+    }
+  });
+}
+
+export async function inspectReducedMotionHtml(html: string): Promise<ReducedMotionHandoverReport> {
+  return withChromium(async (browser) => {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.setContent(html, { waitUntil: "load" });
+      return evaluateReducedMotionHandover(await measureReducedMotionHandover(page));
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+interface ReducedEl {
+  id: string;
+  className: string | { baseVal?: string };
+  tagName: string;
+  innerText: string;
+  paused: boolean;
+  muted: boolean;
+  autoplay: boolean;
+  getAttribute: (name: string) => string | null;
+  hasAttribute: (name: string) => boolean;
+  getBoundingClientRect: () => { height: number };
+}
+
+interface ReducedView {
+  matchMedia: (query: string) => { matches: boolean };
+  document: {
+    querySelectorAll: (selector: string) => { length: number; [index: number]: ReducedEl | undefined };
+  };
+  getComputedStyle: (el: ReducedEl) => {
+    display: string;
+    visibility: string;
+    opacity: string;
+    animationName: string;
+    animationPlayState: string;
+    animationIterationCount: string;
+    animationTimeline: string;
+  };
 }

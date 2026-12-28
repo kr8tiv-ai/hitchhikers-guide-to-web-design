@@ -6,6 +6,15 @@
  * result. Nothing here starts a browser or a measurement run.
  */
 
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import {
+  BLUEPRINT_CSS_BUDGET_BYTES,
+  BLUEPRINT_GLB_BUDGET_BYTES,
+  BLUEPRINT_INITIAL_TRANSFER_BUDGET_BYTES,
+  BLUEPRINT_JS_BUDGET_BYTES,
+  BLUEPRINT_VIDEO_BUDGET_BYTES,
+} from "@hitchhiker/engine";
 import {
   evaluateDeviceLh,
   evaluateLh,
@@ -27,8 +36,11 @@ export const INP_MAX_MS = 200;
  */
 export const TBT_PROXY_MS = 200;
 export const CLS_MAX = 0.1;
-export const VIDEO_BUDGET_BYTES = 4 * 1024 * 1024;
-export const GLB_BUDGET_BYTES = 5 * 1024 * 1024;
+export const VIDEO_BUDGET_BYTES = BLUEPRINT_VIDEO_BUDGET_BYTES;
+export const GLB_BUDGET_BYTES = BLUEPRINT_GLB_BUDGET_BYTES;
+export const JS_BUNDLE_BUDGET_BYTES = BLUEPRINT_JS_BUDGET_BYTES;
+export const CSS_BUDGET_BYTES = BLUEPRINT_CSS_BUDGET_BYTES;
+export const INITIAL_TRANSFER_BUDGET_BYTES = BLUEPRINT_INITIAL_TRANSFER_BUDGET_BYTES;
 export const WEBGL_CONTEXT_MAX = 1;
 
 export interface PerformanceInput {
@@ -346,4 +358,209 @@ function deviceVitals(run: ReadDeviceRun): string[] {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export interface BuiltAsset {
+  path: string;
+  bytes: number;
+}
+
+export interface SourceFile {
+  path: string;
+  text: string;
+}
+
+export interface BlueprintBudgetInput {
+  files: readonly BuiltAsset[];
+  sources?: readonly SourceFile[];
+  lighthouse?: unknown;
+  floors?: LhFloors;
+  heavy?: boolean;
+  compareReasons?: readonly string[];
+}
+
+export interface BlueprintBudgetResult {
+  status: "PASS" | "BLOCKER";
+  reasons: string[];
+  warnings: string[];
+}
+
+const SKIP_DIRS = new Set(["node_modules", ".git", "reference"]);
+const TEXT_EXT = new Set([".js", ".mjs", ".cjs", ".ts", ".html", ".css"]);
+
+export function scanBuiltOutput(root: string): { files: BuiltAsset[]; sources: SourceFile[] } {
+  const files: BuiltAsset[] = [];
+  const sources: SourceFile[] = [];
+  walk(root, root, files, sources);
+  return { files, sources };
+}
+
+export function evaluateAssetWeights(files: readonly BuiltAsset[]): string[] {
+  const reasons: string[] = [];
+  let jsBytes = 0;
+  let cssBytes = 0;
+  let initial = 0;
+  const jsNames: string[] = [];
+  const cssNames: string[] = [];
+  for (const file of files) {
+    const rel = file.path.replaceAll("\\", "/");
+    const ext = path.extname(rel).toLowerCase();
+    if (ext === ".map") continue;
+    initial += file.bytes;
+    if (ext === ".js" || ext === ".mjs" || ext === ".cjs") {
+      jsBytes += file.bytes;
+      jsNames.push(rel);
+      if (file.bytes > JS_BUNDLE_BUDGET_BYTES) {
+        reasons.push(`${rel} is ${file.bytes} bytes. The JS bundle budget is ${JS_BUNDLE_BUDGET_BYTES} bytes.`);
+      }
+    }
+    if (ext === ".css") {
+      cssBytes += file.bytes;
+      cssNames.push(rel);
+      if (file.bytes > CSS_BUDGET_BYTES) {
+        reasons.push(`${rel} is ${file.bytes} bytes. The CSS budget is ${CSS_BUDGET_BYTES} bytes.`);
+      }
+    }
+    if ((ext === ".mp4" || ext === ".webm" || ext === ".mov") && file.bytes > VIDEO_BUDGET_BYTES) {
+      reasons.push(`${rel} is ${file.bytes} bytes. The ambient video budget is ${VIDEO_BUDGET_BYTES} bytes.`);
+    }
+    if (ext === ".glb" && file.bytes > GLB_BUDGET_BYTES) {
+      reasons.push(`${rel} is ${file.bytes} bytes. The GLB budget is ${GLB_BUDGET_BYTES} bytes.`);
+    }
+  }
+  if (jsBytes > JS_BUNDLE_BUDGET_BYTES && jsNames.length > 1) {
+    reasons.push(
+      `JS bundle is ${jsBytes} bytes across ${jsNames.join(", ")}. The JS bundle budget is ${JS_BUNDLE_BUDGET_BYTES} bytes.`,
+    );
+  }
+  if (cssBytes > CSS_BUDGET_BYTES && cssNames.length > 1) {
+    reasons.push(`CSS is ${cssBytes} bytes across ${cssNames.join(", ")}. The CSS budget is ${CSS_BUDGET_BYTES} bytes.`);
+  }
+  if (initial > INITIAL_TRANSFER_BUDGET_BYTES) {
+    const heaviest = [...files].sort((a, b) => b.bytes - a.bytes)[0];
+    const named = heaviest === undefined ? "built output" : heaviest.path.replaceAll("\\", "/");
+    reasons.push(
+      `Initial transfer is ${initial} bytes. The budget is ${INITIAL_TRANSFER_BUDGET_BYTES} bytes. Largest file: ${named}.`,
+    );
+  }
+  return reasons;
+}
+
+export function evaluateRafLoops(sources: readonly SourceFile[]): { reasons: string[]; warnings: string[] } {
+  const reasons: string[] = [];
+  const warnings: string[] = [];
+  const joined = sources.map((file) => file.text).join("\n");
+  const gsapPresent = /\bgsap\b/.test(joined) || /gsap\.ticker/.test(joined);
+  if (!gsapPresent) return { reasons, warnings };
+  for (const file of sources) {
+    if (/raf-justified/.test(file.text)) continue;
+    const loops = independentRafLoops(file.text);
+    if (loops >= 2) {
+      reasons.push(
+        `${file.path} starts ${loops} independent requestAnimationFrame loops while GSAP is present. Keep one loop on gsap.ticker.`,
+      );
+    } else if (loops === 1 && /gsap\.ticker/.test(joined) && /requestAnimationFrame\s*\(/.test(file.text)) {
+      warnings.push(
+        `${file.path} starts a requestAnimationFrame loop beside gsap.ticker. Prefer the single GSAP ticker unless the loop is justified.`,
+      );
+    }
+  }
+  return { reasons, warnings };
+}
+
+export function evaluateBlueprintPerformance(input: BlueprintBudgetInput): BlueprintBudgetResult {
+  const reasons = [...evaluateAssetWeights(input.files)];
+  const raf = evaluateRafLoops(input.sources ?? []);
+  reasons.push(...raf.reasons);
+  if (input.lighthouse !== undefined && input.lighthouse !== null && input.floors !== undefined) {
+    const judged = evaluatePerformance({
+      lighthouse: input.lighthouse,
+      floors: input.floors,
+      heavy: input.heavy ?? false,
+      webglContexts: 0,
+      glbBytes: 0,
+      videoBytes: 0,
+      mobileStill: true,
+      animates: false,
+      reducedMotionComplete: true,
+    });
+    reasons.push(...judged.reasons);
+  } else if (input.lighthouse !== undefined && input.lighthouse !== null) {
+    reasons.push(...cwvReasons(input.lighthouse));
+  }
+  if (input.compareReasons !== undefined) {
+    for (const line of input.compareReasons) {
+      if (line.trim() !== "") reasons.push(`Blueprint compare: ${line}`);
+    }
+  }
+  return {
+    status: reasons.length > 0 ? "BLOCKER" : "PASS",
+    reasons,
+    warnings: raf.warnings,
+  };
+}
+
+export function performanceBesideCompare(
+  compareReasons: readonly string[],
+  performance: BlueprintBudgetResult,
+): string[] {
+  return [
+    ...compareReasons.map((line) => `Blueprint compare: ${line}`),
+    ...performance.reasons.map((line) => `Performance: ${line}`),
+    ...performance.warnings.map((line) => `Performance warning: ${line}`),
+  ];
+}
+
+function cwvReasons(lighthouse: unknown): string[] {
+  if (!isRecord(lighthouse)) return ["Lighthouse result must be an object or null."];
+  return vitalReasons(auditsFrom(lighthouse), TBT_PROXY_MS, readMeasured(auditsFrom(lighthouse), ["interaction-to-next-paint", "experimental-interaction-to-next-paint"], "INP"));
+}
+
+function independentRafLoops(text: string): number {
+  const names = new Set<string>();
+  const named = text.matchAll(/requestAnimationFrame\s*\(\s*(?:function\s+)?([A-Za-z_$][\w$]*)/g);
+  for (const match of named) {
+    const name = match[1];
+    if (name !== undefined && name !== "function") names.add(name);
+  }
+  const anonymous = [...text.matchAll(/requestAnimationFrame\s*\(\s*(?:async\s*)?(?:\(|function\s*\()/g)];
+  if (names.size === 0 && anonymous.length >= 2) return anonymous.length;
+  if (names.size >= 2) return names.size;
+  const calls = [...text.matchAll(/requestAnimationFrame\s*\(/g)].length;
+  if (names.size <= 1 && calls > 2) return 2;
+  return names.size;
+}
+
+function walk(root: string, dir: string, files: BuiltAsset[], sources: SourceFile[]): void {
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    if (SKIP_DIRS.has(name)) continue;
+    const abs = path.join(dir, name);
+    let stat;
+    try {
+      stat = statSync(abs);
+    } catch {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      walk(root, abs, files, sources);
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    const rel = path.relative(root, abs).replaceAll("\\", "/");
+    files.push({ path: rel, bytes: stat.size });
+    const ext = path.extname(name).toLowerCase();
+    if (TEXT_EXT.has(ext) && stat.size <= 2_000_000) {
+      try {
+        sources.push({ path: rel, text: readFileSync(abs, "utf8") });
+      } catch {
+        // Skip a built file that cannot be read as text.
+      }
+    }
+  }
 }

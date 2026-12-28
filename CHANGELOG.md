@@ -28,6 +28,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 - Blueprint Desk shows one next action, a Transition Motion Style selector, and agency seam presets. Export writes motion grammar into `spec/DESIGN.md` and `spec/STACK.md`, checks locked hashes, and rewrites only changed prompts.
 - [ATTRIBUTION.md](ATTRIBUTION.md) credits Hallmark, Impeccable, Taste Skill, Emil Kowalski's Skills, Jakub Krehel's Skills, and Google DESIGN.md.
 - Built sections compare against locked scene and seam blueprints across composition, spacing, typography, lighting, colour, motion, and responsiveness. A miss repairs only the failing section, at most `design.compare.maxRepairRounds` times, then pauses for owner review with the side-by-side composite and `.hitchhiker/qa/blueprint-compare-<promptId>.json`. Setup prompts skip that compare. Typography reads the rendered section. Seam recordings stay on the named transition. The desk shows the paused prompt's report and serves the compare pictures.
+- Locked scenes and seams export a mobile choreography block: unpin below 768px, 44px tap targets, WebGL fallback on phones, one `gsap.ticker` loop, and a reduced-motion handover. `spec/STACK.md` and each numbered prompt carry those rules plus Core Web Vitals and asset-weight ceilings. QA checks 390x844 overflow, tap size, pinned spacers, WebGL fallbacks, reduced-motion handovers, between-breakpoint awkward layout, built-file budgets, and extra `requestAnimationFrame` loops beside GSAP.
 
 ## 0.1.0
 

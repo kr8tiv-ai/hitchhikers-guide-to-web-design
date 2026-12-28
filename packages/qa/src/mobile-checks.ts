@@ -7,7 +7,17 @@
  * pixel are not assertions.
  */
 
+import {
+  MOBILE_MIN_TAP_TARGET_PX,
+  MOBILE_UNPIN_BELOW_PX,
+  MOBILE_VIEWPORT_HEIGHT,
+  MOBILE_VIEWPORT_WIDTH,
+  defaultMobilePlan,
+  type MobileChoreographyPlan,
+} from "@hitchhiker/engine";
+import type { Page } from "playwright";
 import type { DeviceProject } from "./device-matrix.ts";
+import { withChromium } from "./playwright-opener.ts";
 import { TYPE_LINE_HEIGHT, TYPE_MEASURE_CH, TYPE_MIN_BODY_PX } from "./type-gate.ts";
 
 export const TEXT_CHECK_WIDTHS = [375, 390, 430, 1440] as const;
@@ -471,5 +481,639 @@ export function jurorMobileEvidence(input: JurorMobileInput): {
         ? "Playwright found no video that autoplays with sound."
         : "Playwright found a video that autoplays with sound.",
     },
+  };
+}
+
+export const MOBILE_CHOREOGRAPHY_VIEWPORT = {
+  width: MOBILE_VIEWPORT_WIDTH,
+  height: MOBILE_VIEWPORT_HEIGHT,
+} as const;
+
+/** Pinned spacers taller than this multiple of the phone viewport fail when unpinBelowPx is active. */
+export const MOBILE_PIN_SPACER_MAX_RATIO = 1.25;
+
+export type LayoutFaultSeverity = "broken" | "awkward";
+
+export interface LayoutFault {
+  id: string;
+  severity: LayoutFaultSeverity;
+  selector: string;
+  measurement: string;
+  message: string;
+}
+
+export interface MobileTapSample {
+  selector: string;
+  width: number;
+  height: number;
+}
+
+export interface MobilePinSample {
+  selector: string;
+  height: number;
+}
+
+export interface MobileWebglSample {
+  canvasSelector: string;
+  canvasVisible: boolean;
+  fallbackSelector: string;
+  fallbackVisible: boolean;
+  liveHtmlVisible: boolean;
+}
+
+export interface MobileChoreographySample {
+  viewportWidth: number;
+  viewportHeight: number;
+  scrollWidth: number;
+  clientWidth: number;
+  overflowSelector: string;
+  taps: readonly MobileTapSample[];
+  pins: readonly MobilePinSample[];
+  webgl: MobileWebglSample | null;
+  plan: MobileChoreographyPlan;
+}
+
+export interface MobileChoreographyReport {
+  ok: boolean;
+  faults: readonly LayoutFault[];
+}
+
+export interface AwkwardTextSample {
+  selector: string;
+  width: number;
+  lineCount: number;
+  wordsPerLine: number;
+}
+
+export interface AwkwardControlSample {
+  selector: string;
+  lineCount: number;
+  label: string;
+}
+
+export interface AwkwardGridSample {
+  selector: string;
+  columns: number;
+  lastRowCount: number;
+  previousRowCount: number;
+}
+
+export interface AwkwardStickySample {
+  selector: string;
+  height: number;
+}
+
+export interface AwkwardHeadingSample {
+  selector: string;
+  height: number;
+}
+
+export interface AwkwardImageSample {
+  selector: string;
+  renderedWidth: number;
+  naturalWidth: number;
+}
+
+export interface AwkwardAlignSample {
+  selector: string;
+  textAlign: string;
+}
+
+export interface AwkwardLayoutSample {
+  viewportWidth: number;
+  viewportHeight: number;
+  overflow: boolean;
+  overflowSelector: string;
+  controls: readonly AwkwardControlSample[];
+  columns: readonly AwkwardTextSample[];
+  grids: readonly AwkwardGridSample[];
+  stickies: readonly AwkwardStickySample[];
+  headings: readonly AwkwardHeadingSample[];
+  images: readonly AwkwardImageSample[];
+  aligns: readonly AwkwardAlignSample[];
+}
+
+export interface AwkwardLayoutReport {
+  ok: boolean;
+  broken: readonly LayoutFault[];
+  awkward: readonly LayoutFault[];
+  faults: readonly LayoutFault[];
+}
+
+export function evaluateMobileChoreography(sample: MobileChoreographySample): MobileChoreographyReport {
+  const faults: LayoutFault[] = [];
+  if (sample.scrollWidth > sample.clientWidth) {
+    const selector = sample.overflowSelector.trim() === "" ? "html" : sample.overflowSelector;
+    faults.push({
+      id: "horizontal-overflow",
+      severity: "broken",
+      selector,
+      measurement: `scrollWidth ${sample.scrollWidth} clientWidth ${sample.clientWidth}`,
+      message: `${selector} overflows at ${sample.viewportWidth}x${sample.viewportHeight}: scrollWidth ${sample.scrollWidth} exceeds clientWidth ${sample.clientWidth}.`,
+    });
+  }
+  const tapFloor = sample.plan.minTapTargetPx || MOBILE_MIN_TAP_TARGET_PX;
+  for (const tap of sample.taps) {
+    if (tap.width + 0.5 < tapFloor || tap.height + 0.5 < tapFloor) {
+      faults.push({
+        id: "tap-target",
+        severity: "broken",
+        selector: tap.selector,
+        measurement: `${Math.round(tap.width)}x${Math.round(tap.height)}`,
+        message: `${tap.selector} is ${Math.round(tap.width)} by ${Math.round(tap.height)} CSS pixels. Minimum is ${tapFloor} by ${tapFloor}.`,
+      });
+    }
+  }
+  const unpin = sample.plan.unpinBelowPx || MOBILE_UNPIN_BELOW_PX;
+  if (sample.viewportWidth < unpin) {
+    const maxPin = sample.viewportHeight * MOBILE_PIN_SPACER_MAX_RATIO;
+    for (const pin of sample.pins) {
+      if (pin.height > maxPin) {
+        faults.push({
+          id: "pinned-spacer",
+          severity: "broken",
+          selector: pin.selector,
+          measurement: `${Math.round(pin.height)}px`,
+          message: `${pin.selector} stays ${Math.round(pin.height)}px tall at ${sample.viewportWidth}px. unpinBelowPx ${unpin} requires a shortened or unpinned scene under ${Math.round(maxPin)}px.`,
+        });
+      }
+    }
+  }
+  if (sample.plan.webglOnMobile === "fallback" && sample.webgl !== null && sample.webgl.canvasVisible) {
+    if (!sample.webgl.fallbackVisible || !sample.webgl.liveHtmlVisible) {
+      faults.push({
+        id: "webgl-fallback",
+        severity: "broken",
+        selector: sample.webgl.canvasSelector,
+        measurement: sample.webgl.fallbackVisible ? "fallback visible, live HTML missing" : "fallback missing",
+        message: `${sample.webgl.canvasSelector} is visible at ${sample.viewportWidth}px while webglOnMobile is fallback. Show ${sample.webgl.fallbackSelector || "[data-webgl-fallback]"} and live HTML.`,
+      });
+    }
+  }
+  return { ok: faults.length === 0, faults };
+}
+
+/**
+ * Between-breakpoint awkwardness checks.
+ * Adapted from Jakub Krehel's Skills (https://github.com/jakubkrehel/skills, MIT).
+ * Wide letter-spacing on tiny uppercase labels is out of scope here. That tell
+ * stays with the anti-slop rules.
+ */
+export function evaluateAwkwardLayout(sample: AwkwardLayoutSample): AwkwardLayoutReport {
+  const faults: LayoutFault[] = [];
+  if (sample.overflow) {
+    const selector = sample.overflowSelector.trim() === "" ? "html" : sample.overflowSelector;
+    faults.push({
+      id: "horizontal-overflow",
+      severity: "broken",
+      selector,
+      measurement: `viewport ${sample.viewportWidth}`,
+      message: `${selector} runs past the ${sample.viewportWidth}px viewport edge.`,
+    });
+  }
+  for (const control of sample.controls) {
+    if (control.lineCount >= 2) {
+      faults.push({
+        id: "wrapped-label",
+        severity: "awkward",
+        selector: control.selector,
+        measurement: `${control.lineCount} lines`,
+        message: `${control.selector} wraps "${control.label}" onto ${control.lineCount} lines.`,
+      });
+    }
+  }
+  for (const column of sample.columns) {
+    if (column.lineCount >= 3 && column.wordsPerLine > 0 && column.wordsPerLine <= 1.35) {
+      faults.push({
+        id: "narrow-column",
+        severity: "awkward",
+        selector: column.selector,
+        measurement: `${column.wordsPerLine.toFixed(2)} words per line`,
+        message: `${column.selector} is squeezed to about one word per line (${column.wordsPerLine.toFixed(2)}).`,
+      });
+    }
+  }
+  for (const grid of sample.grids) {
+    if (grid.columns >= 2 && grid.previousRowCount >= 2 && grid.lastRowCount === 1) {
+      faults.push({
+        id: "orphan-grid-item",
+        severity: "awkward",
+        selector: grid.selector,
+        measurement: `last row ${grid.lastRowCount} of ${grid.columns} columns`,
+        message: `${grid.selector} leaves a lone item on the final row of a ${grid.columns}-column grid.`,
+      });
+    }
+  }
+  const stickyFloor = sample.viewportHeight * 0.33;
+  for (const bar of sample.stickies) {
+    if (bar.height + 0.5 >= stickyFloor) {
+      faults.push({
+        id: "sticky-third",
+        severity: "awkward",
+        selector: bar.selector,
+        measurement: `${Math.round(bar.height)}px of ${sample.viewportHeight}px`,
+        message: `${bar.selector} is ${Math.round(bar.height)}px tall and consumes at least 33 percent of the ${sample.viewportHeight}px viewport.`,
+      });
+    }
+  }
+  for (const heading of sample.headings) {
+    if (heading.height + 0.5 >= sample.viewportHeight) {
+      faults.push({
+        id: "heading-fills-viewport",
+        severity: "awkward",
+        selector: heading.selector,
+        measurement: `${Math.round(heading.height)}px`,
+        message: `${heading.selector} is ${Math.round(heading.height)}px tall and fills the ${sample.viewportHeight}px mobile viewport.`,
+      });
+    }
+  }
+  for (const image of sample.images) {
+    if (image.naturalWidth > 0 && image.renderedWidth > image.naturalWidth * 1.5) {
+      faults.push({
+        id: "upscaled-image",
+        severity: "awkward",
+        selector: image.selector,
+        measurement: `${Math.round(image.renderedWidth)}px from ${image.naturalWidth}px source`,
+        message: `${image.selector} renders at ${Math.round(image.renderedWidth)}px from a ${image.naturalWidth}px source.`,
+      });
+    }
+  }
+  const broken = faults.filter((fault) => fault.severity === "broken");
+  const awkward = faults.filter((fault) => fault.severity === "awkward");
+  return { ok: broken.length === 0, broken, awkward, faults };
+}
+
+export function evaluateAlignmentFlip(
+  before: { width: number; aligns: readonly AwkwardAlignSample[] },
+  after: { width: number; aligns: readonly AwkwardAlignSample[] },
+): LayoutFault[] {
+  const faults: LayoutFault[] = [];
+  const next = new Map(after.aligns.map((item) => [item.selector, item.textAlign]));
+  for (const item of before.aligns) {
+    const other = next.get(item.selector);
+    if (other === undefined) continue;
+    if (normalizeAlign(item.textAlign) !== normalizeAlign(other)) {
+      faults.push({
+        id: "alignment-flip",
+        severity: "awkward",
+        selector: item.selector,
+        measurement: `${item.textAlign} at ${before.width}px, ${other} at ${after.width}px`,
+        message: `${item.selector} flips from ${item.textAlign} at ${before.width}px to ${other} at ${after.width}px.`,
+      });
+    }
+  }
+  return faults;
+}
+
+export async function measureMobileChoreography(
+  page: Page,
+  plan: MobileChoreographyPlan = defaultMobilePlan(),
+): Promise<MobileChoreographySample> {
+  const measured = await page.evaluate(() => {
+    const view = globalThis as unknown as BrowserView;
+    const doc = view.document;
+    const root = doc.documentElement;
+    const clientWidth = root.clientWidth;
+    const scrollWidth = Math.max(root.scrollWidth, doc.body.scrollWidth);
+    let overflowSelector = "";
+    if (scrollWidth > clientWidth) {
+      const nodes = doc.querySelectorAll("body *");
+      for (let i = 0; i < nodes.length; i += 1) {
+        const el = nodes[i];
+        if (el === undefined) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.right > clientWidth + 1 || rect.left < -1) {
+          overflowSelector = cssPath(el);
+          break;
+        }
+      }
+    }
+    const taps: MobileTapSample[] = [];
+    const controls = doc.querySelectorAll("a, button, input, select, textarea, [role='button']");
+    for (let i = 0; i < controls.length; i += 1) {
+      const el = controls[i];
+      if (el === undefined || hidden(view, el)) continue;
+      const rect = el.getBoundingClientRect();
+      taps.push({ selector: cssPath(el), width: rect.width, height: rect.height });
+    }
+    const pins: MobilePinSample[] = [];
+    const pinNodes = doc.querySelectorAll(".pin-spacer, [data-pin-spacer], [data-pinned='true']");
+    for (let i = 0; i < pinNodes.length; i += 1) {
+      const el = pinNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      pins.push({ selector: cssPath(el), height: el.getBoundingClientRect().height });
+    }
+    const canvas = doc.querySelector("canvas");
+    let webgl: MobileWebglSample | null = null;
+    if (canvas !== null) {
+      const fallback = doc.querySelector("[data-webgl-fallback], [data-fallback-still], img.webgl-fallback");
+      const live = doc.querySelector("h1, h2, p, main");
+      webgl = {
+        canvasSelector: cssPath(canvas),
+        canvasVisible: !hidden(view, canvas),
+        fallbackSelector: fallback === null ? "[data-webgl-fallback]" : cssPath(fallback),
+        fallbackVisible: fallback !== null && !hidden(view, fallback),
+        liveHtmlVisible: live !== null && !hidden(view, live) && live.innerText.trim() !== "",
+      };
+    }
+    return {
+      viewportWidth: view.innerWidth,
+      viewportHeight: view.innerHeight,
+      scrollWidth,
+      clientWidth,
+      overflowSelector,
+      taps,
+      pins,
+      webgl,
+    };
+
+    function hidden(host: BrowserView, el: BrowserEl): boolean {
+      const style = host.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return true;
+      const rect = el.getBoundingClientRect();
+      return rect.width < 1 && rect.height < 1;
+    }
+
+    function cssPath(el: BrowserEl): string {
+      if (el.id) return `#${el.id}`;
+      const cls = classToken(el);
+      if (cls !== "") return `${el.tagName.toLowerCase()}.${cls}`;
+      return el.tagName.toLowerCase();
+    }
+
+    function classToken(el: BrowserEl): string {
+      const attr = el.getAttribute("class");
+      const raw = attr !== null && attr.trim() !== "" ? attr : typeof el.className === "string" ? el.className : "";
+      return raw.trim().split(/\s+/).filter((part) => part !== "")[0] ?? "";
+    }
+  });
+  return { ...measured, plan };
+}
+
+export async function measureAwkwardLayout(page: Page): Promise<AwkwardLayoutSample> {
+  return page.evaluate(() => {
+    const view = globalThis as unknown as BrowserView;
+    const doc = view.document;
+    const clientWidth = doc.documentElement.clientWidth;
+    const scrollWidth = Math.max(doc.documentElement.scrollWidth, doc.body.scrollWidth);
+    let overflowSelector = "";
+    if (scrollWidth > clientWidth) {
+      const nodes = doc.querySelectorAll("body *");
+      for (let i = 0; i < nodes.length; i += 1) {
+        const el = nodes[i];
+        if (el === undefined) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.right > clientWidth + 1 || rect.left < -1) {
+          overflowSelector = cssPath(el);
+          break;
+        }
+      }
+    }
+    const controls: AwkwardControlSample[] = [];
+    const controlNodes = doc.querySelectorAll("button, nav a, [role='button']");
+    for (let i = 0; i < controlNodes.length; i += 1) {
+      const el = controlNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      controls.push({
+        selector: cssPath(el),
+        lineCount: lineCount(view, el),
+        label: el.innerText.replace(/\s+/g, " ").trim(),
+      });
+    }
+    const columns: AwkwardTextSample[] = [];
+    const textNodes = doc.querySelectorAll("p, li, .copy, [data-copy]");
+    for (let i = 0; i < textNodes.length; i += 1) {
+      const el = textNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      const words = el.innerText.trim().split(/\s+/).filter((word) => word !== "");
+      const lines = Math.max(1, lineCount(view, el));
+      columns.push({
+        selector: cssPath(el),
+        width: el.getBoundingClientRect().width,
+        lineCount: lines,
+        wordsPerLine: words.length / lines,
+      });
+    }
+    const grids: AwkwardGridSample[] = [];
+    const gridNodes = doc.querySelectorAll("body *");
+    for (let i = 0; i < gridNodes.length; i += 1) {
+      const el = gridNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      const style = view.getComputedStyle(el);
+      if (style.display !== "grid" && style.display !== "inline-grid") continue;
+      const kids: BrowserEl[] = [];
+      for (let k = 0; k < el.children.length; k += 1) {
+        const child = el.children[k];
+        if (child !== undefined && !hidden(view, child)) kids.push(child);
+      }
+      if (kids.length < 3) continue;
+      const rows = new Map<number, number>();
+      for (const kid of kids) {
+        const top = Math.round(kid.getBoundingClientRect().top);
+        rows.set(top, (rows.get(top) ?? 0) + 1);
+      }
+      const counts = [...rows.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1]);
+      const last = counts[counts.length - 1] ?? 0;
+      const previous = counts[counts.length - 2] ?? 0;
+      const columnsCount = Math.max(...counts, 1);
+      grids.push({
+        selector: cssPath(el),
+        columns: columnsCount,
+        lastRowCount: last,
+        previousRowCount: previous,
+      });
+    }
+    const stickies: AwkwardStickySample[] = [];
+    const stickyNodes = doc.querySelectorAll("body *");
+    for (let i = 0; i < stickyNodes.length; i += 1) {
+      const el = stickyNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      const position = view.getComputedStyle(el).position;
+      if (position !== "sticky" && position !== "fixed") continue;
+      stickies.push({ selector: cssPath(el), height: el.getBoundingClientRect().height });
+    }
+    const headings: AwkwardHeadingSample[] = [];
+    const headingNodes = doc.querySelectorAll("h1, h2");
+    for (let i = 0; i < headingNodes.length; i += 1) {
+      const el = headingNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      headings.push({ selector: cssPath(el), height: el.getBoundingClientRect().height });
+    }
+    const images: AwkwardImageSample[] = [];
+    const imageNodes = doc.querySelectorAll("img");
+    for (let i = 0; i < imageNodes.length; i += 1) {
+      const el = imageNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      images.push({
+        selector: cssPath(el),
+        renderedWidth: el.getBoundingClientRect().width,
+        naturalWidth: el.naturalWidth,
+      });
+    }
+    const aligns: AwkwardAlignSample[] = [];
+    const alignNodes = doc.querySelectorAll("h1, h2, nav, main, header");
+    for (let i = 0; i < alignNodes.length; i += 1) {
+      const el = alignNodes[i];
+      if (el === undefined || hidden(view, el)) continue;
+      aligns.push({ selector: cssPath(el), textAlign: view.getComputedStyle(el).textAlign });
+    }
+    return {
+      viewportWidth: view.innerWidth,
+      viewportHeight: view.innerHeight,
+      overflow: scrollWidth > clientWidth,
+      overflowSelector,
+      controls,
+      columns,
+      grids,
+      stickies,
+      headings,
+      images,
+      aligns,
+    };
+
+    function hidden(host: BrowserView, el: BrowserEl): boolean {
+      const style = host.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return true;
+      const rect = el.getBoundingClientRect();
+      return rect.width < 1 && rect.height < 1;
+    }
+
+    function cssPath(el: BrowserEl): string {
+      if (el.id) return `#${el.id}`;
+      const cls = classToken(el);
+      if (cls !== "") return `${el.tagName.toLowerCase()}.${cls}`;
+      return el.tagName.toLowerCase();
+    }
+
+    function classToken(el: BrowserEl): string {
+      const attr = el.getAttribute("class");
+      const raw = attr !== null && attr.trim() !== "" ? attr : typeof el.className === "string" ? el.className : "";
+      return raw.trim().split(/\s+/).filter((part) => part !== "")[0] ?? "";
+    }
+
+    function lineCount(host: BrowserView, el: BrowserEl): number {
+      const range = host.document.createRange();
+      range.selectNodeContents(el);
+      const rects = range.getClientRects();
+      const tops = new Set<number>();
+      for (let i = 0; i < rects.length; i += 1) {
+        const rect = rects[i];
+        if (rect === undefined || rect.width < 1 || rect.height < 1) continue;
+        tops.add(Math.round(rect.top));
+      }
+      if (tops.size > 0) return tops.size;
+      const style = host.getComputedStyle(el);
+      const line = parseFloat(style.lineHeight);
+      const font = parseFloat(style.fontSize);
+      const leading = Number.isFinite(line) && line > 0 ? line : font * 1.2;
+      if (!Number.isFinite(leading) || leading <= 0) return 1;
+      const box = el.getBoundingClientRect();
+      const padTop = parseFloat(style.paddingTop);
+      const padBottom = parseFloat(style.paddingBottom);
+      const content = box.height - (Number.isFinite(padTop) ? padTop : 0) - (Number.isFinite(padBottom) ? padBottom : 0);
+      return Math.max(1, Math.round(content / leading));
+    }
+  });
+}
+
+export async function inspectMobileFixtureHtml(
+  html: string,
+  plan: MobileChoreographyPlan = defaultMobilePlan(),
+): Promise<{
+  choreography: MobileChoreographyReport;
+  awkward: AwkwardLayoutReport;
+  sample: MobileChoreographySample;
+}> {
+  return withChromium(async (browser) => {
+    const page = await browser.newPage({ viewport: { ...MOBILE_CHOREOGRAPHY_VIEWPORT } });
+    try {
+      await page.setContent(html, { waitUntil: "load" });
+      const sample = await measureMobileChoreography(page, plan);
+      const awkwardSample = await measureAwkwardLayout(page);
+      return {
+        choreography: evaluateMobileChoreography(sample),
+        awkward: evaluateAwkwardLayout(awkwardSample),
+        sample,
+      };
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+export async function inspectAlignmentFlipHtml(
+  html: string,
+  beforeWidth: number,
+  afterWidth: number,
+  height = MOBILE_VIEWPORT_HEIGHT,
+): Promise<LayoutFault[]> {
+  return withChromium(async (browser) => {
+    const page = await browser.newPage({ viewport: { width: beforeWidth, height } });
+    try {
+      await page.setViewportSize({ width: beforeWidth, height });
+      await page.setContent(html, { waitUntil: "load" });
+      const before = await measureAwkwardLayout(page);
+      await page.setViewportSize({ width: afterWidth, height });
+      await page.setContent(html, { waitUntil: "load" });
+      const after = await measureAwkwardLayout(page);
+      return evaluateAlignmentFlip(
+        { width: beforeWidth, aligns: before.aligns },
+        { width: afterWidth, aligns: after.aligns },
+      );
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+function normalizeAlign(value: string): string {
+  const folded = value.trim().toLowerCase();
+  if (folded === "start") return "left";
+  if (folded === "end") return "right";
+  return folded;
+}
+
+interface BrowserRect {
+  width: number;
+  height: number;
+  top: number;
+  left: number;
+  right: number;
+}
+
+interface BrowserEl {
+  id: string;
+  className: string | { baseVal?: string };
+  tagName: string;
+  innerText: string;
+  children: { length: number; [index: number]: BrowserEl | undefined };
+  naturalWidth: number;
+  getAttribute: (name: string) => string | null;
+  getBoundingClientRect: () => BrowserRect;
+}
+
+interface BrowserView {
+  innerWidth: number;
+  innerHeight: number;
+  document: {
+    documentElement: { clientWidth: number; scrollWidth: number };
+    body: { scrollWidth: number };
+    querySelector: (selector: string) => BrowserEl | null;
+    querySelectorAll: (selector: string) => { length: number; [index: number]: BrowserEl | undefined };
+    createRange: () => {
+      selectNodeContents: (el: BrowserEl) => void;
+      getClientRects: () => { length: number; [index: number]: BrowserRect | undefined };
+    };
+  };
+  getComputedStyle: (el: BrowserEl) => {
+    display: string;
+    visibility: string;
+    opacity: string;
+    position: string;
+    lineHeight: string;
+    fontSize: string;
+    textAlign: string;
+    paddingTop: string;
+    paddingBottom: string;
   };
 }

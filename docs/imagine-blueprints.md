@@ -32,8 +32,8 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 | `assets/production/` | Optional ambient clips and GLB models. Never a copy of a blueprint. |
 | `spec/SPEC.md` | Locked handoff. |
 | `spec/DESIGN.md` | Copy of the locked style, plus motion grammar and photo direction. |
-| `spec/STACK.md` | GSAP, ScrollTrigger, Lenis, optional Three.js, 60fps, Core Web Vitals, mobile, reduced motion, motion grammar, and photo direction. |
-| `spec/LAYERS.json` | Machine-readable production layer manifest. |
+| `spec/STACK.md` | GSAP, ScrollTrigger, Lenis, optional Three.js, 60fps, Core Web Vitals ceilings, mobile choreography (`unpinBelowPx` 768, 44px taps, `webglOnMobile`, `gsap.ticker`, reduced-motion handover), asset weight budgets, motion grammar, and photo direction. |
+| `spec/LAYERS.json` | Machine-readable production layer manifest, including the mobile choreography block on every scene and seam. |
 | `spec/LAYERS.md` | Layer separation checklist for Grok Build. |
 | `spec/prompts/` | Numbered section and seam prompts for `grok-4.7` at `xhigh`. |
 

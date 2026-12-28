@@ -36,7 +36,7 @@ This project builds on open-source work. Each credit names the source, the autho
 - Source: [jakubkrehel/skills](https://github.com/jakubkrehel/skills)
 - Author: Jakub Krehel
 - License: MIT
-- Used for: between-breakpoint viewport awkwardness checks.
+- Used for: between-breakpoint viewport awkwardness checks, including wrapped labels, narrow columns, orphan grid items, tall sticky bars, viewport-filling headings, alignment flips, and upscaled images.
 
 ## Google DESIGN.md
 
