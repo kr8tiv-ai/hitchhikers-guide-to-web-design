@@ -4,7 +4,7 @@
  * and a production layer manifest. Draws and builds stay local and spend $0.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -308,8 +308,7 @@ export function writeGuidedCompareArtifacts(projectDir: string): void {
   doc.sections.forEach((section, index) => {
     const promptId = String(index + 2).padStart(3, "0");
     const shotRel = `qa/compare/${promptId}/${section.id}-desktop-shot.png`;
-    const approved = section.approved?.file ?? "";
-    const source = approved === "" ? stillForSection(section.id, 1) : readFileSync(path.join(projectDir, approved));
+    const source = builtStill(section.id);
     mkdirSync(path.join(projectDir, "qa", "compare", promptId), { recursive: true });
     writeFileSync(path.join(projectDir, shotRel), source);
     mkdirSync(path.join(projectDir, ".hitchhiker", "qa"), { recursive: true });
@@ -593,6 +592,13 @@ function stillForSection(sectionId: string, variant: number, tweak = false): Buf
   return towelStill(tweak ? "hero-tweak" : "hero", variant);
 }
 
+/** Page-like still of the built sample section. Distinct from the locked blueprint. */
+function builtStill(sectionId: string): Buffer {
+  if (sectionId === "shop") return towelStill("shop-built");
+  if (sectionId === "visit") return towelStill("visit-built");
+  return towelStill("hero-built");
+}
+
 function seamClipPath(): string {
   return shippedRepoFile("samples/mostly-towels/seam.mp4");
 }
@@ -603,7 +609,7 @@ function assertGuided(projectDir: string): void {
 
 function isEmptyDir(dir: string): boolean {
   try {
-    return !existsSync(path.join(dir, ".hitchhiker")) && !existsSync(path.join(dir, "DESIGN.md"));
+    return readdirSync(dir).length === 0;
   } catch {
     return false;
   }

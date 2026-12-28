@@ -39,7 +39,10 @@ export function encodeSamplePng(still: SampleStill): Buffer {
   return Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-export function towelStill(kind: "hero" | "shop" | "visit" | "reference" | "hero-tweak" | "shop-tweak" | "visit-tweak", variant = 0): Buffer {
+export function towelStill(
+  kind: "hero" | "shop" | "visit" | "reference" | "hero-tweak" | "shop-tweak" | "visit-tweak" | "hero-built" | "shop-built" | "visit-built",
+  variant = 0,
+): Buffer {
   const palettes: Record<string, SampleStill> = {
     hero: { width: 320, height: 180, paper: [244, 236, 220], ink: [42, 32, 24], accent: [168, 122, 78], band: 48 + variant * 6 },
     shop: { width: 320, height: 180, paper: [236, 226, 208], ink: [36, 28, 22], accent: [122, 86, 54], band: 64 + variant * 4 },
@@ -48,6 +51,9 @@ export function towelStill(kind: "hero" | "shop" | "visit" | "reference" | "hero
     "hero-tweak": { width: 320, height: 180, paper: [248, 230, 204], ink: [42, 32, 24], accent: [188, 132, 72], band: 56 },
     "shop-tweak": { width: 320, height: 180, paper: [240, 220, 192], ink: [36, 28, 22], accent: [150, 98, 58], band: 72 },
     "visit-tweak": { width: 320, height: 180, paper: [250, 236, 214], ink: [32, 26, 20], accent: [120, 88, 58], band: 46 },
+    "hero-built": { width: 320, height: 180, paper: [244, 236, 220], ink: [42, 32, 24], accent: [168, 122, 78], band: 28 },
+    "shop-built": { width: 320, height: 180, paper: [236, 226, 208], ink: [36, 28, 22], accent: [122, 86, 54], band: 32 },
+    "visit-built": { width: 320, height: 180, paper: [248, 242, 230], ink: [32, 26, 20], accent: [92, 74, 52], band: 24 },
   };
   const still = palettes[kind];
   if (still === undefined) throw new Error("Unknown sample still.");

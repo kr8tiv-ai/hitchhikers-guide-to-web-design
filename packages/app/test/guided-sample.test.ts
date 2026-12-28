@@ -2,7 +2,7 @@
  * Spec 022. The Mostly Towels guided sample stays local, isolated, and $0.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +25,7 @@ import {
   isGuidedSampleProject,
   seedGuidedSampleWorkspace,
   tweakGuidedSampleScene,
+  writeGuidedCompareArtifacts,
   writeGuidedSampleSite,
 } from "../src/guided-sample.ts";
 import { renderBlueprintDesk } from "../src/server/blueprint-desk.ts";
@@ -65,6 +66,12 @@ test("seeding the guided sample stays isolated and ready for the V1 build gate",
     seedGuidedSampleWorkspace();
     assert.equal(readFileSync(path.join(user, ".hitchhiker", "config.json"), "utf8"), config);
     assert.equal(readFileSync(path.join(user, "DESIGN.md"), "utf8"), "# User design\n");
+    const occupied = guidedSampleDir();
+    rmSync(occupied, { recursive: true, force: true });
+    mkdirSync(occupied, { recursive: true });
+    writeFileSync(path.join(occupied, "index.html"), "<p>Keep this site</p>\n", "utf8");
+    assert.throws(() => seedGuidedSampleWorkspace(), /already used by another project/);
+    assert.equal(readFileSync(path.join(occupied, "index.html"), "utf8"), "<p>Keep this site</p>\n");
   } finally {
     if (previous === undefined) delete process.env.HH_E2E_PROJECT;
     else process.env.HH_E2E_PROJECT = previous;
@@ -107,8 +114,12 @@ test("guided draws, tweaks, and transitions stay on bundled local files", () => 
       approveTransition(dir, seam.from, seam.to, seam.candidates[0]?.file ?? "");
     }
     writeGuidedSampleSite(dir);
+    writeGuidedCompareArtifacts(dir);
     assert.equal(existsSync(path.join(dir, "dist", "index.html")), true);
     assert.equal(readFileSync(path.join(dir, "dist", "index.html"), "utf8").includes("Mostly Towels"), true);
+    const heroApproved = readBlueprints(dir).sections[0]?.approved?.file ?? "";
+    const heroShot = readFileSync(path.join(dir, "qa", "compare", "002", "hero-desktop-shot.png"));
+    assert.equal(heroShot.equals(readFileSync(path.join(dir, heroApproved))), false);
   } finally {
     if (previous === undefined) delete process.env.HH_E2E_PROJECT;
     else process.env.HH_E2E_PROJECT = previous;

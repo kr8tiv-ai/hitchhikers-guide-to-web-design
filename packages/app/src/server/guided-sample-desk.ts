@@ -110,7 +110,7 @@ function renderPreview(projectDir: string, token: string): string {
     .join("");
   return `<div data-guided-preview>
       <h3>Preview</h3>
-      <p>Side-by-side blueprint and built preview, then the live Mostly Towels site.</p>
+      <p>Side-by-side blueprint and built section, then the live Mostly Towels site.</p>
       ${pairs}
       <iframe data-guided-preview-frame title="Mostly Towels preview" src="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}" width="960" height="540"></iframe>
       <p><a class="hh-btn hh-btn--secondary" href="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}" target="_blank" rel="noreferrer">Open the live preview</a></p>
