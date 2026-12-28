@@ -9,6 +9,10 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ## Unreleased
 
+### Fixed
+
+- Spec 025 binds every desk write to the project session on the page. A stale Mostly Towels tab gets HTTP 409 and does not draw on a real project. Sample forms no longer carry a hidden spend confirmation. A signed-in Grok CLI failure stays on the free path: the paid xAI REST API runs only after a separate confirmation, a fresh budget hold, and `media.json` `api: true`. A saved `XAI_API_KEY` alone still spends nothing.
+
 ### Added
 
 - Spec 024 cleaned up the desk UI after a read-only pass over the studio, blueprint, seam, compare, and Mostly Towels screens. The blueprint desk uses the wide board, scene and seam options sit in a comparison grid, compare pairs sit side by side, and the guided sample has a step rail. A tweak's before-and-after preview keeps its desktop side-by-side layout. None of the seven candidate UI libraries were adopted. The subscription-first Grok CLI and Grok Imagine base is unchanged.

@@ -218,6 +218,13 @@ import { deskCompProvider } from "./comp-provider.ts";
 import { deskImagineDeps } from "./desk-imagine.ts";
 import { approveDesignStage, presentDesignStage, renderDesignStagePanel, reviseDesignStage } from "./design-stage-desk.ts";
 import { issueToken, tokensMatch } from "./csrf.ts";
+import {
+  STALE_PROJECT_MESSAGE,
+  issueProjectSession,
+  readProjectSession,
+  sessionsMatch,
+  stampProjectSession,
+} from "./project-session.ts";
 import { applyProjectChrome, projectChrome, runProjectPost } from "./project-desk.ts";
 import {
   bindGuidedSampleBuild,
@@ -467,6 +474,10 @@ export async function createDeskApp(opts: {
     overlay = emptyOverlay();
   };
   const token = issueToken();
+  let projectSession = issueProjectSession();
+  const advanceProjectSession = (): void => {
+    projectSession = issueProjectSession();
+  };
   const hub = createSseHub();
   const guideThink = opts.guideThink ?? selectGuideThink();
   let rawTurn: TurnHandler = async () => {
@@ -503,6 +514,7 @@ export async function createDeskApp(opts: {
         rawTurn = async () => {
           throw new Error("Start a project before answering.");
         };
+        advanceProjectSession();
         return;
       }
     }
@@ -514,6 +526,7 @@ export async function createDeskApp(opts: {
     const previous = activeDir;
     activeDir = next;
     holding = false;
+    advanceProjectSession();
     depth = loadConfig(activeDir).interviewDepth;
     if (opts.turnHandler === undefined && depth === "express") {
       await seedExpressAssumptions(activeDir);
@@ -611,6 +624,10 @@ export async function createDeskApp(opts: {
         return;
       }
       const projectDir = activeDir;
+      deskSessions.set(req, {
+        session: () => projectSession,
+        dir: () => activeDir,
+      });
       if (method === "POST") {
         if (holding && !pathname.startsWith("/api/project/")) {
           sendJson(req, res, 409, {
@@ -655,6 +672,31 @@ export async function createDeskApp(opts: {
       );
     },
   };
+}
+
+const deskSessions = new WeakMap<IncomingMessage, { session: () => string; dir: () => string }>();
+
+function liveProjectDir(req: IncomingMessage, fallback: string): string {
+  return deskSessions.get(req)?.dir() ?? fallback;
+}
+
+function projectSessionOk(req: IncomingMessage, raw: string, contentType: string): boolean {
+  const expected = deskSessions.get(req)?.session() ?? "";
+  const provided = readProjectSession(req, raw, contentType) ?? "";
+  return expected !== "" && sessionsMatch(expected, provided);
+}
+
+function refuseStaleProject(req: IncomingMessage, res: ServerResponse, asJson: boolean): void {
+  if (asJson) {
+    sendJson(req, res, 409, { error: STALE_PROJECT_MESSAGE });
+    return;
+  }
+  sendBytes(req, res, 409, "text/plain; charset=utf-8", Buffer.from(`${STALE_PROJECT_MESSAGE}\n`));
+}
+
+function mimeWantsJson(req: IncomingMessage, contentType: string): boolean {
+  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return mime === "application/json" || headerOne(req.headers.accept).includes("application/json");
 }
 
 function idleInterview(): InterviewSession {
@@ -1143,6 +1185,11 @@ async function handlePost(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
+  if (!projectSessionOk(req, "", "")) {
+    refuseStaleProject(req, res, true);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   if (pathname === "/api/approve/picks") {
     await handlePickDecision(req, res, projectDir);
     return;
@@ -1243,6 +1290,26 @@ function spendConfirmed(projectDir: string, confirmSpend: boolean): boolean {
   return confirmSpend || isGuidedSampleProject(projectDir);
 }
 
+async function deskDrawCall(
+  projectDir: string,
+  paid: boolean,
+): Promise<{
+  confirmed: true;
+  paidConfirmed?: true;
+  spawn?: NonNullable<Awaited<ReturnType<typeof deskImagineDeps>>["spawn"]>;
+  env?: NodeJS.ProcessEnv;
+  browserDriver?: NonNullable<Awaited<ReturnType<typeof deskImagineDeps>>["browserDriver"]>;
+}> {
+  if (paid) return { confirmed: true, paidConfirmed: true };
+  const imagine = await deskImagineDeps(projectDir);
+  return {
+    confirmed: true,
+    ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+    ...(imagine.env === undefined ? {} : { env: imagine.env }),
+    ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+  };
+}
+
 function sendGuidedSamplePreview(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1295,6 +1362,11 @@ async function handleGuidedSampleRoute(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
+  if (!projectSessionOk(req, raw, type)) {
+    refuseStaleProject(req, res, true);
+    return;
+  }
+  const boundDir = liveProjectDir(req, projectDir);
   try {
     if (pathname === "/api/project/guided-sample-exit") {
       await leaveGuidedSample();
@@ -1302,8 +1374,8 @@ async function handleGuidedSampleRoute(
       res.end();
       return;
     }
-    if (!isGuidedSampleProject(projectDir)) {
-      rememberGuidedSampleReturn({ holding, dir: projectDir });
+    if (!isGuidedSampleProject(boundDir)) {
+      rememberGuidedSampleReturn({ holding, dir: boundDir });
     }
     const dir = seedGuidedSampleWorkspace(guidedSampleDir());
     await switchProject(dir);
@@ -1337,13 +1409,23 @@ async function handleProjectRoute(
     dropRequest(req);
     return;
   }
+  const raw = capped.body.toString("utf8");
+  const contentType = headerOne(req.headers["content-type"]);
+  const header = req.headers["x-hh-csrf"];
+  const csrfHeader = typeof header === "string" ? header : null;
+  const csrfProvided = csrfHeader ?? csrfField(raw, contentType);
+  if (csrfProvided !== null && tokensMatch(token, csrfProvided) && !projectSessionOk(req, raw, contentType)) {
+    refuseStaleProject(req, res, headerOne(req.headers.accept).includes("application/json"));
+    return;
+  }
+  const boundDir = liveProjectDir(req, projectDir);
   const result = await runProjectPost({
     pathname,
-    projectDir,
+    projectDir: boundDir,
     token,
     header: req.headers["x-hh-csrf"],
-    raw: capped.body.toString("utf8"),
-    contentType: headerOne(req.headers["content-type"]),
+    raw,
+    contentType,
     accept: headerOne(req.headers.accept),
     tokensMatch,
   });
@@ -1404,6 +1486,11 @@ async function handleRestart(
     sendHtml(req, res, 403, restartErrorPage("The desk refused this request. Reload the page."));
     return;
   }
+  if (!projectSessionOk(req, raw, contentType)) {
+    refuseStaleProject(req, res, false);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   try {
     await enqueue(async () => {
       await restartInterview(projectDir);
@@ -1986,6 +2073,11 @@ async function handleReferenceUpload(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
+  if (!projectSessionOk(req, "", "")) {
+    refuseStaleProject(req, res, true);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   const kind = queryValue(req.url ?? "", "kind");
   const body = await readUploadBody(req, res);
   if (body === null) return;
@@ -2021,6 +2113,11 @@ async function handleCompUpload(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
+  if (!projectSessionOk(req, "", "")) {
+    refuseStaleProject(req, res, true);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   const view = queryValue(req.url ?? "", "view") ?? "";
   if (!isCompView(view)) {
     sendJson(req, res, 400, { error: "That sketch is not on the desk." });
@@ -2063,6 +2160,11 @@ async function handleBlueprintUpload(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
+  if (!projectSessionOk(req, "", "")) {
+    refuseStaleProject(req, res, true);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   const body = await readUploadBody(req, res);
   if (body === null) return;
   const type = headerOne(req.headers["content-type"]);
@@ -2251,6 +2353,11 @@ async function handleApproveForm(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
+  if (!projectSessionOk(req, raw, type)) {
+    refuseStaleProject(req, res, mimeWantsJson(req, type));
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   const mime = type.split(";")[0]?.trim().toLowerCase() ?? "";
   let action = "";
   let correction = "";
@@ -2262,6 +2369,7 @@ async function handleApproveForm(
   let changes = "";
   let sectionId = "";
   let confirmSpend = false;
+  let paidConfirm = false;
   let seamFrom = "";
   let seamTo = "";
   let resolution = "";
@@ -2306,6 +2414,7 @@ async function handleApproveForm(
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
         if (typeof body.dimension === "string") compareDimension = body.dimension;
         confirmSpend = body.confirm === true || body.confirm === "yes";
+        paidConfirm = body.paidConfirm === true || body.paidConfirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
         momentIds = momentList(body.moment);
       }
@@ -2339,6 +2448,7 @@ async function handleApproveForm(
     lineupPurpose = params.get("purpose") ?? "";
     compareDimension = params.get("dimension") ?? "";
     confirmSpend = params.get("confirm") === "yes";
+    paidConfirm = params.get("paidConfirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
     momentIds = params.getAll("moment");
   }
@@ -2576,6 +2686,7 @@ async function handleApproveForm(
       action === "lineup-remove" ||
       action === "blueprint-mode" ||
       action === "blueprint-next" ||
+      action === "blueprint-paid" ||
       action === "scenes-generate" ||
       action === "scene-approve" ||
       action === "scene-revert" ||
@@ -2622,10 +2733,16 @@ async function handleApproveForm(
         } else if (action === "guided-describe") {
           if (!isGuidedSampleProject(projectDir)) throw new Error("Describe is already done.");
           markGuidedDescribeDone(projectDir);
-        } else if (action === "blueprint-next") {
-          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the spend before Imagine draws.");
+        } else if (action === "blueprint-next" || action === "blueprint-paid") {
+          const paid = action === "blueprint-paid" || paidConfirm;
+          if (paid) {
+            if (!paidConfirm) throw new Error("Confirm paid API generation for this draw. That choice is a new confirmation.");
+          } else if (!spendConfirmed(projectDir, confirmSpend)) {
+            throw new Error("Confirm the spend before Imagine draws.");
+          }
           const next = blueprintNextAction(projectDir);
           if (isGuidedSampleProject(projectDir)) {
+            if (paid) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
             if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
               drawGuidedSampleTransitions(projectDir);
             } else if (next.stage === "imagine") {
@@ -2634,37 +2751,27 @@ async function handleApproveForm(
               throw new Error(next.detail);
             }
           } else {
-            const imagine = await deskImagineDeps(projectDir);
+            const imagine = await deskDrawCall(projectDir, paid);
             if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
-              await drawBlueprintTransitions(projectDir, {
-                confirmed: true,
-                ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-                ...(imagine.env === undefined ? {} : { env: imagine.env }),
-                ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-              });
+              await drawBlueprintTransitions(projectDir, imagine);
             } else if (next.stage === "imagine") {
-              await drawBlueprintScenes(projectDir, {
-                confirmed: true,
-                ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-                ...(imagine.env === undefined ? {} : { env: imagine.env }),
-                ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-              });
+              await drawBlueprintScenes(projectDir, imagine);
             } else {
               throw new Error(next.detail);
             }
           }
         } else if (action === "scenes-generate") {
-          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the scene spend before Imagine draws.");
+          if (!paidConfirm && !spendConfirmed(projectDir, confirmSpend)) {
+            throw new Error("Confirm the scene spend before Imagine draws.");
+          }
           if (isGuidedSampleProject(projectDir)) {
+            if (paidConfirm) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
             drawGuidedSampleScenes(projectDir, sectionId, exploreMore);
           } else {
-            const imagine = await deskImagineDeps(projectDir);
+            const imagine = await deskDrawCall(projectDir, paidConfirm);
             await drawBlueprintScenes(projectDir, {
-              confirmed: true,
+              ...imagine,
               explore: exploreMore,
-              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-              ...(imagine.env === undefined ? {} : { env: imagine.env }),
-              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
               ...(sectionId.trim() === "" ? {} : { sectionId }),
             });
           }
@@ -2675,31 +2782,29 @@ async function handleApproveForm(
           if (sectionId.trim() === "") throw new Error("Name the section to restore.");
           revertSceneApproval(projectDir, sectionId);
         } else if (action === "scene-tweak") {
-          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the tweak spend before Imagine draws.");
+          if (!paidConfirm && !spendConfirmed(projectDir, confirmSpend)) {
+            throw new Error("Confirm the tweak spend before Imagine draws.");
+          }
           if (candidate.trim() === "") throw new Error("Pick a scene first.");
           if (isGuidedSampleProject(projectDir)) {
+            if (paidConfirm) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
             tweakGuidedSampleScene(projectDir, sectionId, candidate, changes);
           } else {
-            const imagine = await deskImagineDeps(projectDir);
-            await tweakBlueprintScene(projectDir, sectionId, candidate, changes, {
-              confirmed: true,
-              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-              ...(imagine.env === undefined ? {} : { env: imagine.env }),
-              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-            });
+            const imagine = await deskDrawCall(projectDir, paidConfirm);
+            await tweakBlueprintScene(projectDir, sectionId, candidate, changes, imagine);
           }
         } else if (action === "transitions-generate") {
-          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the transition spend before Imagine draws.");
+          if (!paidConfirm && !spendConfirmed(projectDir, confirmSpend)) {
+            throw new Error("Confirm the transition spend before Imagine draws.");
+          }
           if (isGuidedSampleProject(projectDir)) {
+            if (paidConfirm) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
             drawGuidedSampleTransitions(projectDir, seamFrom, seamTo, exploreMore);
           } else {
-            const imagine = await deskImagineDeps(projectDir);
+            const imagine = await deskDrawCall(projectDir, paidConfirm);
             await drawBlueprintTransitions(projectDir, {
-              confirmed: true,
+              ...imagine,
               explore: exploreMore,
-              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-              ...(imagine.env === undefined ? {} : { env: imagine.env }),
-              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
               ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
               ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
             });
@@ -2734,17 +2839,14 @@ async function handleApproveForm(
             ambientVideo: { enabled: layerAmbient && ambientFile !== "" },
           });
           if (layerAmbient && ambientFile === "") {
-            if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the ambient spend before Imagine draws.");
+            if (!paidConfirm && !spendConfirmed(projectDir, confirmSpend)) {
+              throw new Error("Confirm the ambient spend before Imagine draws.");
+            }
             if (isGuidedSampleProject(projectDir)) {
               throw new Error("The guided sample keeps ambient clips off.");
             }
-            const imagine = await deskImagineDeps(projectDir);
-            await generateBlueprintAmbient(projectDir, sectionId, {
-              confirmed: true,
-              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-              ...(imagine.env === undefined ? {} : { env: imagine.env }),
-              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-            });
+            const imagine = await deskDrawCall(projectDir, paidConfirm);
+            await generateBlueprintAmbient(projectDir, sectionId, imagine);
           }
         } else if (action === "blueprint-export") {
           exportBlueprintSpec(projectDir);
@@ -4248,6 +4350,11 @@ async function handleContextPost(
     await deliverHtml(req, res, 403, renderContext(token, projectDir, notice), projectDir, token, false);
     return;
   }
+  if (!projectSessionOk(req, raw, contentType)) {
+    refuseStaleProject(req, res, false);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   const params = new URLSearchParams(raw);
   const action = params.get("action");
   try {
@@ -4909,6 +5016,11 @@ async function handleTourPost(
     sendHtml(req, res, 403, tourErrorPage("The desk refused this request. Reload the page."));
     return;
   }
+  if (!projectSessionOk(req, raw, contentType)) {
+    refuseStaleProject(req, res, false);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   const tour = new URLSearchParams(raw).get("tour");
   if (tour !== "seen" && tour !== "replay") {
     sendHtml(req, res, 400, tourErrorPage("The tour action was not recognised."));
@@ -4998,6 +5110,11 @@ async function handleSettingsPost(
     );
     return;
   }
+  if (!projectSessionOk(req, raw, contentType)) {
+    refuseStaleProject(req, res, wantsJson);
+    return;
+  }
+  projectDir = liveProjectDir(req, projectDir);
   try {
     const result = await enqueue(() => applySettingsPost(projectDir, raw, contentType));
     const text = result.error ?? settingsSavedLine(result.view);
@@ -6302,7 +6419,9 @@ function sendHtml(
   html: string,
   headers?: Record<string, string>,
 ): void {
-  sendBytes(req, res, status, "text/html; charset=utf-8", Buffer.from(applyIdentityHead(html, req)), headers);
+  const session = deskSessions.get(req)?.session() ?? "";
+  const stamped = stampProjectSession(applyIdentityHead(html, req), session);
+  sendBytes(req, res, status, "text/html; charset=utf-8", Buffer.from(stamped), headers);
 }
 
 /**

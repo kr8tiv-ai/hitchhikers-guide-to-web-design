@@ -88,7 +88,11 @@ test("Resume continues an interrupted prompt once and then runs 004", async ({ p
       const token = document.querySelector('meta[name="hh-csrf"]')?.getAttribute("content") ?? "";
       await fetch("/api/drive/resume", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hh-csrf": token },
+        headers: {
+          "content-type": "application/json",
+          "x-hh-csrf": token,
+          "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+        },
         body: JSON.stringify({ id: "003" }),
       });
     });
@@ -130,7 +134,11 @@ async function resumeQueue(page: Page): Promise<void> {
     const token = document.querySelector('meta[name="hh-csrf"]')?.getAttribute("content") ?? "";
     const response = await fetch("/api/drive/resume-queue", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-hh-csrf": token },
+      headers: {
+        "content-type": "application/json",
+        "x-hh-csrf": token,
+        "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+      },
       body: "{}",
     });
     return response.status;

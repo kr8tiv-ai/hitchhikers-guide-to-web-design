@@ -27,7 +27,7 @@
   },
   "scripts": {
     "lint": "eslint src test e2e",
-    "test": "node --experimental-strip-types --test test/**/*.test.ts",
+    "test": "node --experimental-strip-types --import ./test/bind-project-session.ts --test test/**/*.test.ts",
     "e2e": "playwright test",
     "test:e2e": "node --experimental-strip-types scripts/run-e2e.ts",
     "write-html": "node --experimental-strip-types scripts/write-html.ts",

@@ -83,6 +83,7 @@ function bindSave(): void {
         accept: "application/json",
         "content-type": "application/x-www-form-urlencoded",
         "x-hh-csrf": token,
+        "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
       },
       body: body.toString(),
     })
@@ -113,6 +114,7 @@ function bindEffort(): void {
         accept: "application/json",
         "content-type": "application/json",
         "x-hh-csrf": token,
+        "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
       },
       body: JSON.stringify({ effort: target.value }),
     }).catch(() => undefined);

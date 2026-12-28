@@ -96,9 +96,11 @@ test("toggle off never calls the browser driver, and a captcha does not reach th
         },
       },
     });
-    await off.generateImage({ model: "grok-imagine-image-2.0", prompt: "A field.", aspect: "3:2", n: 1 }).catch(() => undefined);
+    await assert.rejects(() =>
+      off.generateImage({ model: "grok-imagine-image-2.0", prompt: "A field.", aspect: "3:2", n: 1 }),
+    );
     assert.equal(browserCalls, 0);
-    assert.equal(apiCalls, 1);
+    assert.equal(apiCalls, 0);
 
     writeFileSync(
       path.join(dir, ".hitchhiker", "assets", "media.json"),
@@ -111,7 +113,6 @@ test("toggle off never calls the browser driver, and a captcha does not reach th
       },
     };
     const on = resolveDeskProvider(dir, {
-      spawn: async () => ({ status: 1, stdout: "", stderr: "no", timedOut: false, errorCode: null }),
       browserDriver: hands,
       key: "billed-sample",
       fetchImpl: async () => {

@@ -104,7 +104,11 @@ function bind(): void {
     showStage(STAGES[0], started);
     void fetch("/api/brief/change", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-hh-csrf": token() },
+      headers: {
+        "content-type": "application/json",
+        "x-hh-csrf": token(),
+        "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+      },
       body: JSON.stringify({ correction: field.value }),
     }).then(async (response) => {
       let saw = false;

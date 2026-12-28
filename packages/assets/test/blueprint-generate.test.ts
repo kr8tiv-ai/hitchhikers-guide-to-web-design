@@ -452,14 +452,17 @@ test("a partial scene failure resumes unfinished options and does not redraw com
       }
       throw new Error(`unexpected ${url}`);
     };
-    const drawn = await generateSceneBatch(dir, {
-      key: KEY,
-      fetchImpl: resumeFetch,
-      confirmed: true,
-      sectionId: "hero",
-    });
-    assert.equal(resumePosts, 3);
-    assert.equal(drawn[0]?.files.length, 4);
+    await assert.rejects(
+      () =>
+        generateSceneBatch(dir, {
+          key: KEY,
+          fetchImpl: resumeFetch,
+          confirmed: true,
+          sectionId: "hero",
+        }),
+      /already has a paid reservation/,
+    );
+    assert.equal(resumePosts, 0);
     assert.equal(readFileSync(path.join(dir, "reference", "scenes", "hero", "option-1.png")).equals(first), true);
 
     let again = 0;
@@ -467,7 +470,10 @@ test("a partial scene failure resumes unfinished options and does not redraw com
       again += 1;
       throw new Error(`duplicate draw ${String(input)}`);
     };
-    await generateSceneBatch(dir, { key: KEY, fetchImpl: idle, confirmed: true, sectionId: "hero" });
+    await assert.rejects(
+      () => generateSceneBatch(dir, { key: KEY, fetchImpl: idle, confirmed: true, sectionId: "hero" }),
+      /already has a paid reservation/,
+    );
     assert.equal(again, 0);
   } finally {
     removeTempDir(dir);

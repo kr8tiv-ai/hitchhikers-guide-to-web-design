@@ -26,7 +26,11 @@ test("an empty change stays on the approve page and focuses the field", async ({
       const token = document.querySelector('meta[name="hh-csrf"]')?.getAttribute("content") ?? "";
       const response = await fetch("/api/brief/draft", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hh-csrf": token },
+        headers: {
+          "content-type": "application/json",
+          "x-hh-csrf": token,
+          "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
+        },
         body: "{}",
       });
       return { status: response.status, body: await response.text() };

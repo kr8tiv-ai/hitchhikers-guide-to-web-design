@@ -941,6 +941,7 @@ export async function postTurn(
       headers: {
         "content-type": "application/json",
         "x-hh-csrf": token,
+        "x-hh-project": typeof document === "undefined" ? "" : readProjectSession(document as unknown as DeskDocument),
       },
       body: JSON.stringify(body),
     });
@@ -1970,6 +1971,7 @@ export function mountDesk(env: DeskEnv): () => void {
       headers: {
         "content-type": "application/json",
         "x-hh-csrf": token,
+        "x-hh-project": readProjectSession(env.document),
       },
       body,
     }).catch(() => {
@@ -2904,7 +2906,7 @@ export function mountDesk(env: DeskEnv): () => void {
     if (token === null) return;
     const response = await env.fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-hh-csrf": token },
+      headers: { "content-type": "application/json", "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
       body: JSON.stringify(action === "" ? { questionId } : { questionId, action }),
     });
     if (!response.ok) return;
@@ -3380,7 +3382,7 @@ export function mountDesk(env: DeskEnv): () => void {
       const response = await env.fetch("/api/undo", {
         method: "POST",
         cache: "no-store",
-        headers: { "content-type": "application/json", "x-hh-csrf": token },
+        headers: { "content-type": "application/json", "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
         body: JSON.stringify({ kind: "answer" }),
       });
       let payload: unknown = null;
@@ -3746,6 +3748,7 @@ export function mountDesk(env: DeskEnv): () => void {
         cache: "no-store",
         headers: {
           "x-hh-csrf": token,
+          "x-hh-project": readProjectSession(env.document),
           "x-hh-question": question.id,
         },
         body,
@@ -3819,7 +3822,7 @@ export function mountDesk(env: DeskEnv): () => void {
       response = await env.fetch("/api/logo/remove", {
         method: "POST",
         cache: "no-store",
-        headers: { "x-hh-csrf": token },
+        headers: { "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
       });
     } catch {
       if (!logoUploadCurrent(epoch, question.id)) return;
@@ -4242,7 +4245,7 @@ export function mountDesk(env: DeskEnv): () => void {
       response = await env.fetch(`/api/attach/${encodeURIComponent(questionId)}`, {
         method: "POST",
         cache: "no-store",
-        headers: { "x-hh-csrf": token },
+        headers: { "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
         body,
       });
     } catch {
@@ -4397,7 +4400,7 @@ export function mountDesk(env: DeskEnv): () => void {
       const response = await env.fetch("/api/brief/draft", {
         method: "POST",
         cache: "no-store",
-        headers: { "content-type": "application/json", "x-hh-csrf": token },
+        headers: { "content-type": "application/json", "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
         body: "{}",
       });
       if (!response.ok) {
@@ -5406,6 +5409,11 @@ function readToken(document: DeskDocument): string | null {
   const meta = document.querySelector('meta[name="hh-csrf"]');
   const token = meta?.getAttribute("content") ?? "";
   return token.length === 0 ? null : token;
+}
+
+function readProjectSession(document: DeskDocument): string {
+  const meta = document.querySelector('meta[name="hh-project-session"]');
+  return meta?.getAttribute("content") ?? "";
 }
 
 function readAction(start: DeskElement | null): "answer" | "suggest" | "skip" | null {

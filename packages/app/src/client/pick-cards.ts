@@ -57,6 +57,7 @@ async function sendDecision(
       headers: {
         "content-type": "application/json",
         "x-hh-csrf": token,
+        "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
       },
       body: JSON.stringify({ id: itemId, decision }),
     });

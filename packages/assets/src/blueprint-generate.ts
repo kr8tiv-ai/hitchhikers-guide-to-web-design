@@ -88,7 +88,8 @@ import {
   type ImagineProviderDeps,
 } from "./imagine-provider.ts";
 import { quote, quoteEdit, stillImageUsd, videoPerSecondUsd } from "./prices.ts";
-import { markPaidUnknown, reservePaid, settlePaid } from "./spend-reserve.ts";
+import { guardPaidSubmission } from "./paid-guard.ts";
+import { markPaidUnknown, settlePaid } from "./spend-reserve.ts";
 
 export const SCENE_MODEL = "grok-imagine-image";
 export const TRANSITION_MODEL = "grok-imagine-video-1.5";
@@ -106,6 +107,8 @@ export interface BlueprintQuote {
 
 export interface BlueprintGenerateDeps extends ImagineProviderDeps {
   confirmed?: boolean;
+  /** Explicit paid API choice for this operation. Separate from a subscription yes. */
+  paidConfirmed?: boolean;
   sceneOptions?: number;
   resolution?: TransitionResolution;
   sectionId?: string;
@@ -312,7 +315,8 @@ export async function tweakSceneOption(
     const sourceFiles = tweakSources(projectDir, sectionId, candidateFile);
     const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
     const caps = await provider.capabilities();
-    const images = await paidOrFree(projectDir, caps.paid, `blueprint:tweak:${sectionId}`, quote.usd, () =>
+    const paid = paidOperation(deps, caps.paid);
+    const images = await paidOrFree(projectDir, paid, `blueprint:tweak:${sectionId}`, quote.usd, () =>
       provider.editImage({ model: SCENE_MODEL, prompt, sources: sourceFiles, n: 1, aspect: "16:9" }),
     );
     const first = images[0];
@@ -417,6 +421,7 @@ export async function generateAmbientAsset(
   }
   const provider = await resolveImagineProvider(projectDir, deps);
   const caps = await provider.capabilities();
+  const paid = paidOperation(deps, caps.paid);
   const assetId = `ambient:${sectionId}`;
   const holdId = `${assetId}:${inputHash}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
   const saved = await readGeneration(projectDir, assetId);
@@ -434,8 +439,8 @@ export async function generateAmbientAsset(
     status: "queued",
     provider: caps.provider,
     requestId,
-    holdId: caps.paid ? settleId : holdId,
-    quoteUsd: caps.paid ? quote.usd : 0,
+    holdId: paid ? settleId : holdId,
+    quoteUsd: paid ? quote.usd : 0,
     inputHash,
     file: rel,
     kind: "video",
@@ -454,15 +459,8 @@ export async function generateAmbientAsset(
         bytes = downloaded.bytes;
       }
     } else {
-      if (caps.paid) {
-        const reserved = await reservePaid(projectDir, holdId, quote.usd);
-        if (!reserved.fresh) {
-          throw new BlueprintError(
-            reserved.hold.status === "settled"
-              ? "That ambient clip is already settled and the file is missing."
-              : "That ambient clip already has a paid reservation. Reconcile the Imagine spend before drawing again.",
-          );
-        }
+      if (paid) {
+        await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd: quote.usd });
         await saveGeneration(projectDir, {
           assetId,
           status: "reserved",
@@ -485,7 +483,7 @@ export async function generateAmbientAsset(
         aspect: "16:9" as const,
         generateAudio: false,
       };
-      if (caps.paid && provider.startVideoJob !== undefined) {
+      if (paid && provider.startVideoJob !== undefined) {
         const started = await provider.startVideoJob(request);
         requestId = started.id;
         const resumed = await provider.resumeJob(requestId);
@@ -517,14 +515,14 @@ export async function generateAmbientAsset(
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, bytes);
     const sha256 = sha256Hex(abs);
-    if (caps.paid) await settleHold(projectDir, settleId, quote.usd);
+    if (paid) await settleHold(projectDir, settleId, quote.usd);
     await saveGeneration(projectDir, {
       assetId,
       status: "completed",
       provider: caps.provider,
       requestId,
-      holdId: caps.paid ? settleId : holdId,
-      quoteUsd: caps.paid ? quote.usd : 0,
+      holdId: paid ? settleId : holdId,
+      quoteUsd: paid ? quote.usd : 0,
       inputHash,
       file: rel,
       kind: "video",
@@ -539,14 +537,14 @@ export async function generateAmbientAsset(
       status: "failed",
       provider: caps.provider,
       requestId,
-      holdId: caps.paid ? settleId : holdId,
-      quoteUsd: caps.paid ? quote.usd : 0,
+      holdId: paid ? settleId : holdId,
+      quoteUsd: paid ? quote.usd : 0,
       inputHash,
       file: rel,
       kind: "video",
       updatedAt: new Date().toISOString(),
     });
-    if (caps.paid) await markPaidUnknown(projectDir, settleId);
+    if (paid) await markPaidUnknown(projectDir, settleId);
     throw error;
   }
 }
@@ -649,6 +647,7 @@ async function drawSection(
   const prompt = scenePrompt(projectDir, sectionId);
   const sources = sceneSourcesFor(projectDir, sectionId);
   const caps = await provider.capabilities();
+  const paid = paidOperation(deps, caps.paid);
   const unitUsd =
     sources.length === 0
       ? stillImageUsd(SCENE_MODEL, "default")
@@ -686,12 +685,12 @@ async function drawSection(
       rememberSceneCache(projectDir, sectionId, index, inputHash, hitRel);
       continue;
     }
-    const bytes = await drawOneImage(projectDir, provider, caps.paid, caps.provider, {
+    const bytes = await drawOneImage(projectDir, provider, paid, caps.provider, {
       assetId,
       rel,
       prompt,
       sources,
-      quoteUsd: caps.paid ? unitUsd : 0,
+      quoteUsd: paid ? unitUsd : 0,
       inputHash,
       saved,
       deps,
@@ -712,7 +711,7 @@ async function drawSection(
       provider: caps.provider,
       requestId: finished?.requestId ?? saved?.requestId ?? "",
       holdId: finished?.holdId || saved?.holdId || assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120),
-      quoteUsd: caps.paid ? unitUsd : 0,
+      quoteUsd: paid ? unitUsd : 0,
       inputHash,
       file: savedRel,
       kind: "image",
@@ -755,14 +754,8 @@ async function drawOneImage(
     return bytes;
   }
   if (paid) {
-    const reserved = await reservePaid(projectDir, holdId, job.quoteUsd);
+    await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd: job.quoteUsd });
     await writeStatus(projectDir, job, providerName, "reserved", "", holdId);
-    if (!reserved.fresh && reserved.hold.status === "settled") {
-      throw new BlueprintError("That blueprint submission is already settled and the file is missing.");
-    }
-    if (!reserved.fresh && reserved.hold.status !== "held" && reserved.hold.status !== "unknown") {
-      throw new BlueprintError("That blueprint submission is already held.");
-    }
   }
   try {
     await writeStatus(projectDir, job, providerName, "submitted", "", holdId);
@@ -852,6 +845,7 @@ async function drawSeam(
   const grammar = motionGrammarPromptLines(doc.transitionMotion).join("\n");
   const prompt = [lockedPrompt, motion, grammar, identity].filter((line) => line !== "").join("\n");
   const caps = await provider.capabilities();
+  const paid = paidOperation(deps, caps.paid);
   const clipUsd = quote({
     kind: "video",
     model: TRANSITION_MODEL,
@@ -888,7 +882,7 @@ async function drawSeam(
     let requestId = saved?.requestId ?? "";
     await writeStatus(
       projectDir,
-      { assetId, rel, quoteUsd: caps.paid ? clipUsd : 0, inputHash },
+      { assetId, rel, quoteUsd: paid ? clipUsd : 0, inputHash },
       caps.provider,
       "queued",
       requestId,
@@ -907,8 +901,8 @@ async function drawSeam(
           bytes = downloaded.bytes;
         }
       } else {
-        if (caps.paid) {
-          await reservePaid(projectDir, holdId, clipUsd);
+        if (paid) {
+          await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd: clipUsd });
           await writeStatus(
             projectDir,
             { assetId, rel, quoteUsd: clipUsd, inputHash },
@@ -928,7 +922,7 @@ async function drawSeam(
           generateAudio: false,
           ...(caps.lastFrame ? { lastFrame: right.approved.file } : {}),
         };
-        if (caps.paid && provider.startVideoJob !== undefined) {
+        if (paid && provider.startVideoJob !== undefined) {
           const started = await provider.startVideoJob(request);
           requestId = started.id;
           await writeStatus(
@@ -968,14 +962,14 @@ async function drawSeam(
       writeFileSync(abs, bytes);
       rememberCandidate(candidates, { file: rel, sha256: sha256Hex(abs), prompt });
       recordSeamCandidates(projectDir, from, to, candidates, prompt);
-      if (caps.paid) await settleHold(projectDir, holdId, clipUsd);
+      if (paid) await settleHold(projectDir, holdId, clipUsd);
       await saveGeneration(projectDir, {
         assetId,
         status: "completed",
         provider: caps.provider,
         requestId,
         holdId,
-        quoteUsd: caps.paid ? clipUsd : 0,
+        quoteUsd: paid ? clipUsd : 0,
         inputHash,
         file: rel,
         kind: "video",
@@ -989,13 +983,13 @@ async function drawSeam(
         provider: caps.provider,
         requestId,
         holdId,
-        quoteUsd: caps.paid ? clipUsd : 0,
+        quoteUsd: paid ? clipUsd : 0,
         inputHash,
         file: rel,
         kind: "video",
         updatedAt: new Date().toISOString(),
       });
-      if (caps.paid) await markPaidUnknown(projectDir, holdId);
+      if (paid) await markPaidUnknown(projectDir, holdId);
       throw error;
     }
   }
@@ -1089,8 +1083,7 @@ async function paidOrFree<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   if (!paid) return run();
-  const reserved = await reservePaid(projectDir, holdId, quoteUsd);
-  if (!reserved.fresh) throw new BlueprintError("That blueprint submission is already held.");
+  await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd });
   try {
     const result = await run();
     await settleHold(projectDir, holdId, quoteUsd);
@@ -1138,6 +1131,13 @@ async function imageBytes(image: GeneratedImage, deps: BlueprintGenerateDeps): P
 function requireConfirm(confirmed: boolean | undefined, quote: BlueprintQuote): void {
   if (confirmed === true) return;
   throw new BlueprintError(`${quote.lines.join(" ")} ${quote.confirm}`);
+}
+
+function paidOperation(deps: BlueprintGenerateDeps, paidProvider: boolean): boolean {
+  if (!paidProvider) return false;
+  if (deps.paidConfirmed === true) return true;
+  // A paid-only connection treats the existing spend yes as the paid confirmation.
+  return deps.confirmed === true && deps.spawn === undefined && deps.paidConfirmed !== false;
 }
 
 function readDesign(projectDir: string): string {

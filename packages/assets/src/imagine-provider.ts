@@ -1,9 +1,10 @@
 /**
  * One Imagine provider for scene, edit, video, and resume.
- * Signed-in Grok CLI first, configured browser second, paid REST only
- * when media.json sets api: true. A failed CLI or browser call never
- * starts a paid REST call unless that opt-in is saved. An unsupported
- * feature stays on the current connection.
+ * Each operation resolves one provider before it runs.
+ * Signed-in Grok CLI first, then browser Imagine. Paid REST stays off
+ * unless media.json sets api: true and this operation chose that path.
+ * A CLI error, timeout, unsupported feature, or browser hand-back never
+ * crosses into the paid API on its own.
  */
 
 import { readFileSync } from "node:fs";
@@ -81,6 +82,8 @@ export interface ImagineProviderDeps {
   sleep?: (ms: number) => Promise<void>;
   browserDriver?: ImaginePageDriver;
   provider?: ImagineProvider;
+  /** Explicit paid choice for this operation. A saved key alone never sets this. */
+  paidConfirmed?: boolean;
 }
 
 export class ImagineProviderError extends Error {
@@ -98,46 +101,48 @@ export async function resolveImagineProvider(
   if (deps.provider !== undefined) return deps.provider;
   const injectedKey = deps.key?.trim() ?? "";
   const settings = readMediaSettings(projectDir);
-  const steps: ImagineProvider[] = [];
+  if (deps.paidConfirmed === true) {
+    if (!settings.api) {
+      throw new ImagineProviderError("Paid API generation stays off until you choose it.");
+    }
+    const key = injectedKey !== "" ? injectedKey : await readOptInKey(deps);
+    return apiImagineProvider(projectDir, {
+      key,
+      fetchImpl: deps.fetchImpl ?? fetch,
+      sleep: deps.sleep ?? defaultSleep,
+    });
+  }
   if (deps.spawn !== undefined) {
-    steps.push(
+    return offerPaidChoice(
       wrapMediaProvider("grok-cli", grokCliProvider(projectDir, deps.spawn, deps.env ?? process.env), {
         lastFrame: false,
         paid: false,
         detail: "Signed-in Grok CLI. Last-frame pins stay off. Paid API generation stays off.",
       }),
+      settings.api,
     );
   }
   if (settings.browser) {
-    steps.push(
+    return offerPaidChoice(
       wrapMediaProvider("browser", browserHandsBackProvider(projectDir, deps.browserDriver), {
         lastFrame: false,
         paid: false,
         detail: "Browser Imagine is on. Last-frame pins stay off. Paid API generation stays off.",
       }),
+      settings.api,
     );
   }
   if (settings.api) {
-    try {
-      const key = injectedKey !== "" ? injectedKey : await readOptInKey(deps);
-      steps.push(
-        apiImagineProvider(projectDir, {
-          key,
-          fetchImpl: deps.fetchImpl ?? fetch,
-          sleep: deps.sleep ?? defaultSleep,
-        }),
-      );
-    } catch (error) {
-      if (steps.length === 0) throw error;
-    }
+    const key = injectedKey !== "" ? injectedKey : await readOptInKey(deps);
+    return apiImagineProvider(projectDir, {
+      key,
+      fetchImpl: deps.fetchImpl ?? fetch,
+      sleep: deps.sleep ?? defaultSleep,
+    });
   }
-  if (steps.length === 0) {
-    throw new ImagineProviderError(
-      "Sign in to the Grok CLI, turn on browser Imagine, or choose paid API generation. Paid API generation stays off until you choose it.",
-    );
-  }
-  if (steps.length === 1) return steps[0]!;
-  return chainImagineProviders(steps);
+  throw new ImagineProviderError(
+    "Sign in to the Grok CLI, turn on browser Imagine, or choose paid API generation. Paid API generation stays off until you choose it.",
+  );
 }
 
 export async function reportImagineCapabilities(
@@ -165,10 +170,10 @@ export async function reportImagineCapabilities(
 export function describeImagineConnection(projectDir: string): string {
   const settings = readMediaSettings(projectDir);
   if (settings.api && settings.browser) {
-    return "Signed-in Grok CLI first, then browser Imagine. Paid API generation is on only if those connections cannot run. Last-frame pins need the paid API, and unsupported features never switch to it.";
+    return "Signed-in Grok CLI first, then browser Imagine if the CLI is not attached. Paid API generation stays off until you choose it separately. Last-frame pins need the paid API.";
   }
   if (settings.api) {
-    return "Signed-in Grok CLI first. Paid API generation is on only if the CLI cannot run. Last-frame pins need the paid API, and unsupported features never switch to it.";
+    return "Signed-in Grok CLI. Paid API generation stays off until you choose it separately. Last-frame pins need the paid API.";
   }
   if (settings.browser) {
     return "Signed-in Grok CLI first, then browser Imagine. Last-frame pins stay off. Paid API generation stays off.";
@@ -189,142 +194,36 @@ async function readOptInKey(deps: ImagineProviderDeps): Promise<string> {
   }
 }
 
-function chainImagineProviders(steps: readonly ImagineProvider[]): ImagineProvider {
-  return {
-    async capabilities() {
-      const first = steps[0];
-      if (first === undefined) {
-        return {
-          provider: "none",
-          image: false,
-          edit: false,
-          video: false,
-          lastFrame: false,
-          resume: false,
-          paid: false,
-          detail: "No Imagine connection.",
-        };
-      }
-      const caps = await first.capabilities();
-      const names = [];
-      for (const step of steps) names.push((await step.capabilities()).provider);
-      return {
-        ...caps,
-        detail: `${caps.detail} Order: ${names.join(", then ")}.`,
-      };
-    },
-    generateImage(request) {
-      return runChain(steps, "image", (provider) => provider.generateImage(request));
-    },
-    editImage(request) {
-      return runChain(steps, "edit", (provider) => provider.editImage(request));
-    },
-    generateVideo(request) {
-      return runChain(steps, "video", (provider) => provider.generateVideo(request));
-    },
-    resumeJob(id) {
-      return runChain(steps, "resume", (provider) => provider.resumeJob(id));
-    },
-    async startImageJob(request) {
-      const paid = await paidStep(steps);
-      if (paid?.startImageJob === undefined) {
-        const images = await runChain(steps, "image", (provider) => provider.generateImage(request));
-        return { images };
-      }
-      const caps = await (steps[0]?.capabilities() ?? paid.capabilities());
-      if (!caps.paid) {
-        const images = await runChain(steps, "image", (provider) => provider.generateImage(request));
-        return { images };
-      }
-      return paid.startImageJob(request);
-    },
-    async startEditJob(request) {
-      const paid = await paidStep(steps);
-      if (paid?.startEditJob === undefined) {
-        const images = await runChain(steps, "edit", (provider) => provider.editImage(request));
-        return { images };
-      }
-      const caps = await (steps[0]?.capabilities() ?? paid.capabilities());
-      if (!caps.paid) {
-        const images = await runChain(steps, "edit", (provider) => provider.editImage(request));
-        return { images };
-      }
-      return paid.startEditJob(request);
-    },
-    async startVideoJob(request) {
-      const paid = await paidStep(steps);
-      if (paid?.startVideoJob === undefined) {
-        const video = await runChain(steps, "video", (provider) => provider.generateVideo(request));
-        return { id: video.id };
-      }
-      const caps = await (steps[0]?.capabilities() ?? paid.capabilities());
-      if (!caps.paid) {
-        const video = await runChain(steps, "video", (provider) => provider.generateVideo(request));
-        return { id: video.id };
-      }
-      return paid.startVideoJob(request);
-    },
-  };
-}
-
-async function paidStep(steps: readonly ImagineProvider[]): Promise<ImagineProvider | undefined> {
-  for (const step of steps) {
-    const caps = await step.capabilities();
-    if (caps.paid) return step;
-  }
-  return undefined;
-}
-
-async function runChain<T>(
-  steps: readonly ImagineProvider[],
-  feature: "image" | "edit" | "video" | "resume",
-  run: (provider: ImagineProvider) => Promise<T>,
-): Promise<T> {
-  let last: unknown = new ImagineProviderError("No Imagine connection.");
-  let skippedUnsupported = false;
-  for (let index = 0; index < steps.length; index += 1) {
-    const step = steps[index];
-    if (step === undefined) continue;
-    const caps = await step.capabilities();
-    if (!supports(caps, feature)) {
-      last = new ImagineProviderError(unsupportedMessage(feature, caps.paid));
-      skippedUnsupported = true;
-      const next = steps[index + 1];
-      const nextPaid = next === undefined ? false : (await next.capabilities()).paid;
-      if (caps.paid || next === undefined || nextPaid) throw last;
-      continue;
-    }
+function offerPaidChoice(provider: ImagineProvider, apiOptedIn: boolean): ImagineProvider {
+  if (!apiOptedIn) return provider;
+  const wrap = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
-      return await run(step);
+      return await run();
     } catch (error) {
       if (error instanceof ImagineHandsBack) throw error;
-      last = error;
-      skippedUnsupported = false;
-      const next = steps[index + 1];
-      if (next === undefined) throw error;
+      const detail = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The free Imagine connection failed.";
+      throw new ImagineProviderError(
+        `${detail} Paid API generation stayed off. Choose paid API generation separately if you want that path. That choice is a new confirmation.`,
+      );
     }
+  };
+  const next: ImagineProvider = {
+    capabilities: () => provider.capabilities(),
+    generateImage: (request) => wrap(() => provider.generateImage(request)),
+    editImage: (request) => wrap(() => provider.editImage(request)),
+    generateVideo: (request) => wrap(() => provider.generateVideo(request)),
+    resumeJob: (id) => wrap(() => provider.resumeJob(id)),
+  };
+  if (provider.startImageJob !== undefined) {
+    next.startImageJob = (request) => wrap(() => provider.startImageJob!(request));
   }
-  if (skippedUnsupported) {
-    throw last instanceof Error
-      ? last
-      : new ImagineProviderError("This Imagine connection cannot do that. Paid API generation stays off.");
+  if (provider.startEditJob !== undefined) {
+    next.startEditJob = (request) => wrap(() => provider.startEditJob!(request));
   }
-  throw last instanceof Error ? last : new ImagineProviderError("No Imagine connection.");
-}
-
-function supports(caps: Capabilities, feature: "image" | "edit" | "video" | "resume"): boolean {
-  if (feature === "image") return caps.image;
-  if (feature === "edit") return caps.edit;
-  if (feature === "video") return caps.video;
-  return caps.resume;
-}
-
-function unsupportedMessage(feature: "image" | "edit" | "video" | "resume", paid: boolean): string {
-  const paidLine = paid ? "" : " Paid API generation stays off.";
-  if (feature === "edit") return `This Imagine connection cannot edit a picture.${paidLine}`;
-  if (feature === "video") return `This Imagine connection cannot draw a transition.${paidLine}`;
-  if (feature === "resume") return `This Imagine connection cannot resume that job.${paidLine}`;
-  return `This Imagine connection cannot draw a picture.${paidLine}`;
+  if (provider.startVideoJob !== undefined) {
+    next.startVideoJob = (request) => wrap(() => provider.startVideoJob!(request));
+  }
+  return next;
 }
 
 function wrapMediaProvider(

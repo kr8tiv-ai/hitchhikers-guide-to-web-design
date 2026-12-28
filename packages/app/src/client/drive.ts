@@ -204,6 +204,7 @@ export function mountDrive(env: DriveEnv): () => void {
         headers: {
           "content-type": "application/json",
           "x-hh-csrf": token,
+          "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
         },
         body: JSON.stringify({ id: promptId }),
       });
@@ -244,6 +245,7 @@ export function mountDrive(env: DriveEnv): () => void {
         headers: {
           "content-type": "application/json",
           "x-hh-csrf": token,
+          "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
         },
         body: "{}",
       });
@@ -286,6 +288,7 @@ export function mountDrive(env: DriveEnv): () => void {
         headers: {
           "content-type": "application/json",
           "x-hh-csrf": token,
+          "x-hh-project": env.document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
         },
         body: "{}",
       });

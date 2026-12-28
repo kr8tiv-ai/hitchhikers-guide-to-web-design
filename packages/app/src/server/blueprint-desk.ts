@@ -45,6 +45,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
       <p data-imagine-connection>${escapeHtml(guided ? "Guided sample stills. No Grok login, no API key, and no network." : imagineConnectionLine(projectDir))}</p>
+      ${guided ? "" : renderPaidChoice(projectDir, csrf)}
       </header>
       ${guided && !describeDone ? "" : renderNextAction(projectDir, csrf, guided)}
       ${renderModeAndPreflight(projectDir, csrf, doc)}
@@ -74,7 +75,7 @@ function nextActionButton(stage: string, csrf: string, label: string, guided = f
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-next" />
-        ${guided ? `<input type="hidden" name="confirm" value="yes" />` : `<label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>`}
+        ${guided ? "" : `<label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>`}
         <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
       </form>`;
   }
@@ -606,7 +607,7 @@ function renderSceneTweak(
         <p>${escapeHtml(tweakCostLine(projectDir))}</p>
         ${
           isGuidedSampleProject(projectDir)
-            ? `<input type="hidden" name="confirm" value="yes"${empty ? " disabled" : ""} />`
+            ? ""
             : `<label><input type="checkbox" name="confirm" value="yes"${empty ? " disabled" : ""} /> I confirm this tweak spend</label>`
         }
         <button class="hh-btn hh-btn--secondary" type="submit"${empty ? " disabled" : ""}>Tweak this option</button>
@@ -816,10 +817,10 @@ function imagineConnectionLine(projectDir: string): string {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as { api?: unknown; browser?: unknown };
     if (raw.api === true && raw.browser === true) {
-      return "Signed-in Grok CLI first, then browser Imagine. Paid API generation is on only if those connections cannot run. Last-frame pins need the paid API.";
+      return "Signed-in Grok CLI first, then browser Imagine if the CLI is not attached. Paid API generation stays off until you choose it separately. Last-frame pins need the paid API.";
     }
     if (raw.api === true) {
-      return "Signed-in Grok CLI first. Paid API generation is on only if the CLI cannot run. Last-frame pins need the paid API.";
+      return "Signed-in Grok CLI. Paid API generation stays off until you choose it separately. Last-frame pins need the paid API.";
     }
     if (raw.browser === true) {
       return "Signed-in Grok CLI first, then browser Imagine. Last-frame pins stay off. Paid API generation stays off.";
@@ -831,8 +832,21 @@ function imagineConnectionLine(projectDir: string): string {
 }
 
 function spendConfirm(projectDir: string, label: string): string {
-  if (isGuidedSampleProject(projectDir)) return `<input type="hidden" name="confirm" value="yes" />`;
+  if (isGuidedSampleProject(projectDir)) return "";
   return `<label><input type="checkbox" name="confirm" value="yes" /> ${label}</label>`;
+}
+
+function renderPaidChoice(projectDir: string, csrf: string): string {
+  if (!paidApiOptedIn(projectDir)) return "";
+  return `<div class="hh-blueprint-paid" data-paid-choice>
+        <p>Paid API generation stays off until you choose it separately. That choice is a new confirmation.</p>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${csrf}" />
+          <input type="hidden" name="action" value="blueprint-paid" />
+          <label><input type="checkbox" name="paidConfirm" value="yes" /> I confirm this paid API spend</label>
+          <button class="hh-btn hh-btn--secondary" type="submit">Draw with paid API</button>
+        </form>
+      </div>`;
 }
 
 function guidedSampleCost(projectDir: string, paid: boolean, usd: number): string {

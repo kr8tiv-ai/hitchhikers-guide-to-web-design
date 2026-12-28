@@ -48,6 +48,7 @@ const USAGE = [
   "       hh imagine scenes quote|generate|approve|tweak|upload --project <dir> [--mode quick|studio|cinematic] [--explore]",
   "       hh imagine transitions quote|generate|approve|fallback|prompt --project <dir> [--mode quick|studio|cinematic] [--explore]",
   "       Paid draws need --yes after the quote.",
+  "       Paid API generation needs --paid as a separate confirmation.",
 ].join("\n");
 
 export interface ImagineCommandDeps {
@@ -310,7 +311,7 @@ function drawDeps(
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     ...(deps.key === undefined ? {} : { key: deps.key }),
-    spawn,
+    ...(argv.includes("--paid") ? { paidConfirmed: true } : { spawn }),
     ...(extra.confirmed === true ? { confirmed: true } : {}),
     ...(extra.sectionId === undefined ? {} : { sectionId: extra.sectionId }),
     ...(extra.sceneOptions === undefined ? {} : { sceneOptions: extra.sceneOptions }),
