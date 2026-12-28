@@ -21,12 +21,16 @@ import {
   attachSceneGlb,
   defaultSeamPrompt,
   designSectionBody,
+  clearOtherSceneOptionFormats,
   ensureBlueprintLayers,
+  findSceneCandidateRel,
   isBlueprintMode,
   isSafeSectionId,
   listOwnerReferences,
   motionCacheHit,
+  motionGrammarPromptLines,
   paidApiOptedIn,
+  photoDirectionPromptLines,
   readBlueprints,
   readBlueprintLayers,
   recordSceneCandidates,
@@ -36,6 +40,7 @@ import {
   rememberSeamCache,
   sceneApprovalHolds,
   sceneCacheHit,
+  sceneCacheRel,
   sceneCandidateRel,
   sceneDrawCount,
   sceneGlbRel,
@@ -47,10 +52,13 @@ import {
   setBlueprintMode,
   setSceneOptions,
   setTransitionResolution,
+  sniffImageExtension,
   syncBlueprintLineup,
   transitionCandidateRel,
   transitionDrawCount,
   transitionInputHash,
+  transitionMotionKey,
+  transitionMotionPromptBlock,
   visualIdentityPromptBlock,
   type BlueprintCandidate,
   type BlueprintMode,
@@ -64,8 +72,11 @@ import {
   type GeneratedImage,
 } from "./imagine-http.ts";
 import {
+  GenerationLockError,
   readGeneration,
+  recoverInterruptedJobs,
   saveGeneration,
+  withDrawLock,
   type GenerationRecord,
   type GenerationStatus,
 } from "./generation-state.ts";
@@ -137,6 +148,7 @@ export function quoteSceneBatch(
   }
   const lines: string[] = [];
   let usd = 0;
+  const paid = paidApiOptedIn(projectDir);
   for (const section of sections) {
     const count =
       options.sceneOptions ?? sceneDrawCount(projectDir, section.id, options.explore === true) ?? doc.sceneOptions ?? SCENE_OPTIONS_DEFAULT;
@@ -145,7 +157,11 @@ export function quoteSceneBatch(
       const unit = stillImageUsd(SCENE_MODEL, "default");
       const part = unit * count;
       usd += part;
-      lines.push(`${section.id}: ${count} stills at $${unit.toFixed(2)} = $${part.toFixed(2)}`);
+      lines.push(
+        paid
+          ? `${section.id}: ${count} stills at $${unit.toFixed(2)} = $${part.toFixed(2)}`
+          : `${section.id}: ${count} stills`,
+      );
     } else {
       const quoted = quoteEdit({
         kind: "edit",
@@ -156,8 +172,15 @@ export function quoteSceneBatch(
         sources: sources.length,
       });
       usd += quoted.usd;
-      lines.push(`${section.id}: ${quoted.line} = $${quoted.usd.toFixed(2)}`);
+      lines.push(paid ? `${section.id}: ${quoted.line} = $${quoted.usd.toFixed(2)}` : `${section.id}: ${count} edits`);
     }
+  }
+  if (!paid) {
+    return {
+      usd: 0,
+      lines: ["$0 API cost (Grok subscription)", ...lines],
+      confirm: "Pass --yes to draw.",
+    };
   }
   return {
     usd,
@@ -188,6 +211,7 @@ export function quoteTransitionBatch(
   const unit = videoPerSecondUsd(TRANSITION_MODEL, resolution);
   const lines: string[] = [];
   let usd = 0;
+  const paid = paidApiOptedIn(projectDir);
   for (const seam of seams) {
     const quoted = quote({
       kind: "video",
@@ -200,8 +224,17 @@ export function quoteTransitionBatch(
     const part = quoted.usd * clips;
     usd += part;
     lines.push(
-      `${seam.from} to ${seam.to}: ${clips} clips, ${TRANSITION_SECONDS}s at ${resolution}, $${unit.toFixed(2)}/s = $${part.toFixed(2)}`,
+      paid
+        ? `${seam.from} to ${seam.to}: ${clips} clips, ${TRANSITION_SECONDS}s at ${resolution}, $${unit.toFixed(2)}/s = $${part.toFixed(2)}`
+        : `${seam.from} to ${seam.to}: ${clips} clips, ${TRANSITION_SECONDS}s at ${resolution}`,
     );
+  }
+  if (!paid) {
+    return {
+      usd: 0,
+      lines: ["$0 API cost (Grok subscription)", ...lines],
+      confirm: "Pass --yes to draw.",
+    };
   }
   return {
     usd,
@@ -221,6 +254,13 @@ export function quoteSceneTweak(projectDir: string, sectionId: string, candidate
     count: 1,
     sources: sources.length,
   });
+  if (!paidApiOptedIn(projectDir)) {
+    return {
+      usd: 0,
+      lines: ["$0 API cost (Grok subscription)", `tweak ${sectionId}: 1 edit`],
+      confirm: "Pass --yes to draw.",
+    };
+  }
   return {
     usd: quoted.usd,
     lines: [`tweak ${sectionId}: ${quoted.line} = $${quoted.usd.toFixed(2)}`],
@@ -236,16 +276,19 @@ export async function generateSceneBatch(projectDir: string, deps: BlueprintGene
     ...(deps.explore === true ? { explore: true } : {}),
   });
   requireConfirm(deps.confirmed, quote);
+  await recoverInterruptedJobs(projectDir);
   const provider = await resolveImagineProvider(projectDir, deps);
   const sections = sectionsForSceneDraw(projectDir, deps.sectionId);
   const drawn: SceneDrawResult[] = [];
   for (const section of sections) {
-    const files = await drawSection(
-      projectDir,
-      section.id,
-      sceneBatchDrawCount(projectDir, section.id, deps),
-      provider,
-      deps,
+    const files = await withDrawLock(projectDir, `scene:${section.id}`, () =>
+      drawSection(
+        projectDir,
+        section.id,
+        sceneBatchDrawCount(projectDir, section.id, deps),
+        provider,
+        deps,
+      ),
     );
     drawn.push({ sectionId: section.id, files });
   }
@@ -263,21 +306,25 @@ export async function tweakSceneOption(
   if (words === "") throw new BlueprintError("Say what should change.");
   const quote = quoteSceneTweak(projectDir, sectionId, candidateFile);
   requireConfirm(deps.confirmed, quote);
+  await recoverInterruptedJobs(projectDir);
   const provider = await resolveImagineProvider(projectDir, deps);
-  const sourceFiles = tweakSources(projectDir, sectionId, candidateFile);
-  const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
-  const caps = await provider.capabilities();
-  const images = await paidOrFree(projectDir, caps.paid, `blueprint:tweak:${sectionId}`, quote.usd, () =>
-    provider.editImage({ model: SCENE_MODEL, prompt, sources: sourceFiles, n: 1, aspect: "16:9" }),
-  );
-  const first = images[0];
-  if (first === undefined) throw new BlueprintError("Imagine returned no tweak.");
-  const bytes = await imageBytes(first, deps);
-  const saved = addSceneCandidateBytes(projectDir, sectionId, bytes, ".png", prompt, {
-    parentFile: candidateFile,
-    editNote: words,
+  return withDrawLock(projectDir, `scene:${sectionId}`, async () => {
+    const sourceFiles = tweakSources(projectDir, sectionId, candidateFile);
+    const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
+    const caps = await provider.capabilities();
+    const images = await paidOrFree(projectDir, caps.paid, `blueprint:tweak:${sectionId}`, quote.usd, () =>
+      provider.editImage({ model: SCENE_MODEL, prompt, sources: sourceFiles, n: 1, aspect: "16:9" }),
+    );
+    const first = images[0];
+    if (first === undefined) throw new BlueprintError("Imagine returned no tweak.");
+    const bytes = await imageBytes(first, deps);
+    const ext = sniffImageExtension(bytes) ?? ".png";
+    const saved = addSceneCandidateBytes(projectDir, sectionId, bytes, ext, prompt, {
+      parentFile: candidateFile,
+      editNote: words,
+    });
+    return saved.file;
   });
-  return saved.file;
 }
 
 export const tweakSceneCandidate = tweakSceneOption;
@@ -295,17 +342,20 @@ export async function generateTransitionBatch(
     ...(deps.explore === true ? { explore: true } : {}),
   });
   requireConfirm(deps.confirmed, quote);
+  await recoverInterruptedJobs(projectDir);
   const provider = await resolveImagineProvider(projectDir, deps);
   const seams = seamsForDraw(projectDir, deps.from, deps.to);
   const drawn: TransitionDrawResult[] = [];
   for (const seam of seams) {
-    const files = await drawSeam(
-      projectDir,
-      seam.from,
-      seam.to,
-      readBlueprints(projectDir).transitionResolution,
-      provider,
-      deps,
+    const files = await withDrawLock(projectDir, `seam:${seam.from}:${seam.to}`, () =>
+      drawSeam(
+        projectDir,
+        seam.from,
+        seam.to,
+        readBlueprints(projectDir).transitionResolution,
+        provider,
+        deps,
+      ),
     );
     drawn.push({ from: seam.from, to: seam.to, files });
   }
@@ -558,6 +608,8 @@ export function scenePrompt(projectDir: string, sectionId: string, sourceFiles?:
     `Brand idea: ${sectionLine(design, "Brand idea")}`,
     `Image direction: ${sectionLine(design, "Image direction")}`,
     "This picture is a visual blueprint for the later build, not a background image.",
+    ...photoDirectionPromptLines(),
+    ...motionGrammarPromptLines(doc.transitionMotion),
   ];
   const identity = visualIdentityPromptBlock(projectDir);
   if (identity !== "") lines.push(identity);
@@ -609,8 +661,13 @@ async function drawSection(
           sources: sources.length,
         }).usd;
   const candidates: BlueprintCandidate[] = existingSceneCandidates(projectDir, sectionId);
+  const motionKey = transitionMotionKey(readBlueprints(projectDir).transitionMotion);
   for (let index = 1; index <= count; index += 1) {
-    const rel = sceneCandidateRel(sectionId, index);
+    const cachedRel = sceneCacheRel(projectDir, sectionId, index);
+    const existingRel = cachedRel !== "" && existsSync(absFromRel(projectDir, cachedRel))
+      ? cachedRel
+      : findSceneCandidateRel(projectDir, sectionId, index);
+    const rel = existingRel ?? sceneCandidateRel(sectionId, index);
     const assetId = `scene:${sectionId}:${index}`;
     const inputHash = sceneInputHash({
       projectDir,
@@ -619,11 +676,14 @@ async function drawSection(
       prompt,
       sources,
       index,
+      motionKey,
     });
     const saved = await readGeneration(projectDir, assetId);
-    if (sceneCacheHit(projectDir, sectionId, index, inputHash, rel) || completedAsset(projectDir, saved, rel, inputHash)) {
-      rememberCandidate(candidates, { file: rel, sha256: sha256Hex(absFromRel(projectDir, rel)), prompt });
-      rememberSceneCache(projectDir, sectionId, index, inputHash);
+    const completedRel = saved?.status === "completed" && saved.file !== "" ? saved.file : rel;
+    if (sceneCacheHit(projectDir, sectionId, index, inputHash, rel) || completedAsset(projectDir, saved, completedRel, inputHash)) {
+      const hitRel = sceneCacheRel(projectDir, sectionId, index) || completedRel;
+      rememberCandidate(candidates, { file: hitRel, sha256: sha256Hex(absFromRel(projectDir, hitRel)), prompt });
+      rememberSceneCache(projectDir, sectionId, index, inputHash, hitRel);
       continue;
     }
     const bytes = await drawOneImage(projectDir, provider, caps.paid, caps.provider, {
@@ -636,10 +696,14 @@ async function drawSection(
       saved,
       deps,
     });
-    const abs = absFromRel(projectDir, rel);
+    const ext = sniffImageExtension(bytes);
+    if (ext === null) throw new BlueprintError("Imagine image bytes are not a png, jpeg, or webp.");
+    const savedRel = sceneCandidateRel(sectionId, index, ext);
+    const abs = absFromRel(projectDir, savedRel);
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, bytes);
-    rememberCandidate(candidates, { file: rel, sha256: sha256Hex(abs), prompt });
+    clearOtherSceneOptionFormats(projectDir, sectionId, index, savedRel);
+    rememberCandidate(candidates, { file: savedRel, sha256: sha256Hex(abs), prompt });
     recordSceneCandidates(projectDir, sectionId, candidates);
     const finished = await readGeneration(projectDir, assetId);
     await saveGeneration(projectDir, {
@@ -650,11 +714,11 @@ async function drawSection(
       holdId: finished?.holdId || saved?.holdId || assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120),
       quoteUsd: caps.paid ? unitUsd : 0,
       inputHash,
-      file: rel,
+      file: savedRel,
       kind: "image",
       updatedAt: new Date().toISOString(),
     });
-    rememberSceneCache(projectDir, sectionId, index, inputHash);
+    rememberSceneCache(projectDir, sectionId, index, inputHash, savedRel);
   }
   if (candidates.length === 0) throw new BlueprintError("Imagine returned no scene options.");
   recordSceneCandidates(projectDir, sectionId, candidates);
@@ -779,8 +843,14 @@ async function drawSeam(
   }
   const seam = doc.seams.find((item) => item.from === from && item.to === to);
   const identity = visualIdentityPromptBlock(projectDir);
-  const basePrompt = seam?.prompt.trim() || defaultSeamPrompt(left, right);
-  const prompt = identity === "" ? basePrompt : `${basePrompt}\n${identity}`;
+  const lockedPrompt = seam?.prompt.trim() || defaultSeamPrompt(left, right);
+  const consistentLock =
+    doc.transitionMotion.mode === "consistent"
+      ? (doc.seams.find((item) => item.approved !== undefined)?.prompt ?? lockedPrompt)
+      : lockedPrompt;
+  const motion = transitionMotionPromptBlock(doc.transitionMotion, seam?.motion, consistentLock);
+  const grammar = motionGrammarPromptLines(doc.transitionMotion).join("\n");
+  const prompt = [lockedPrompt, motion, grammar, identity].filter((line) => line !== "").join("\n");
   const caps = await provider.capabilities();
   const clipUsd = quote({
     kind: "video",
@@ -806,6 +876,7 @@ async function drawSeam(
       toSha: right.approved.sha256,
       resolution,
       index,
+      motionKey: transitionMotionKey(doc.transitionMotion, seam?.motion),
     });
     const saved = await readGeneration(projectDir, assetId);
     if (seamCacheHit(projectDir, from, to, index, inputHash, rel) || completedAsset(projectDir, saved, rel, inputHash)) {
@@ -941,18 +1012,25 @@ function seamsForDraw(projectDir: string, from?: string, to?: string) {
 
 function existingSceneCandidates(projectDir: string, sectionId: string): BlueprintCandidate[] {
   const section = readBlueprints(projectDir).sections.find((item) => item.id === sectionId);
-  return section === undefined ? [] : section.candidates.map((item) => ({ ...item }));
+  if (section === undefined || section.candidatesStale) return [];
+  return section.candidates.map((item) => ({ ...item }));
 }
 
 function existingSeamCandidates(projectDir: string, from: string, to: string): BlueprintCandidate[] {
   const seam = readBlueprints(projectDir).seams.find((item) => item.from === from && item.to === to);
-  return seam === undefined ? [] : seam.candidates.map((item) => ({ ...item }));
+  if (seam === undefined || seam.candidatesStale) return [];
+  return seam.candidates.map((item) => ({ ...item }));
 }
 
 function rememberCandidate(candidates: BlueprintCandidate[], next: BlueprintCandidate): void {
-  const index = candidates.findIndex((item) => item.file === next.file);
+  const stem = optionStem(next.file);
+  const index = candidates.findIndex((item) => item.file === next.file || (stem !== "" && optionStem(item.file) === stem));
   if (index >= 0) candidates[index] = next;
   else candidates.push(next);
+}
+
+function optionStem(file: string): string {
+  return file.replace(/\.(png|jpe?g|webp)$/i, "");
 }
 
 function completedAsset(
@@ -1128,4 +1206,4 @@ function sha256Hex(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
-export { ImagineProviderError };
+export { ImagineProviderError, GenerationLockError };

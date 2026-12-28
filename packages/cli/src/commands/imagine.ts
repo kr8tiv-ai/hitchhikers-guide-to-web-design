@@ -310,7 +310,7 @@ function drawDeps(
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     ...(deps.key === undefined ? {} : { key: deps.key }),
-    ...(deps.key === undefined ? { spawn } : {}),
+    spawn,
     ...(extra.confirmed === true ? { confirmed: true } : {}),
     ...(extra.sectionId === undefined ? {} : { sectionId: extra.sectionId }),
     ...(extra.sceneOptions === undefined ? {} : { sceneOptions: extra.sceneOptions }),

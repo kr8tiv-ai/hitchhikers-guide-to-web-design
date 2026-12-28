@@ -12,13 +12,20 @@ import { sha256File } from "./reference-shots.ts";
 import { visualIdentityHash } from "./visual-identity.ts";
 
 export const BLUEPRINT_CACHE_REL = ".hitchhiker/blueprint-cache.json";
-export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v3";
-export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v2";
+export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v4";
+export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v3";
+
+export interface SceneCacheEntry {
+  hash: string;
+  file: string;
+}
+
+export type SceneCacheValue = string | SceneCacheEntry;
 
 export interface BlueprintCacheFile {
   version: 1;
   exportHash: string;
-  scenes: Record<string, string>;
+  scenes: Record<string, SceneCacheValue>;
   seams: Record<string, string>;
   motion: Record<string, string>;
 }
@@ -83,10 +90,21 @@ export function writeBlueprintCache(projectDir: string, cache: BlueprintCacheFil
   writeFileSync(path.join(projectDir, BLUEPRINT_CACHE_REL), `${JSON.stringify(cache, null, 2)}\n`, "utf8");
 }
 
-export function rememberSceneCache(projectDir: string, sectionId: string, index: number, inputHash: string): void {
+export function rememberSceneCache(
+  projectDir: string,
+  sectionId: string,
+  index: number,
+  inputHash: string,
+  file = "",
+): void {
   const cache = readBlueprintCache(projectDir);
-  cache.scenes[sceneCacheKey(sectionId, index)] = inputHash;
+  cache.scenes[sceneCacheKey(sectionId, index)] = file.trim() === "" ? inputHash : { hash: inputHash, file };
   writeBlueprintCache(projectDir, cache);
+}
+
+export function sceneCacheRel(projectDir: string, sectionId: string, index: number): string {
+  const entry = readBlueprintCache(projectDir).scenes[sceneCacheKey(sectionId, index)];
+  return sceneCacheFile(entry);
 }
 
 export function rememberSeamCache(projectDir: string, from: string, to: string, index: number, inputHash: string): void {
@@ -109,8 +127,10 @@ export function rememberExportCache(projectDir: string, inputHash: string): void
 
 export function sceneCacheHit(projectDir: string, sectionId: string, index: number, inputHash: string, rel: string): boolean {
   const cache = readBlueprintCache(projectDir);
-  if (cache.scenes[sceneCacheKey(sectionId, index)] !== inputHash) return false;
-  return fileReady(projectDir, rel);
+  const entry = cache.scenes[sceneCacheKey(sectionId, index)];
+  if (sceneCacheHash(entry) !== inputHash) return false;
+  const cached = sceneCacheFile(entry);
+  return fileReady(projectDir, cached !== "" ? cached : rel);
 }
 
 export function seamCacheHit(
@@ -140,6 +160,7 @@ export function exportCacheHolds(projectDir: string, inputHash: string): boolean
   if (!fileReady(projectDir, "spec/STACK.md")) return false;
   if (!fileReady(projectDir, "spec/LAYERS.json")) return false;
   if (!fileReady(projectDir, "spec/LAYERS.md")) return false;
+  if (!lockedExportHashesHold(projectDir)) return false;
   return exportedPromptReady(projectDir);
 }
 
@@ -150,6 +171,7 @@ export function sceneInputHash(input: {
   prompt: string;
   sources: readonly string[];
   index: number;
+  motionKey?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -158,6 +180,7 @@ export function sceneInputHash(input: {
     input.prompt,
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
+    input.motionKey ?? "",
     String(input.index),
     ...input.sources.map((rel) => `${rel}:${fileContentHash(input.projectDir, rel)}`),
   ]);
@@ -174,6 +197,7 @@ export function transitionInputHash(input: {
   toSha: string;
   resolution: string;
   index: number;
+  motionKey?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -187,6 +211,7 @@ export function transitionInputHash(input: {
     input.resolution,
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
+    input.motionKey ?? "",
     String(input.index),
   ]);
 }
@@ -248,6 +273,7 @@ export function exportInputHash(input: {
   scenes: readonly { id: string; sha256: string }[];
   seams: readonly { from: string; to: string; sha256: string; kind: string; prompt?: string }[];
   layersHash?: string;
+  motionKey?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -256,6 +282,7 @@ export function exportInputHash(input: {
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
     input.layersHash ?? "",
+    input.motionKey ?? "",
     ...input.scenes.map((scene) => `${scene.id}:${scene.sha256}`),
     ...input.seams.map((seam) => `${seam.from}>${seam.to}:${seam.kind}:${seam.sha256}:${seam.prompt ?? ""}`),
   ]);
@@ -312,7 +339,59 @@ function exportedPromptReady(projectDir: string): boolean {
   } catch {
     return false;
   }
-  return names.some((name) => name.endsWith(".md") && fileReady(projectDir, `spec/prompts/${name}`));
+  const prompts = names.filter((name) => name.endsWith(".md") && fileReady(projectDir, `spec/prompts/${name}`));
+  if (prompts.length === 0) return false;
+  const expected = expectedPromptCount(projectDir);
+  return expected === 0 || prompts.length >= expected;
+}
+
+function expectedPromptCount(projectDir: string): number {
+  const file = path.join(projectDir, ".hitchhiker", "blueprints.json");
+  if (!existsSync(file)) return 0;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { sections?: unknown; seams?: unknown };
+    const sections = Array.isArray(raw.sections) ? raw.sections.length : 0;
+    const seams = Array.isArray(raw.seams) ? raw.seams.length : 0;
+    return sections + seams;
+  } catch {
+    return 0;
+  }
+}
+
+function lockedExportHashesHold(projectDir: string): boolean {
+  const file = path.join(projectDir, ".hitchhiker", "blueprints.json");
+  if (!existsSync(file)) return false;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+      sections?: { approved?: { file?: unknown; sha256?: unknown }; stale?: unknown }[];
+      seams?: { approved?: { file?: unknown; sha256?: unknown }; stale?: unknown }[];
+    };
+    const sections = Array.isArray(raw.sections) ? raw.sections : [];
+    const seams = Array.isArray(raw.seams) ? raw.seams : [];
+    if (sections.length === 0) return false;
+    for (const section of sections) {
+      if (section.stale === true) return false;
+      if (!approvalHashHolds(projectDir, section.approved)) return false;
+    }
+    for (const seam of seams) {
+      if (seam.stale === true) return false;
+      if (!approvalHashHolds(projectDir, seam.approved)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function approvalHashHolds(projectDir: string, approved: { file?: unknown; sha256?: unknown } | undefined): boolean {
+  if (approved === undefined || typeof approved.file !== "string" || typeof approved.sha256 !== "string") return false;
+  const abs = path.join(projectDir, ...approved.file.split("/"));
+  if (!existsSync(abs)) return false;
+  try {
+    return sha256File(abs) === approved.sha256;
+  } catch {
+    return false;
+  }
 }
 
 function emptyCache(): BlueprintCacheFile {
@@ -325,7 +404,7 @@ function parseCache(raw: unknown): BlueprintCacheFile {
   return {
     version: 1,
     exportHash: typeof raw.exportHash === "string" ? raw.exportHash : "",
-    scenes: stringMap(raw.scenes),
+    scenes: sceneMap(raw.scenes),
     seams: stringMap(raw.seams),
     motion: stringMap(raw.motion),
   };
@@ -338,6 +417,32 @@ function stringMap(value: unknown): Record<string, string> {
     if (typeof item === "string") next[key] = item;
   }
   return next;
+}
+
+function sceneMap(value: unknown): Record<string, SceneCacheValue> {
+  if (!isRecord(value)) return {};
+  const next: Record<string, SceneCacheValue> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "string") {
+      next[key] = item;
+      continue;
+    }
+    if (isRecord(item) && typeof item.hash === "string" && typeof item.file === "string" && item.file.trim() !== "") {
+      next[key] = { hash: item.hash, file: item.file };
+    }
+  }
+  return next;
+}
+
+function sceneCacheHash(entry: SceneCacheValue | undefined): string {
+  if (typeof entry === "string") return entry;
+  if (entry !== undefined) return entry.hash;
+  return "";
+}
+
+function sceneCacheFile(entry: SceneCacheValue | undefined): string {
+  if (entry !== undefined && typeof entry !== "string") return entry.file;
+  return "";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

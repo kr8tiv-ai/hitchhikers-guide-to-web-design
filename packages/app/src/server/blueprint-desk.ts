@@ -7,6 +7,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  TRANSITION_PRESETS,
+  blueprintNextAction,
   blueprintsReadyForExport,
   designLockMatches,
   ensureBlueprintLayers,
@@ -35,7 +37,9 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
       <p data-imagine-connection>${escapeHtml(imagineConnectionLine(projectDir))}</p>
+      ${renderNextAction(projectDir, csrf)}
       ${renderModeAndPreflight(projectDir, csrf, doc)}
+      ${renderTransitionMotion(csrf, doc)}
       ${renderVisualIdentity(projectDir)}
       ${renderReferences(projectDir, csrf, token)}
       ${renderLineup(projectDir, csrf)}
@@ -43,6 +47,62 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       ${renderSeams(projectDir, csrf, doc)}
       ${renderExport(projectDir, csrf)}
     </section>`;
+}
+
+function renderNextAction(projectDir: string, csrf: string): string {
+  const next = blueprintNextAction(projectDir);
+  const button = nextActionButton(next.stage, csrf, next.label);
+  return `<div data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
+      <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
+      <p>${escapeHtml(next.detail)}</p>
+      ${button}
+    </div>`;
+}
+
+function nextActionButton(stage: string, csrf: string, label: string): string {
+  if (stage === "imagine") {
+    return `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="blueprint-next" />
+        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
+      </form>`;
+  }
+  if (stage === "build") {
+    return `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="blueprint-build" />
+        <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
+      </form>`;
+  }
+  return `<p data-blueprint-next-cta>${escapeHtml(label)}</p>`;
+}
+
+function renderTransitionMotion(csrf: string, doc: ReturnType<typeof readBlueprints>): string {
+  const presets = TRANSITION_PRESETS.map(
+    (preset) =>
+      `<option value="${escapeHtml(preset.id)}"${doc.transitionMotion.preset === preset.id ? " selected" : ""}>${escapeHtml(preset.label)}</option>`,
+  ).join("");
+  return `<div data-transition-motion>
+      <h3>Transition Motion Style</h3>
+      <p>Keep one motion grammar across the site, or give each seam its own direction.</p>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="transition-motion" />
+        <label><input type="radio" name="motionMode" value="consistent"${doc.transitionMotion.mode === "consistent" ? " checked" : ""} /> Keep consistent animations</label>
+        <label><input type="radio" name="motionMode" value="per-seam"${doc.transitionMotion.mode === "per-seam" ? " checked" : ""} /> Use different animations per seam</label>
+        <label>Preset
+          <select name="preset">
+            ${presets}
+            <option value="custom"${doc.transitionMotion.preset === "custom" ? " selected" : ""}>Custom transition description</option>
+          </select>
+        </label>
+        <label>Custom transition description
+          <textarea name="custom" rows="3">${escapeHtml(doc.transitionMotion.custom)}</textarea>
+        </label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Save transition motion</button>
+      </form>
+    </div>`;
 }
 
 function renderReferences(projectDir: string, csrf: string, token: string): string {
@@ -266,6 +326,16 @@ function renderSceneSection(
         ${cards}
         <button class="hh-btn hh-btn--primary" type="submit"${section.candidates.length === 0 ? " disabled" : ""}>Use this scene</button>
       </form>
+      ${
+        (section.history ?? []).length === 0
+          ? ""
+          : `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="scene-revert" />
+        <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
+        <button class="hh-btn hh-btn--secondary" type="submit">Revert to previous version</button>
+      </form>`
+      }
       ${renderTweakPreview(csrf, section)}
       ${renderSceneTweak(projectDir, csrf, section)}
       <form method="post" action="${escapeHtml(upload)}" enctype="multipart/form-data">
@@ -459,6 +529,40 @@ function renderSeam(
         ${cards}
         <button class="hh-btn hh-btn--primary" type="submit"${seam.candidates.length === 0 ? " disabled" : ""}>Use this transition</button>
       </form>
+      ${
+        (seam.history ?? []).length === 0
+          ? ""
+          : `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="seam-revert" />
+        <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
+        <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
+        <button class="hh-btn hh-btn--secondary" type="submit">Revert to previous version</button>
+      </form>`
+      }
+      ${
+        readBlueprints(projectDir).transitionMotion.mode === "per-seam"
+          ? `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="seam-motion" />
+        <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
+        <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
+        <label>Seam preset
+          <select name="preset">
+            ${TRANSITION_PRESETS.map(
+              (preset) =>
+                `<option value="${escapeHtml(preset.id)}"${seam.motion?.preset === preset.id ? " selected" : ""}>${escapeHtml(preset.label)}</option>`,
+            ).join("")}
+            <option value="custom"${seam.motion?.preset === "custom" ? " selected" : ""}>Custom transition description</option>
+          </select>
+        </label>
+        <label>Custom transition description
+          <input type="text" name="custom" value="${escapeHtml(seam.motion?.custom ?? "")}" />
+        </label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Save seam motion</button>
+      </form>`
+          : ""
+      }
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="transition-prompt" />

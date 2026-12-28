@@ -3,9 +3,15 @@
  * A restart resumes the unfinished asset and leaves completed files alone.
  */
 
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeTextAtomic } from "./slots.ts";
+
+export const GENERATION_STALE_MS = 120_000;
+const LOCK_HEARTBEAT_MS = 30_000;
+const IN_PROGRESS: readonly GenerationStatus[] = ["queued", "reserved", "submitted", "generating", "downloading"];
+const liveLocks = new Map<string, string>();
 
 export type GenerationStatus =
   | "queued"
@@ -16,6 +22,14 @@ export type GenerationStatus =
   | "completed"
   | "needs-review"
   | "failed";
+
+export class GenerationLockError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GenerationLockError";
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
 
 export interface GenerationRecord {
   assetId: string;
@@ -52,6 +66,102 @@ export async function saveGeneration(projectDir: string, record: GenerationRecor
 
 export async function listGenerations(projectDir: string): Promise<GenerationRecord[]> {
   return readAll(projectDir);
+}
+
+export function drawLockFile(projectDir: string, key: string): string {
+  // Colons are legal in asset ids (`seam:hero:path`) but not in Windows file names.
+  const safe = key.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120) || "draw";
+  return path.join(projectDir, ".hitchhiker", "assets", "locks", `${safe}.lock`);
+}
+
+export async function acquireDrawLock(projectDir: string, key: string, now = Date.now()): Promise<void> {
+  const memKey = `${projectDir}::${key}`;
+  if (liveLocks.has(memKey)) {
+    throw new GenerationLockError("That draw is already in progress.");
+  }
+  const file = drawLockFile(projectDir, key);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const token = `${process.pid}:${now}:${Math.random().toString(16).slice(2)}`;
+  try {
+    writeFileSync(file, `${token}\n`, { flag: "wx" });
+  } catch (error) {
+    if (!isExist(error)) throw error;
+    if (!lockIsStale(file, now)) {
+      throw new GenerationLockError("That draw is already in progress.");
+    }
+    try {
+      unlinkSync(file);
+    } catch {
+      throw new GenerationLockError("That draw is already in progress.");
+    }
+    writeFileSync(file, `${token}\n`, { flag: "wx" });
+  }
+  liveLocks.set(memKey, token);
+}
+
+export async function releaseDrawLock(projectDir: string, key: string): Promise<void> {
+  const memKey = `${projectDir}::${key}`;
+  const token = liveLocks.get(memKey);
+  liveLocks.delete(memKey);
+  const file = drawLockFile(projectDir, key);
+  if (!existsSync(file)) return;
+  try {
+    const held = readFileSync(file, "utf8").trim();
+    if (token === undefined || held === token) unlinkSync(file);
+  } catch {
+    // A missing lock is already released.
+  }
+}
+
+export async function withDrawLock<T>(projectDir: string, key: string, run: () => Promise<T>): Promise<T> {
+  await acquireDrawLock(projectDir, key);
+  const file = drawLockFile(projectDir, key);
+  const beat = setInterval(() => {
+    try {
+      const now = new Date();
+      utimesSync(file, now, now);
+    } catch {
+      // The lock file can disappear if another process recovered a dead owner.
+    }
+  }, LOCK_HEARTBEAT_MS);
+  beat.unref();
+  try {
+    return await run();
+  } finally {
+    clearInterval(beat);
+    await releaseDrawLock(projectDir, key);
+  }
+}
+
+/**
+ * Recover interrupted jobs after a restart.
+ * Completed files and approved assets stay put. A stale in-progress
+ * record with no request id is marked failed so the next draw can retry.
+ * A record with a request id stays resumable.
+ */
+export async function recoverInterruptedJobs(
+  projectDir: string,
+  now = Date.now(),
+): Promise<GenerationRecord[]> {
+  const assets = await readAll(projectDir);
+  const recovered: GenerationRecord[] = [];
+  for (const record of assets) {
+    if (!IN_PROGRESS.includes(record.status)) continue;
+    const locked = drawIsLocked(projectDir, record.assetId, now);
+    if (locked) continue;
+    if (record.requestId.trim() !== "") {
+      recovered.push(record);
+      continue;
+    }
+    const next: GenerationRecord = {
+      ...record,
+      status: "failed",
+      updatedAt: new Date(now).toISOString(),
+    };
+    await saveGeneration(projectDir, next);
+    recovered.push(next);
+  }
+  return recovered;
 }
 
 async function readAll(projectDir: string): Promise<GenerationRecord[]> {
@@ -111,6 +221,47 @@ function isStatus(value: unknown): value is GenerationStatus {
 
 function isEnoent(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+function isExist(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
+}
+
+function drawIsLocked(projectDir: string, assetId: string, now: number): boolean {
+  const keys = [assetId];
+  const scene = /^scene:([^:]+):\d+$/.exec(assetId);
+  if (scene?.[1] !== undefined) keys.push(`scene:${scene[1]}`);
+  const seam = /^seam:([^:]+):([^:]+):\d+$/.exec(assetId);
+  if (seam?.[1] !== undefined && seam[2] !== undefined) keys.push(`seam:${seam[1]}:${seam[2]}`);
+  return keys.some((key) => {
+    const file = drawLockFile(projectDir, key);
+    return existsSync(file) && !lockIsStale(file, now);
+  });
+}
+
+function lockIsStale(file: string, now: number): boolean {
+  try {
+    const token = readFileSync(file, "utf8").trim();
+    const pid = Number(token.split(":")[0]);
+    if (Number.isInteger(pid) && pid > 0) {
+      // A live owner keeps the lock even after GENERATION_STALE_MS.
+      // Image and video polls can run for up to ten minutes.
+      return !pidIsAlive(pid);
+    }
+    const age = now - statSync(file).mtimeMs;
+    return age >= GENERATION_STALE_MS;
+  } catch {
+    return true;
+  }
+}
+
+function pidIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

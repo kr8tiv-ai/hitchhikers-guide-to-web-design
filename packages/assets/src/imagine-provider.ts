@@ -1,9 +1,9 @@
 /**
  * One Imagine provider for scene, edit, video, and resume.
  * Signed-in Grok CLI first, configured browser second, paid REST only
- * when the owner explicitly chose it. A failed CLI or browser call never
- * falls through to the paid API. An unsupported feature stays on the
- * current connection.
+ * when media.json sets api: true. A failed CLI or browser call never
+ * starts a paid REST call unless that opt-in is saved. An unsupported
+ * feature stays on the current connection.
  */
 
 import { readFileSync } from "node:fs";
@@ -97,13 +97,6 @@ export async function resolveImagineProvider(
 ): Promise<ImagineProvider> {
   if (deps.provider !== undefined) return deps.provider;
   const injectedKey = deps.key?.trim() ?? "";
-  if (injectedKey !== "" && deps.spawn === undefined) {
-    return apiImagineProvider(projectDir, {
-      key: injectedKey,
-      fetchImpl: deps.fetchImpl ?? fetch,
-      sleep: deps.sleep ?? defaultSleep,
-    });
-  }
   const settings = readMediaSettings(projectDir);
   const steps: ImagineProvider[] = [];
   if (deps.spawn !== undefined) {
@@ -124,7 +117,7 @@ export async function resolveImagineProvider(
       }),
     );
   }
-  if (settings.api || injectedKey !== "") {
+  if (settings.api) {
     try {
       const key = injectedKey !== "" ? injectedKey : await readOptInKey(deps);
       steps.push(

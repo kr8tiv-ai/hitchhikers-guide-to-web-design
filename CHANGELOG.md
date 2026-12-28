@@ -21,6 +21,12 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 - The blueprint desk picks a scene thumbnail and a written change, then shows the original and the tweak side by side. A single section or seam redraw leaves the other approved work in place. Paid API quotes on a seam or section form match that redraw, including Explore more.
 - The Grok Build handoff replaces only its own block, lists the exported prompts, and the export cache checks `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, and at least one `spec/prompts/*.md`. A seam motion note is part of that cache key.
 - Locked scenes export a production layer manifest at `.hitchhiker/blueprint-layers.json`, `spec/LAYERS.json`, and `spec/LAYERS.md`. Words stay live HTML. Optional glass, ambient clips, GLB models, and shaders keep fallbacks. Blueprint pictures and clips stay visual truth, not page assets.
+- Paid xAI REST draws stay off unless `.hitchhiker/assets/media.json` sets `api: true`. A saved key alone does not start a paid call.
+- Scene and seam draws take a lock, recover interrupted jobs on restart, and keep approved files. Quotes match the draw counts. Subscription mode shows `$0 API cost (Grok subscription)`.
+- Owner JPEG, PNG, and WebP uploads keep their bytes and sniffed format. Generated stills use the format Imagine returned.
+- A hero swap or revert rewrites `.hitchhiker/visual-identity.json` and marks later sections stale. Each scene and seam keeps an approval history with Revert to previous version.
+- Blueprint Desk shows one next action, a Transition Motion Style selector, and agency seam presets. Export writes motion grammar into `spec/DESIGN.md` and `spec/STACK.md`, checks locked hashes, and rewrites only changed prompts.
+- [ATTRIBUTION.md](ATTRIBUTION.md) credits Hallmark, Impeccable, Taste Skill, Emil Kowalski's Skills, Jakub Krehel's Skills, and Google DESIGN.md.
 
 ## 0.1.0
 

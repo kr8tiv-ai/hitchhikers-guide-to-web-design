@@ -6,7 +6,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { REFERENCE_IMAGE_EXTENSIONS, sha256File, slugify } from "./reference-shots.ts";
+import { REFERENCE_IMAGE_EXTENSIONS, sha256File, slugify, sniffImageExtension } from "./reference-shots.ts";
 
 export const OWNER_REFERENCES_DIR = "references";
 export const OWNER_REFERENCES_INDEX = "references/index.json";
@@ -69,14 +69,17 @@ export function addOwnerReference(
   }
   const abs = path.resolve(sourcePath);
   if (!existsSync(abs)) throw new OwnerReferenceError("That reference image could not be read.");
-  const ext = path.extname(abs).toLowerCase();
-  if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(ext)) {
+  const named = path.extname(abs).toLowerCase();
+  if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(named)) {
     throw new OwnerReferenceError("A reference image must be a png, jpg, or webp.");
   }
   const bytes = readFileSync(abs);
   if (bytes.byteLength === 0) throw new OwnerReferenceError("That reference image is empty.");
-  const id = uniqueId(projectDir, path.basename(abs, ext));
-  const rel = `${OWNER_REFERENCES_DIR}/${id}${ext === ".jpeg" ? ".jpg" : ext}`;
+  const sniffed = sniffImageExtension(bytes);
+  if (sniffed === null) throw new OwnerReferenceError("A reference image must be a png, jpg, or webp.");
+  const ext = sniffed;
+  const id = uniqueId(projectDir, path.basename(abs, named));
+  const rel = `${OWNER_REFERENCES_DIR}/${id}${ext}`;
   const dest = absFromRel(projectDir, rel);
   mkdirSync(path.dirname(dest), { recursive: true });
   copyFileSync(abs, dest);
@@ -103,14 +106,17 @@ export function addOwnerReferenceBytes(
   if (!isOwnerReferenceRole(role)) {
     throw new OwnerReferenceError("A reference is either inspiration or must appear verbatim.");
   }
-  const ext = path.extname(filename).toLowerCase();
-  if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(ext)) {
+  const named = path.extname(filename).toLowerCase();
+  if (!(REFERENCE_IMAGE_EXTENSIONS as readonly string[]).includes(named)) {
     throw new OwnerReferenceError("A reference image must be a png, jpg, or webp.");
   }
   if (bytes.byteLength === 0) throw new OwnerReferenceError("That reference image is empty.");
+  const sniffed = sniffImageExtension(bytes);
+  if (sniffed === null) throw new OwnerReferenceError("A reference image must be a png, jpg, or webp.");
+  const ext = sniffed;
   mkdirSync(path.join(projectDir, OWNER_REFERENCES_DIR), { recursive: true });
-  const id = uniqueId(projectDir, path.basename(filename, ext));
-  const rel = `${OWNER_REFERENCES_DIR}/${id}${ext === ".jpeg" ? ".jpg" : ext}`;
+  const id = uniqueId(projectDir, path.basename(filename, named));
+  const rel = `${OWNER_REFERENCES_DIR}/${id}${ext}`;
   const dest = absFromRel(projectDir, rel);
   writeFileSync(dest, bytes);
   const row: OwnerReference = {

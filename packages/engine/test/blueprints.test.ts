@@ -14,8 +14,15 @@ import {
   approveScene,
   approveTransition,
   assertReadyForSceneGeneration,
+  blueprintNextAction,
   blueprintsReadyForExport,
   chooseHandoverFallback,
+  revertSceneApproval,
+  revertSeamApproval,
+  sceneApprovalHolds,
+  seamApprovalHolds,
+  setSeamMotionOverride,
+  setTransitionMotionStyle,
   ensureSectionLineup,
   removeLineupSection,
   estimateSceneBatch,
@@ -481,6 +488,311 @@ test("preflight skips approved scenes and seams", () => {
     const identity = readVisualIdentity(dir);
     assert.equal(identity?.sourceHeroFile, "reference/scenes/hero/approved.png");
     assert.equal((identity?.palette.length ?? 0) > 0, true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a jpeg named png keeps its bytes and sniffed extension", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [{ id: "hero", title: "Hero", purpose: "Open" }]);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9, 1, 2, 3]);
+    const uploaded = addSceneCandidateBytes(dir, "hero", jpeg, ".png");
+    assert.equal(uploaded.file.endsWith(".jpg"), true);
+    assert.deepEqual(readFileSync(path.join(dir, uploaded.file)), jpeg);
+    const ref = addOwnerReferenceBytes(dir, "mood.png", jpeg, "inspiration");
+    assert.equal(ref.file.endsWith(".jpg"), true);
+    assert.deepEqual(readFileSync(path.join(dir, ref.file)), jpeg);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a hero swap rewrites visual identity and marks later sections stale", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const first = sceneCandidateRel("hero", 1);
+    const second = sceneCandidateRel("hero", 2);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, first), PNG);
+    writeFileSync(path.join(dir, second), Buffer.concat([PNG, Buffer.from("swap")]));
+    recordSceneCandidates(dir, "hero", [
+      { file: first, sha256: "x", prompt: "hero" },
+      { file: second, sha256: "y", prompt: "hero-2" },
+    ]);
+    approveScene(dir, "hero", first, WHEN);
+    const pathRel = sceneCandidateRel("path", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "path"), { recursive: true });
+    writeFileSync(path.join(dir, pathRel), Buffer.concat([PNG, Buffer.from("path")]));
+    recordSceneCandidates(dir, "path", [{ file: pathRel, sha256: "z", prompt: "path" }]);
+    approveScene(dir, "path", pathRel, WHEN);
+    const clip = transitionCandidateRel("hero", "path", 1);
+    mkdirSync(path.join(dir, "reference", "transitions", "hero-path"), { recursive: true });
+    writeFileSync(path.join(dir, clip), Buffer.from("clip"));
+    recordSeamCandidates(dir, "hero", "path", [{ file: clip, sha256: "c", prompt: "move" }], "move");
+    approveTransition(dir, "hero", "path", clip, WHEN);
+    const before = readVisualIdentity(dir);
+    approveScene(dir, "hero", second, WHEN);
+    const after = readVisualIdentity(dir);
+    assert.notEqual(after?.sha256, before?.sha256);
+    assert.equal(after?.sourceCandidate, second);
+    const doc = readBlueprints(dir);
+    const pathSection = doc.sections.find((section) => section.id === "path");
+    assert.equal(pathSection?.stale, true);
+    assert.equal(pathSection !== undefined && sceneApprovalHolds(dir, pathSection), false);
+    const seam = doc.seams[0];
+    assert.equal(seam?.stale, true);
+    assert.equal(seam !== undefined && seamApprovalHolds(dir, seam), false);
+    assert.equal(existsSync(path.join(dir, "reference", "scenes", "path", "approved.png")), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("reapproving one later section rebuilds only adjacent seams", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+      { id: "shore", title: "Shore", purpose: "Arrive" },
+    ]);
+    for (const id of ["hero", "path", "shore"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), Buffer.concat([PNG, Buffer.from(id)]));
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    for (const [from, to] of [
+      ["hero", "path"],
+      ["path", "shore"],
+    ] as const) {
+      const clip = transitionCandidateRel(from, to, 1);
+      mkdirSync(path.join(dir, "reference", "transitions", `${from}-${to}`), { recursive: true });
+      writeFileSync(path.join(dir, clip), Buffer.from(`${from}-${to}`));
+      recordSeamCandidates(dir, from, to, [{ file: clip, sha256: "x", prompt: "move" }], "move");
+      approveTransition(dir, from, to, clip, WHEN);
+    }
+    const next = sceneCandidateRel("path", 2);
+    writeFileSync(path.join(dir, next), Buffer.concat([PNG, Buffer.from("path-2")]));
+    const pathSection = readBlueprints(dir).sections.find((section) => section.id === "path");
+    recordSceneCandidates(dir, "path", [...(pathSection?.candidates ?? []), { file: next, sha256: "n", prompt: "path-2" }]);
+    approveScene(dir, "path", next, WHEN);
+    const doc = readBlueprints(dir);
+    const hero = doc.sections.find((section) => section.id === "hero");
+    const shore = doc.sections.find((section) => section.id === "shore");
+    assert.equal(hero !== undefined && sceneApprovalHolds(dir, hero), true);
+    assert.equal(shore !== undefined && sceneApprovalHolds(dir, shore), true);
+    assert.equal(doc.seams.every((seam) => seam.stale === true), true);
+    assert.equal(existsSync(path.join(dir, "reference", "scenes", "hero", "approved.png")), true);
+    assert.equal(existsSync(path.join(dir, "reference", "scenes", "shore", "approved.png")), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("revert restores the previous scene and seam approval", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const first = sceneCandidateRel("hero", 1);
+    const second = sceneCandidateRel("hero", 2);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, first), PNG);
+    writeFileSync(path.join(dir, second), Buffer.concat([PNG, Buffer.from("two")]));
+    recordSceneCandidates(dir, "hero", [
+      { file: first, sha256: "x", prompt: "hero" },
+      { file: second, sha256: "y", prompt: "hero-2" },
+    ]);
+    approveScene(dir, "hero", first, WHEN);
+    const firstIdentity = readVisualIdentity(dir)?.sha256;
+    approveScene(dir, "hero", second, WHEN);
+    const restored = revertSceneApproval(dir, "hero", WHEN);
+    assert.equal(restored.from, first);
+    assert.deepEqual(readFileSync(path.join(dir, restored.file)), PNG);
+    assert.equal(readVisualIdentity(dir)?.sha256, firstIdentity);
+    const pathRel = sceneCandidateRel("path", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "path"), { recursive: true });
+    writeFileSync(path.join(dir, pathRel), Buffer.concat([PNG, Buffer.from("path")]));
+    recordSceneCandidates(dir, "path", [{ file: pathRel, sha256: "z", prompt: "path" }]);
+    approveScene(dir, "path", pathRel, WHEN);
+    const clipA = transitionCandidateRel("hero", "path", 1);
+    const clipB = transitionCandidateRel("hero", "path", 2);
+    mkdirSync(path.join(dir, "reference", "transitions", "hero-path"), { recursive: true });
+    writeFileSync(path.join(dir, clipA), Buffer.from("clip-a"));
+    writeFileSync(path.join(dir, clipB), Buffer.from("clip-b"));
+    recordSeamCandidates(
+      dir,
+      "hero",
+      "path",
+      [
+        { file: clipA, sha256: "a", prompt: "move" },
+        { file: clipB, sha256: "b", prompt: "move" },
+      ],
+      "move",
+    );
+    approveTransition(dir, "hero", "path", clipA, WHEN);
+    approveTransition(dir, "hero", "path", clipB, WHEN);
+    const seam = revertSeamApproval(dir, "hero", "path", WHEN);
+    assert.equal(seam.from, clipA);
+    assert.equal(readFileSync(path.join(dir, seam.file), "utf8"), "clip-a");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("revert restores archived bytes after a redraw overwrites the same option path", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const first = sceneCandidateRel("hero", 1);
+    const firstBytes = PNG;
+    const redrawBytes = Buffer.concat([PNG, Buffer.from("redraw")]);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, first), firstBytes);
+    recordSceneCandidates(dir, "hero", [{ file: first, sha256: "x", prompt: "hero" }]);
+    const original = approveScene(dir, "hero", first, WHEN);
+    writeFileSync(path.join(dir, first), redrawBytes);
+    recordSceneCandidates(dir, "hero", [{ file: first, sha256: "y", prompt: "hero-redraw" }]);
+    approveScene(dir, "hero", first, WHEN);
+    const history = readBlueprints(dir).sections[0]?.history[0];
+    assert.equal(history?.file.startsWith(".hitchhiker/blueprints/history/scenes/hero/"), true);
+    assert.deepEqual(readFileSync(path.join(dir, history?.file ?? "")), firstBytes);
+    const restored = revertSceneApproval(dir, "hero", WHEN);
+    assert.equal(restored.sha256, original.sha256);
+    assert.deepEqual(readFileSync(path.join(dir, restored.file)), firstBytes);
+
+    const pathRel = sceneCandidateRel("path", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "path"), { recursive: true });
+    writeFileSync(path.join(dir, pathRel), Buffer.concat([PNG, Buffer.from("path")]));
+    recordSceneCandidates(dir, "path", [{ file: pathRel, sha256: "z", prompt: "path" }]);
+    approveScene(dir, "path", pathRel, WHEN);
+    const clip = transitionCandidateRel("hero", "path", 1);
+    mkdirSync(path.join(dir, "reference", "transitions", "hero-path"), { recursive: true });
+    writeFileSync(path.join(dir, clip), Buffer.from("clip-a"));
+    recordSeamCandidates(dir, "hero", "path", [{ file: clip, sha256: "a", prompt: "move" }], "move");
+    const seamOriginal = approveTransition(dir, "hero", "path", clip, WHEN);
+    writeFileSync(path.join(dir, clip), Buffer.from("clip-b"));
+    recordSeamCandidates(dir, "hero", "path", [{ file: clip, sha256: "b", prompt: "move" }], "move");
+    approveTransition(dir, "hero", "path", clip, WHEN);
+    const seamHistory = readBlueprints(dir).seams[0]?.history[0];
+    assert.equal(seamHistory?.file.startsWith(".hitchhiker/blueprints/history/seams/hero-path/"), true);
+    const seamRestored = revertSeamApproval(dir, "hero", "path", WHEN);
+    assert.equal(seamRestored.sha256, seamOriginal.sha256);
+    assert.equal(readFileSync(path.join(dir, seamRestored.file), "utf8"), "clip-a");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("redrawing a stale dependent section advances the next action to approve", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const first = sceneCandidateRel("hero", 1);
+    const second = sceneCandidateRel("hero", 2);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, first), PNG);
+    writeFileSync(path.join(dir, second), Buffer.concat([PNG, Buffer.from("swap")]));
+    recordSceneCandidates(dir, "hero", [
+      { file: first, sha256: "x", prompt: "hero" },
+      { file: second, sha256: "y", prompt: "hero-2" },
+    ]);
+    approveScene(dir, "hero", first, WHEN);
+    const pathRel = sceneCandidateRel("path", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "path"), { recursive: true });
+    writeFileSync(path.join(dir, pathRel), Buffer.concat([PNG, Buffer.from("path")]));
+    recordSceneCandidates(dir, "path", [{ file: pathRel, sha256: "z", prompt: "path" }]);
+    approveScene(dir, "path", pathRel, WHEN);
+    approveScene(dir, "hero", second, WHEN);
+    const stale = readBlueprints(dir).sections.find((section) => section.id === "path");
+    assert.equal(stale?.stale, true);
+    assert.equal(stale?.candidatesStale, true);
+    assert.equal(blueprintNextAction(dir).label, "Redraw Path");
+    const redraw = sceneCandidateRel("path", 1);
+    writeFileSync(path.join(dir, redraw), Buffer.concat([PNG, Buffer.from("path-redraw")]));
+    recordSceneCandidates(dir, "path", [{ file: redraw, sha256: "n", prompt: "path-redraw" }]);
+    const fresh = readBlueprints(dir).sections.find((section) => section.id === "path");
+    assert.equal(fresh?.stale, true);
+    assert.equal(fresh?.candidatesStale, false);
+    assert.equal(fresh !== undefined && sceneApprovalHolds(dir, fresh), false);
+    assert.equal(blueprintNextAction(dir).stage, "approve");
+    assert.equal(blueprintNextAction(dir).label, "Approve Path");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("transition motion style persists and exports into the build package", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    setTransitionMotionStyle(dir, { mode: "consistent", preset: "refractive-glass" });
+    assert.equal(readBlueprints(dir).transitionMotion.mode, "consistent");
+    assert.equal(readBlueprints(dir).transitionMotion.preset, "refractive-glass");
+    setTransitionMotionStyle(dir, {
+      mode: "per-seam",
+      preset: "custom",
+      custom: "A slow glass orbit through shared light.",
+    });
+    setSeamMotionOverride(dir, "hero", "path", { preset: "spatial-orbit" });
+    const saved = JSON.parse(readFileSync(path.join(dir, BLUEPRINTS_REL), "utf8")) as {
+      transitionMotion?: { mode?: string; custom?: string };
+      seams?: { motion?: { preset?: string } }[];
+    };
+    assert.equal(saved.transitionMotion?.mode, "per-seam");
+    assert.equal(saved.seams?.[0]?.motion?.preset, "spatial-orbit");
+    for (const id of ["hero", "path"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    chooseHandoverFallback(dir, "hero", "path", WHEN);
+    const exported = exportBlueprintSpec(dir);
+    const design = readFileSync(path.join(dir, exported.design), "utf8");
+    const stack = readFileSync(path.join(dir, exported.stack), "utf8");
+    const seamPrompt = readFileSync(path.join(dir, exported.prompts[2] ?? exported.prompts[1] ?? ""), "utf8");
+    assert.match(design, /Motion grammar/);
+    assert.match(design, /30 to 50 percent/);
+    assert.match(stack, /Photo and crop direction/);
+    assert.match(stack, /3:1 contrast/);
+    assert.match(seamPrompt, /Use different animations per seam/);
+    assert.match(seamPrompt, /Continuous Spatial Orbit/);
+    assert.equal(blueprintNextAction(dir).stage, "preview");
   } finally {
     removeTempDir(dir);
   }

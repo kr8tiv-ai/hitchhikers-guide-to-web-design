@@ -126,7 +126,10 @@ import {
   addSceneCandidateBytes,
   approveScene,
   approveTransition,
+  blueprintNextAction,
   chooseHandoverFallback,
+  revertSceneApproval,
+  revertSeamApproval,
   drawBlueprintScenes,
   drawBlueprintTransitions,
   exportBlueprintSpec,
@@ -143,7 +146,9 @@ import {
   moveLineupSection,
   removeLineupSection,
   setBlueprintMode,
+  setSeamMotionOverride,
   setSeamPrompt,
+  setTransitionMotionStyle,
   tweakBlueprintScene,
   upsertLineupSection,
 } from "@hitchhiker/engine";
@@ -2142,6 +2147,9 @@ async function handleApproveForm(
   let resolution = "";
   let exploreMore = false;
   let blueprintMode = "";
+  let motionMode = "";
+  let motionPreset = "";
+  let motionCustom = "";
   let layerGlass = false;
   let layerShader = false;
   let layerAmbient = false;
@@ -2166,6 +2174,9 @@ async function handleApproveForm(
         if (typeof body.resolution === "string") resolution = body.resolution;
         exploreMore = body.explore === true || body.explore === "yes";
         if (typeof body.mode === "string") blueprintMode = body.mode;
+        if (typeof body.motionMode === "string") motionMode = body.motionMode;
+        if (typeof body.preset === "string") motionPreset = body.preset;
+        if (typeof body.custom === "string") motionCustom = body.custom;
         layerGlass = body.glass === true || body.glass === "yes";
         layerShader = body.shader === true || body.shader === "yes";
         layerAmbient = body.ambient === true || body.ambient === "yes";
@@ -2195,6 +2206,9 @@ async function handleApproveForm(
     resolution = params.get("resolution") ?? "";
     exploreMore = params.get("explore") === "yes";
     blueprintMode = params.get("mode") ?? "";
+    motionMode = params.get("motionMode") ?? "";
+    motionPreset = params.get("preset") ?? "";
+    motionCustom = params.get("custom") ?? "";
     layerGlass = params.get("glass") === "yes";
     layerShader = params.get("shader") === "yes";
     layerAmbient = params.get("ambient") === "yes";
@@ -2438,12 +2452,17 @@ async function handleApproveForm(
       action === "lineup-update" ||
       action === "lineup-remove" ||
       action === "blueprint-mode" ||
+      action === "blueprint-next" ||
       action === "scenes-generate" ||
       action === "scene-approve" ||
+      action === "scene-revert" ||
       action === "scene-tweak" ||
       action === "transitions-generate" ||
       action === "transition-approve" ||
+      action === "seam-revert" ||
       action === "transition-prompt" ||
+      action === "transition-motion" ||
+      action === "seam-motion" ||
       action === "transition-fallback" ||
       action === "blueprint-layers" ||
       action === "blueprint-export" ||
@@ -2474,6 +2493,27 @@ async function handleApproveForm(
         } else if (action === "blueprint-mode") {
           if (!isBlueprintMode(blueprintMode)) throw new Error("Choose Quick, Studio, or Cinematic.");
           setBlueprintMode(projectDir, blueprintMode);
+        } else if (action === "blueprint-next") {
+          if (!confirmSpend) throw new Error("Confirm the spend before Imagine draws.");
+          const next = blueprintNextAction(projectDir);
+          const imagine = await deskImagineDeps(projectDir);
+          if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
+            await drawBlueprintTransitions(projectDir, {
+              confirmed: true,
+              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+              ...(imagine.env === undefined ? {} : { env: imagine.env }),
+              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+            });
+          } else if (next.stage === "imagine") {
+            await drawBlueprintScenes(projectDir, {
+              confirmed: true,
+              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+              ...(imagine.env === undefined ? {} : { env: imagine.env }),
+              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+            });
+          } else {
+            throw new Error(next.detail);
+          }
         } else if (action === "scenes-generate") {
           if (!confirmSpend) throw new Error("Confirm the scene spend before Imagine draws.");
           const imagine = await deskImagineDeps(projectDir);
@@ -2488,6 +2528,9 @@ async function handleApproveForm(
         } else if (action === "scene-approve") {
           if (candidate.trim() === "") throw new Error("Pick a scene first.");
           approveScene(projectDir, sectionId, candidate);
+        } else if (action === "scene-revert") {
+          if (sectionId.trim() === "") throw new Error("Name the section to restore.");
+          revertSceneApproval(projectDir, sectionId);
         } else if (action === "scene-tweak") {
           if (!confirmSpend) throw new Error("Confirm the tweak spend before Imagine draws.");
           if (candidate.trim() === "") throw new Error("Pick a scene first.");
@@ -2513,8 +2556,21 @@ async function handleApproveForm(
         } else if (action === "transition-approve") {
           if (candidate.trim() === "") throw new Error("Pick a transition first.");
           approveTransition(projectDir, seamFrom, seamTo, candidate);
+        } else if (action === "seam-revert") {
+          revertSeamApproval(projectDir, seamFrom, seamTo);
         } else if (action === "transition-prompt") {
           setSeamPrompt(projectDir, seamFrom, seamTo, changes);
+        } else if (action === "transition-motion") {
+          setTransitionMotionStyle(projectDir, {
+            mode: motionMode,
+            ...(motionPreset.trim() === "" ? {} : { preset: motionPreset }),
+            custom: motionCustom,
+          });
+        } else if (action === "seam-motion") {
+          setSeamMotionOverride(projectDir, seamFrom, seamTo, {
+            ...(motionPreset.trim() === "" ? {} : { preset: motionPreset }),
+            custom: motionCustom,
+          });
         } else if (action === "transition-fallback") {
           chooseHandoverFallback(projectDir, seamFrom, seamTo);
         } else if (action === "blueprint-layers") {
