@@ -1,6 +1,6 @@
 # CI
 
-Three GitHub Actions workflows run on push and on pull request: CI, E2E, and Audit. They need no repository secrets. They do not deploy and they do not publish. A fourth file, `release.yml`, does not run on those events. It is described at the end of this page.
+Three GitHub Actions workflows run on push and on pull request: CI, E2E, and Audit. CI also runs every day at 06:00 UTC and when someone starts it by hand. They need no repository secrets. They do not deploy and they do not publish. A fourth file, `release.yml`, does not run on those events. It is described at the end of this page.
 
 Every third-party action is pinned to a 40-character commit SHA. The version tag sits in a trailing comment. Workflow permissions are `contents: read`.
 
@@ -8,7 +8,9 @@ These pages tell you how to run the same commands on your machine.
 
 ## ci.yml
 
-Job `unit` runs on `ubuntu-latest`, `windows-latest`, and `macos-latest` with Node.js 22. Each operating system gets one job. That job installs dependencies once, then runs lint, typecheck, unit tests, cassette evals, and the pack smoke. `fail-fast` is off, and the job timeout is 60 minutes.
+Job `unit` runs on `ubuntu-latest` and `windows-latest` with Node.js 22. Each of those operating systems gets one job on every pull request and every push to `main`. That job installs dependencies once, then runs lint, typecheck, unit tests, cassette evals, and the pack smoke. `fail-fast` is off, and the job timeout is 60 minutes.
+
+Job `macos` runs the same checks on `macos-latest`. It runs only on the daily schedule and on a manual start, so a macOS runner queue cannot block a pull request or a push to `main`. Its timeout is 60 minutes.
 
 CI, E2E, and Audit share one concurrency rule. A newer pull-request run cancels the older run for that pull request. Each push to `main` uses its own run id as the group, so a later main push does not cancel a main run that is waiting or already running.
 
@@ -45,7 +47,7 @@ node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
 
 ### Pack smoke
 
-The pack smoke is the last step of the `unit` job. It runs one file, and only that file:
+The pack smoke is the last step of the `unit` job and of the `macos` job. It runs one file, and only that file:
 
 ```
 node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
