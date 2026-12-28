@@ -4,7 +4,7 @@
  * or background video dumps. Words stay live HTML.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences } from "./owner-references.ts";
@@ -23,6 +23,8 @@ export const SPEC_MD_REL = "spec/SPEC.md";
 export const SPEC_DESIGN_REL = "spec/DESIGN.md";
 export const SPEC_STACK_REL = "spec/STACK.md";
 export const SPEC_PROMPTS_DIR = "spec/prompts";
+export const BUILD_PROMPTS_DIR = ".hitchhiker/prompts";
+const HANDOFF_MARK = "Blueprint handoff";
 
 export interface BlueprintExport {
   spec: string;
@@ -71,12 +73,55 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
     prompts.push(rel);
     n += 1;
   }
+  installBlueprintBuildQueue(projectDir);
   return {
     spec: SPEC_MD_REL,
     design: SPEC_DESIGN_REL,
     stack: SPEC_STACK_REL,
     prompts,
   };
+}
+
+/**
+ * Copy the locked blueprint handoff into the numbered build queue.
+ * Existing Requirements lines stay in place so plan coverage still holds.
+ */
+export function installBlueprintBuildQueue(projectDir: string): string[] {
+  if (!blueprintsReadyForExport(projectDir)) return [];
+  if (!existsSync(path.join(projectDir, SPEC_MD_REL))) return [];
+  const dir = path.join(projectDir, BUILD_PROMPTS_DIR);
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const ids: string[] = [];
+  const block = handoffBlock();
+  for (const name of names.sort()) {
+    const match = /^(\d{3})\.md$/.exec(name);
+    const id = match?.[1];
+    if (id === undefined) continue;
+    const file = path.join(dir, name);
+    const text = readFileSync(file, "utf8");
+    if (!text.includes(HANDOFF_MARK)) {
+      writeFileSync(file, `${block}${text}`, "utf8");
+    }
+    ids.push(id);
+  }
+  return ids;
+}
+
+function handoffBlock(): string {
+  return [
+    HANDOFF_MARK,
+    "Read spec/SPEC.md, spec/DESIGN.md, and spec/STACK.md before you write code.",
+    "Open the locked scene and seam blueprints named in spec/SPEC.md.",
+    "Match composition, spacing, scale, palette, and photo treatment.",
+    "Do not use a blueprint as a page image or a background video.",
+    "Words stay live HTML from the brief.",
+    "",
+  ].join("\n");
 }
 
 function renderSpec(projectDir: string, sectionIds: readonly string[]): string {

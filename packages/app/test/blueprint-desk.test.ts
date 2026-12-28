@@ -21,6 +21,12 @@ test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   assert.match(html, /I confirm this spend/);
   assert.match(html, /Use this scene/);
   assert.match(html, /Draw hero options/);
+  assert.match(html, /Explore more/);
+  assert.match(html, /Build my website/);
+  assert.match(html, /Signed-in Grok CLI/);
+  assert.match(html, /Last-frame pins stay off/);
+  assert.match(html, /Paid API generation stays off/);
+  assert.match(html, /Quick Preview/);
   assert.match(html, /Draw this section/);
   assert.match(html, /Add section/);
   assert.match(html, /Use a designed handover/);

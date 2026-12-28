@@ -20,6 +20,10 @@ import {
   drawBlueprintTransitions,
   ensureSectionLineup,
   exportBlueprintSpec,
+  installBlueprintBuildQueue,
+  resolveGrokCommand,
+  spawnGrok,
+  type SpawnLike,
   isOwnerReferenceRole,
   listOwnerReferences,
   quoteBlueprintScenes,
@@ -49,6 +53,7 @@ export interface ImagineCommandDeps {
   sleep?: (ms: number) => Promise<void>;
   key?: string;
   cwd?: string;
+  spawn?: SpawnLike;
 }
 
 export async function runImagineCommand(
@@ -82,6 +87,7 @@ async function dispatch(
   if (command === "transitions") return transitionsCommand(argv.slice(1), project, deps);
   if (command === "export") {
     const exported = exportBlueprintSpec(project);
+    installBlueprintBuildQueue(project);
     return {
       exitCode: 0,
       stdout: `${[exported.spec, exported.design, exported.stack, ...exported.prompts].join("\n")}\n`,
@@ -175,6 +181,7 @@ async function scenesCommand(
         confirmed: true,
         ...(sectionId === undefined ? {} : { sectionId }),
         ...(sceneOptions === undefined ? {} : { sceneOptions }),
+        ...(argv.includes("--explore") ? { explore: true } : { explore: false }),
       }),
     );
     return { exitCode: 0, stdout: "Scene options are ready to pick. Nothing was approved.\n" };
@@ -240,6 +247,7 @@ async function transitionsCommand(
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
         ...(resolution === undefined ? {} : { resolution }),
+        ...(argv.includes("--explore") ? { explore: true } : { explore: false }),
       }),
     );
     return { exitCode: 0, stdout: "Transition options are ready to pick. Nothing was approved.\n" };
@@ -274,21 +282,35 @@ function drawDeps(
     from?: string;
     to?: string;
     resolution?: TransitionResolution;
+    explore?: boolean;
   },
 ) {
+  const spawn = deps.spawn ?? defaultImagineSpawn(deps.env);
   return {
     ...(deps.env === undefined ? {} : { env: deps.env }),
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     ...(deps.key === undefined ? {} : { key: deps.key }),
+    ...(deps.key === undefined ? { spawn } : {}),
     ...(extra.confirmed === true ? { confirmed: true } : {}),
     ...(extra.sectionId === undefined ? {} : { sectionId: extra.sectionId }),
     ...(extra.sceneOptions === undefined ? {} : { sceneOptions: extra.sceneOptions }),
     ...(extra.from === undefined ? {} : { from: extra.from }),
     ...(extra.to === undefined ? {} : { to: extra.to }),
     ...(extra.resolution === undefined ? {} : { resolution: extra.resolution }),
+    ...(extra.explore === undefined ? {} : { explore: extra.explore }),
     ...(argv.includes("--yes") ? { confirmed: true } : {}),
   };
+}
+
+function defaultImagineSpawn(env: Record<string, string | undefined> | undefined): SpawnLike {
+  let command = "grok";
+  try {
+    command = resolveGrokCommand(env ?? process.env);
+  } catch {
+    command = "grok";
+  }
+  return (request) => spawnGrok({ ...request, command });
 }
 
 function projectFrom(argv: readonly string[], cwd: string): string {

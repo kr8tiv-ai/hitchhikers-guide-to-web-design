@@ -6,6 +6,7 @@
 
 import { pathToFileURL } from "node:url";
 import { packagedModule } from "../packaged-dir.ts";
+import type { SpawnLike } from "../ai/grok-cli.ts";
 import type { TransitionResolution } from "./scene-blueprints.ts";
 
 export interface BlueprintDrawDeps {
@@ -19,6 +20,12 @@ export interface BlueprintDrawDeps {
   sectionId?: string;
   from?: string;
   to?: string;
+  explore?: boolean;
+  spawn?: SpawnLike;
+  browserDriver?: {
+    submitStill(prompt: string): Promise<{ bytes: Uint8Array } | { handsBack: string }>;
+    submitVideo?(prompt: string): Promise<{ bytes: Uint8Array } | { handsBack: string }>;
+  };
 }
 
 export interface BlueprintQuoteView {
@@ -36,6 +43,10 @@ interface DrawModule {
   quoteSceneTweak(projectDir: string, sectionId: string, candidateFile: string): BlueprintQuoteView;
   generateSceneBatch(projectDir: string, deps?: BlueprintDrawDeps): Promise<unknown>;
   generateTransitionBatch(projectDir: string, deps?: BlueprintDrawDeps): Promise<unknown>;
+  reportImagineCapabilities?(
+    projectDir: string,
+    deps?: BlueprintDrawDeps,
+  ): Promise<{ provider: string; detail: string; paid: boolean; lastFrame: boolean }>;
   tweakSceneOption(
     projectDir: string,
     sectionId: string,
@@ -78,6 +89,22 @@ export async function drawBlueprintScenes(projectDir: string, deps: BlueprintDra
 export async function drawBlueprintTransitions(projectDir: string, deps: BlueprintDrawDeps = {}): Promise<unknown> {
   const draw = await loadDraw();
   return draw.generateTransitionBatch(projectDir, deps);
+}
+
+export async function reportBlueprintCapabilities(
+  projectDir: string,
+  deps: BlueprintDrawDeps = {},
+): Promise<{ provider: string; detail: string; paid: boolean; lastFrame: boolean }> {
+  const draw = await loadDraw();
+  if (typeof draw.reportImagineCapabilities !== "function") {
+    return {
+      provider: "none",
+      detail: "Signed-in Grok CLI. Paid API generation stays off until you choose it.",
+      paid: false,
+      lastFrame: false,
+    };
+  }
+  return draw.reportImagineCapabilities(projectDir, deps);
 }
 
 export async function tweakBlueprintScene(

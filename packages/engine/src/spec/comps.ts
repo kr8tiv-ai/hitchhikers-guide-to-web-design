@@ -341,11 +341,11 @@ export async function moreCompOptions(
       }
       mkdirSync(path.dirname(abs), { recursive: true });
       writeFileSync(abs, bytes);
-      writeFileSync(absFromRel(projectDir, promptRel(rel)), prompt, "utf8");
-      writeFileSync(
-        absFromRel(projectDir, keyRel(rel)),
+      writeCacheMeta(projectDir, promptRel(rel), prompt);
+      writeCacheMeta(
+        projectDir,
+        keyRel(rel),
         compInputHash(projectDir, page.route, view, "more", settings.model, prompt, sources, viewRevision(projectDir, page.route, view)),
-        "utf8",
       );
       written.push(rel);
       saveCandidates(projectDir, page, view, mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view)));
@@ -414,7 +414,7 @@ export async function redrawCompView(
       }
       mkdirSync(path.dirname(abs), { recursive: true });
       writeFileSync(abs, bytes);
-      writeFileSync(absFromRel(projectDir, promptRel(rel)), prompt, "utf8");
+      writeCacheMeta(projectDir, promptRel(rel), prompt);
       written.push(rel);
       saveCandidates(projectDir, page, view, mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view)));
     } catch (error) {
@@ -1007,7 +1007,6 @@ async function drawViewCandidates(
     const rel = compCandidateRel(page.route, view, index);
     const abs = absFromRel(projectDir, rel);
     const prompt = buildCompPrompt(projectDir, page.route, view);
-    const promptAbs = absFromRel(projectDir, promptRel(rel));
     const sources = compReferenceFiles(projectDir, page.route, view);
     const revision = viewRevision(projectDir, page.route, view);
     const key = compInputHash(projectDir, page.route, view, operation, settings.model, prompt, sources, revision);
@@ -1031,8 +1030,8 @@ async function drawViewCandidates(
       }
       mkdirSync(path.dirname(abs), { recursive: true });
       writeFileSync(abs, bytes);
-      writeFileSync(promptAbs, prompt, "utf8");
-      writeFileSync(keyAbs, key, "utf8");
+      writeCacheMeta(projectDir, promptRel(rel), prompt);
+      writeCacheMeta(projectDir, keyRel(rel), key);
       rememberParent(projectDir, page.route, view);
       kept.push(rel);
       written.push(rel);
@@ -1197,8 +1196,35 @@ function alreadyDrawn(pngAbs: string, keyAbs: string, key: string): boolean {
   return readOptional(keyAbs) === key;
 }
 
+/** Generated cache metadata. Never resolves to an owner-uploaded asset path. */
+const COMP_CACHE_DIR = "reference/comps/.cache";
+const ASSET_EXT = /\.(png|jpe?g|webp|avif|gif)$/i;
+
+function cacheMetaRel(imageRel: string, suffix: string): string {
+  const normalized = imageRel.replace(/\\/g, "/").replace(/^\/+/, "");
+  return `${COMP_CACHE_DIR}/${normalized}${suffix}`;
+}
+
 function keyRel(imageRel: string): string {
-  return imageRel.replace(/\.png$/i, ".key");
+  return cacheMetaRel(imageRel, ".key");
+}
+
+function isOwnerAssetPath(rel: string): boolean {
+  return ASSET_EXT.test(rel) && !rel.replace(/\\/g, "/").startsWith(`${COMP_CACHE_DIR}/`);
+}
+
+function writeCacheMeta(projectDir: string, rel: string, body: string): void {
+  if (isOwnerAssetPath(rel) || rel === "") return;
+  const abs = absFromRel(projectDir, rel);
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, body, "utf8");
+}
+
+function clearCacheMeta(projectDir: string, imageRel: string): void {
+  const rel = keyRel(imageRel);
+  if (rel === imageRel || isOwnerAssetPath(rel)) return;
+  const abs = absFromRel(projectDir, rel);
+  if (existsSync(abs)) writeFileSync(abs, "", "utf8");
 }
 
 function viewRevision(projectDir: string, route: string, view: CompView): number {
@@ -1347,10 +1373,11 @@ function reviewChangedParents(projectDir: string, pages: readonly PrimaryPage[],
       const parent = parentApproval(projectDir, page.route, view, reference);
       if (parent === undefined || record.parentSha === undefined || record.parentSha === parent.sha256) continue;
       record.review = true;
-      if (record.approved !== undefined) delete record.approved;
+      if (record.approved !== undefined && !compApprovalMatches(projectDir, page.route, view, record.approved)) {
+        delete record.approved;
+      }
       for (const rel of record.candidates) {
-        const key = absFromRel(projectDir, keyRel(rel));
-        if (existsSync(key)) writeFileSync(key, "", "utf8");
+        clearCacheMeta(projectDir, rel);
       }
       recordCompNote(
         projectDir,
@@ -1781,7 +1808,10 @@ function projectRel(projectDir: string, file: string): string {
 }
 
 function promptRel(imageRel: string): string {
-  return imageRel.replace(/\.png$/i, ".prompt.txt");
+  if (/\.png$/i.test(imageRel) && !/-upload-/i.test(imageRel)) {
+    return imageRel.replace(/\.png$/i, ".prompt.txt");
+  }
+  return cacheMetaRel(imageRel, ".prompt.txt");
 }
 
 function normalizeRoute(route: string): string {

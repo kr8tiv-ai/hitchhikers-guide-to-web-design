@@ -21,9 +21,12 @@ import {
   estimateSceneBatch,
   estimateTransitionBatch,
   exportBlueprintSpec,
+  installBlueprintBuildQueue,
   listOwnerReferences,
+  plannedBlueprintOutputs,
   rankedOwnerReferenceFiles,
   readBlueprints,
+  setBlueprintExplore,
   recordSceneCandidates,
   recordSeamCandidates,
   sceneCandidateRel,
@@ -108,7 +111,11 @@ test("approving a scene never happens on its own, and later scenes take the hero
     assert.equal(sources.length <= 5, true);
     assert.deepEqual(
       sectionsForSceneDraw(dir).map((section) => section.id),
-      ["hero", "path"],
+      ["path"],
+    );
+    assert.deepEqual(
+      sectionsForSceneDraw(dir, "hero").map((section) => section.id),
+      ["hero"],
     );
   } finally {
     removeTempDir(dir);
@@ -154,6 +161,18 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(prompt, /never|not a background|Do not use the blueprint as a background image/);
     assert.equal(spec.includes("xai-"), false);
     assert.equal(readFileSync(path.join(dir, BLUEPRINTS_REL), "utf8").includes("XAI_API_KEY"), false);
+    mkdirSync(path.join(dir, ".hitchhiker", "prompts"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "prompts", "001.md"),
+      "# 001 Home\n\nRequirements: REQ-ART-DIRECTION\n\nBuild the home page.\n",
+      "utf8",
+    );
+    const queued = installBlueprintBuildQueue(dir);
+    assert.deepEqual(queued, ["001"]);
+    const buildPrompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
+    assert.match(buildPrompt, /Blueprint handoff/);
+    assert.match(buildPrompt, /Requirements: REQ-ART-DIRECTION/);
+    assert.match(buildPrompt, /spec\/SPEC.md/);
   } finally {
     removeTempDir(dir);
   }
@@ -251,9 +270,40 @@ test("scene and transition quotes use the price card and stay offline", () => {
     recordSceneCandidates(dir, "hero", [{ file: first, sha256: "x", prompt: "hero" }]);
     approveScene(dir, "hero", first, WHEN);
     const afterHero = estimateSceneBatch(dir);
-    assert.equal(afterHero.usd, 0.162);
+    assert.equal(afterHero.usd, 0.022);
     const clips = estimateTransitionBatch(dir, "480p");
-    assert.equal(clips.usd, 1.5);
+    assert.equal(clips.usd, 0.5);
+    setBlueprintExplore(dir, true);
+    const exploreScenes = estimateSceneBatch(dir);
+    assert.equal(exploreScenes.usd, 0.082);
+    const exploreClips = estimateTransitionBatch(dir, "480p");
+    assert.equal(exploreClips.usd, 1.5);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("quick preview plans 12 outputs for a five-section page, and explore more keeps the full set", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+      { id: "shore", title: "Shore", purpose: "Arrive" },
+      { id: "visit", title: "Visit", purpose: "Stay" },
+      { id: "close", title: "Close", purpose: "Leave" },
+    ]);
+    const quick = plannedBlueprintOutputs(dir);
+    assert.equal(quick.scenes, 8);
+    assert.equal(quick.transitions, 4);
+    assert.equal(quick.total, 12);
+    setBlueprintExplore(dir, true);
+    const explore = plannedBlueprintOutputs(dir);
+    assert.equal(explore.scenes, 20);
+    assert.equal(explore.transitions, 12);
+    assert.equal(explore.total, 32);
   } finally {
     removeTempDir(dir);
   }

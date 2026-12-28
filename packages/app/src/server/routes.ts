@@ -130,6 +130,8 @@ import {
   drawBlueprintScenes,
   drawBlueprintTransitions,
   exportBlueprintSpec,
+  installBlueprintBuildQueue,
+  reportBlueprintCapabilities,
   isOwnerReferenceRole,
   moveLineupSection,
   removeLineupSection,
@@ -2111,6 +2113,7 @@ async function handleApproveForm(
   let seamFrom = "";
   let seamTo = "";
   let resolution = "";
+  let exploreMore = false;
   let direction = "";
   let lineupTitle = "";
   let lineupPurpose = "";
@@ -2130,6 +2133,7 @@ async function handleApproveForm(
         if (typeof body.from === "string") seamFrom = body.from;
         if (typeof body.to === "string") seamTo = body.to;
         if (typeof body.resolution === "string") resolution = body.resolution;
+        exploreMore = body.explore === true || body.explore === "yes";
         if (typeof body.direction === "string") direction = body.direction;
         if (typeof body.title === "string") lineupTitle = body.title;
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
@@ -2154,6 +2158,7 @@ async function handleApproveForm(
     seamFrom = params.get("from") ?? "";
     seamTo = params.get("to") ?? "";
     resolution = params.get("resolution") ?? "";
+    exploreMore = params.get("explore") === "yes";
     direction = params.get("direction") ?? "";
     lineupTitle = params.get("title") ?? "";
     lineupPurpose = params.get("purpose") ?? "";
@@ -2400,7 +2405,8 @@ async function handleApproveForm(
       action === "transition-approve" ||
       action === "transition-prompt" ||
       action === "transition-fallback" ||
-      action === "blueprint-export"
+      action === "blueprint-export" ||
+      action === "blueprint-build"
     ) {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
       try {
@@ -2426,8 +2432,13 @@ async function handleApproveForm(
           removeLineupSection(projectDir, sectionId);
         } else if (action === "scenes-generate") {
           if (!confirmSpend) throw new Error("Confirm the scene spend before Imagine draws.");
+          const imagine = await deskImagineDeps(projectDir);
           await drawBlueprintScenes(projectDir, {
             confirmed: true,
+            explore: exploreMore,
+            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+            ...(imagine.env === undefined ? {} : { env: imagine.env }),
+            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
             ...(sectionId.trim() === "" ? {} : { sectionId }),
           });
         } else if (action === "scene-approve") {
@@ -2435,11 +2446,22 @@ async function handleApproveForm(
           approveScene(projectDir, sectionId, candidate);
         } else if (action === "scene-tweak") {
           if (!confirmSpend) throw new Error("Confirm the tweak spend before Imagine draws.");
-          await tweakBlueprintScene(projectDir, sectionId, candidate, changes, { confirmed: true });
+          const imagine = await deskImagineDeps(projectDir);
+          await tweakBlueprintScene(projectDir, sectionId, candidate, changes, {
+            confirmed: true,
+            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+            ...(imagine.env === undefined ? {} : { env: imagine.env }),
+            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+          });
         } else if (action === "transitions-generate") {
           if (!confirmSpend) throw new Error("Confirm the transition spend before Imagine draws.");
+          const imagine = await deskImagineDeps(projectDir);
           await drawBlueprintTransitions(projectDir, {
             confirmed: true,
+            explore: exploreMore,
+            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+            ...(imagine.env === undefined ? {} : { env: imagine.env }),
+            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
             ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
             ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
           });
@@ -2450,8 +2472,13 @@ async function handleApproveForm(
           setSeamPrompt(projectDir, seamFrom, seamTo, changes);
         } else if (action === "transition-fallback") {
           chooseHandoverFallback(projectDir, seamFrom, seamTo);
+        } else if (action === "blueprint-export") {
+          exportBlueprintSpec(projectDir);
+          installBlueprintBuildQueue(projectDir);
         } else {
           exportBlueprintSpec(projectDir);
+          installBlueprintBuildQueue(projectDir);
+          await startSiteBuild(projectDir);
         }
       } catch (error: unknown) {
         const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That blueprint step did not save.";
@@ -2965,6 +2992,16 @@ async function handleGet(
   }
   if (pathname === "/api/session") {
     sendJson(req, res, 200, view());
+    return;
+  }
+  if (pathname === "/api/blueprint-capabilities") {
+    const imagine = await deskImagineDeps(projectDir);
+    const caps = await reportBlueprintCapabilities(projectDir, {
+      ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+      ...(imagine.env === undefined ? {} : { env: imagine.env }),
+      ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+    });
+    sendJson(req, res, 200, caps);
     return;
   }
   if (pathname.startsWith("/api/guide-job/")) {

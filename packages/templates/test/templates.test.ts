@@ -652,7 +652,7 @@ function runPnpm(cwd: string, args: string[]): Promise<void> {
       } catch (error) {
         last = error;
         const text = error instanceof Error ? error.message : "";
-        const locked = /EBUSY|EPERM|ENOTEMPTY|resource busy/i.test(text);
+        const locked = /EBUSY|EPERM|ENOTEMPTY|resource busy|Retry the same command/i.test(text);
         if (!locked || attempt === 3) break;
         await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
       }

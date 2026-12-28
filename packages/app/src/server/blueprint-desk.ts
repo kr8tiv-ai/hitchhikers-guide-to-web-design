@@ -4,7 +4,7 @@
  * until the owner picks.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   blueprintsReadyForExport,
@@ -13,6 +13,7 @@ import {
   estimateSceneBatch,
   estimateTransitionBatch,
   listOwnerReferences,
+  plannedBlueprintOutputs,
   readBlueprints,
   sceneApprovalHolds,
   seamApprovalHolds,
@@ -28,6 +29,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
   return `<section data-blueprint-desk>
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
+      <p data-imagine-connection>${escapeHtml(imagineConnectionLine(projectDir))}</p>
       ${renderReferences(projectDir, csrf, token)}
       ${renderLineup(projectDir, csrf)}
       ${renderScenes(projectDir, csrf, token, doc)}
@@ -118,22 +120,31 @@ function renderScenes(
   doc: ReturnType<typeof readBlueprints>,
 ): string {
   const quote = estimateSceneBatch(projectDir);
+  const planned = plannedBlueprintOutputs(projectDir);
   const hero = doc.sections[0];
   const heroLocked = hero !== undefined && sceneApprovalHolds(projectDir, hero);
-  const batchLabel = heroLocked ? "Draw scene options" : "Draw hero options";
+  const batchLabel = heroLocked ? "Quick Preview" : "Draw hero options";
   const wait = heroLocked
-    ? "Redrawing a locked hero keeps the approved picture until you pick again."
+    ? "Approved scenes stay locked. Quick Preview draws the remaining sections only."
     : "Later sections wait until the hero scene is locked, so that picture can travel as the first reference.";
   const blocks = doc.sections.map((section) => renderSceneSection(projectDir, csrf, token, section, heroLocked)).join("");
   return `<div data-blueprint-scenes>
       <h3>Scene options</h3>
       <p data-scene-quote>About $${quote.usd.toFixed(2)} for this scene batch. ${escapeHtml(quote.lines.join(" "))}</p>
+      <p data-preview-plan>Quick Preview plans ${planned.total} outputs for this lineup. Explore more keeps the full option set.</p>
       <p>${escapeHtml(wait)}</p>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scenes-generate" />
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
         <button class="hh-btn hh-btn--primary" type="submit">${batchLabel}</button>
+      </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="scenes-generate" />
+        <input type="hidden" name="explore" value="yes" />
+        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
       ${blocks}
     </div>`;
@@ -218,7 +229,14 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
           </select>
         </label>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
-        <button class="hh-btn hh-btn--primary" type="submit">Draw transition options</button>
+        <button class="hh-btn hh-btn--primary" type="submit">Quick Preview transitions</button>
+      </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="transitions-generate" />
+        <input type="hidden" name="explore" value="yes" />
+        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Explore more transitions</button>
       </form>
       ${blocks}
     </div>`;
@@ -288,7 +306,31 @@ function renderExport(projectDir: string, csrf: string): string {
         <input type="hidden" name="action" value="blueprint-export" />
         <button class="hh-btn hh-btn--primary" type="submit"${ready ? "" : " disabled"}>Export the build package</button>
       </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="blueprint-build" />
+        <button class="hh-btn hh-btn--primary" type="submit"${ready ? "" : " disabled"}>Build my website</button>
+      </form>
     </div>`;
+}
+
+function imagineConnectionLine(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "assets", "media.json");
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { api?: unknown; browser?: unknown };
+    if (raw.api === true && raw.browser === true) {
+      return "Signed-in Grok CLI first, then browser Imagine. Paid API generation is on only if those connections cannot run. Last-frame pins need the paid API.";
+    }
+    if (raw.api === true) {
+      return "Signed-in Grok CLI first. Paid API generation is on only if the CLI cannot run. Last-frame pins need the paid API.";
+    }
+    if (raw.browser === true) {
+      return "Signed-in Grok CLI first, then browser Imagine. Last-frame pins stay off. Paid API generation stays off.";
+    }
+  } catch {
+    // Default connection stays on the signed-in CLI.
+  }
+  return "Signed-in Grok CLI. Last-frame pins stay off. Paid API generation stays off until you choose it.";
 }
 
 function sketchSrc(rel: string): string {
