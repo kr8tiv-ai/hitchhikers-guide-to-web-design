@@ -39,11 +39,13 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
   const csrf = escapeHtml(token);
   const guided = isGuidedSampleProject(projectDir);
   const describeDone = readGuidedSampleState(projectDir)?.describeDone === true;
-  return `<section data-blueprint-desk>
+  return `<section class="hh-blueprint" data-blueprint-desk>
       ${renderGuidedSampleChrome(projectDir, token)}
+      <header class="hh-blueprint__intro">
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
       <p data-imagine-connection>${escapeHtml(guided ? "Guided sample stills. No Grok login, no API key, and no network." : imagineConnectionLine(projectDir))}</p>
+      </header>
       ${guided && !describeDone ? "" : renderNextAction(projectDir, csrf, guided)}
       ${renderModeAndPreflight(projectDir, csrf, doc)}
       ${renderTransitionMotion(csrf, doc)}
@@ -60,7 +62,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
 function renderNextAction(projectDir: string, csrf: string, guided = false): string {
   const next = blueprintNextAction(projectDir);
   const button = nextActionButton(next.stage, csrf, next.label, guided);
-  return `<div data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
+  return `<div class="hh-blueprint-next" data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
       <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
       <p>${escapeHtml(next.detail)}</p>
       ${button}
@@ -91,7 +93,7 @@ function renderTransitionMotion(csrf: string, doc: ReturnType<typeof readBluepri
     (preset) =>
       `<option value="${escapeHtml(preset.id)}"${doc.transitionMotion.preset === preset.id ? " selected" : ""}>${escapeHtml(preset.label)}</option>`,
   ).join("");
-  return `<div data-transition-motion>
+  return `<div class="hh-blueprint-panel" data-transition-motion>
       <h3>Transition Motion Style</h3>
       <p>Keep one motion grammar across the site, or give each seam its own direction.</p>
       <form method="post" action="/approve">
@@ -121,7 +123,7 @@ function renderReferences(projectDir: string, csrf: string, token: string): stri
     )
     .join("");
   const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=reference`;
-  return `<div data-blueprint-refs>
+  return `<div class="hh-blueprint-panel" data-blueprint-refs>
       <h3>Reference images</h3>
       <p>Mark each picture as inspiration, or as something that must appear.</p>
       <ul>${rows === "" ? "<li>None yet.</li>" : rows}</ul>
@@ -147,16 +149,19 @@ function renderLineup(projectDir: string, csrf: string): string {
   const doc = readBlueprints(projectDir);
   const items = doc.sections
     .map(
-      (section) => `<li data-lineup-section="${escapeHtml(section.id)}">
-        <strong>${escapeHtml(section.title)}</strong> (${escapeHtml(section.id)})
-        <form method="post" action="/approve">
+      (section) => `<li class="hh-lineup__item" data-lineup-section="${escapeHtml(section.id)}">
+        <div class="hh-lineup__head">
+          <strong>${escapeHtml(section.title)}</strong>
+          <span class="hh-lineup__id">${escapeHtml(section.id)}</span>
+        </div>
+        <form class="hh-lineup__move" method="post" action="/approve">
           <input type="hidden" name="csrf" value="${csrf}" />
           <input type="hidden" name="action" value="lineup-move" />
           <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
           <button class="hh-btn hh-btn--secondary" type="submit" name="direction" value="up">Up</button>
           <button class="hh-btn hh-btn--secondary" type="submit" name="direction" value="down">Down</button>
         </form>
-        <form method="post" action="/approve">
+        <form class="hh-lineup__edit" method="post" action="/approve">
           <input type="hidden" name="csrf" value="${csrf}" />
           <input type="hidden" name="action" value="lineup-update" />
           <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
@@ -164,7 +169,7 @@ function renderLineup(projectDir: string, csrf: string): string {
           <label>Purpose <input type="text" name="purpose" value="${escapeHtml(section.purpose)}" /></label>
           <button class="hh-btn hh-btn--secondary" type="submit">Save section</button>
         </form>
-        <form method="post" action="/approve">
+        <form class="hh-lineup__remove" method="post" action="/approve">
           <input type="hidden" name="csrf" value="${csrf}" />
           <input type="hidden" name="action" value="lineup-remove" />
           <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
@@ -173,10 +178,10 @@ function renderLineup(projectDir: string, csrf: string): string {
       </li>`,
     )
     .join("");
-  return `<div data-blueprint-lineup>
+  return `<div class="hh-blueprint-panel" data-blueprint-lineup>
       <h3>Section lineup</h3>
       <p>Order is the scroll order. The first section is the hero. Edit sections.md, or change the list here.</p>
-      <ol>${items}</ol>
+      <ol class="hh-lineup">${items}</ol>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="lineup-add" />
@@ -198,7 +203,7 @@ function renderModeAndPreflight(
   const paid = paidApiOptedIn(projectDir);
   const cost = guidedSampleCost(projectDir, paid, quote.usd);
   const modeLabel = doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick";
-  return `<div data-blueprint-mode>
+  return `<div class="hh-blueprint-panel" data-blueprint-mode>
       <h3>Imagine mode</h3>
       <p>Quick draws a lean preview. Studio draws the full option set. Cinematic draws more scene options at 720p. Explore more still expands one section or seam.</p>
       <form method="post" action="/approve">
@@ -209,7 +214,7 @@ function renderModeAndPreflight(
         <label><input type="radio" name="mode" value="cinematic"${doc.mode === "cinematic" ? " checked" : ""} /> Cinematic</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Save mode</button>
       </form>
-      <div data-preflight>
+      <div class="hh-preflight" data-preflight>
         <p data-preflight-mode>Mode: ${escapeHtml(modeLabel)}</p>
         <p data-preflight-hero>Hero candidates: ${plan.heroCandidates}</p>
         <p data-preflight-scenes>Dependent scene candidates: ${plan.dependentSceneCandidates}</p>
@@ -296,7 +301,7 @@ function renderCompareReview(
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this DESIGN.md rule</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Save as DESIGN.md rule</button>
       </form>`;
-  return `<div data-blueprint-compare>
+  return `<div class="hh-blueprint-panel" data-blueprint-compare>
       <h3>Blueprint compare</h3>
       ${pause?.reason === "comp-mismatch" ? `<p data-comp-mismatch>${escapeHtml(summary)}</p>` : ""}
       ${latest === undefined ? "" : `<p data-compare-dimensions>Dimensions: ${escapeHtml(formatDimensions(latest.dimensions))}</p>`}
@@ -392,12 +397,12 @@ function findCompareFile(projectDir: string, sectionId: string, promptId: string
 function renderVisualIdentity(projectDir: string): string {
   const identity = readVisualIdentity(projectDir);
   if (identity === null || !visualIdentityHolds(projectDir)) {
-    return `<div data-visual-identity>
+    return `<div class="hh-blueprint-panel" data-visual-identity>
       <h3>Visual identity</h3>
       <p>The visual identity is written after the hero scene is approved.</p>
     </div>`;
   }
-  return `<div data-visual-identity>
+  return `<div class="hh-blueprint-panel hh-identity" data-visual-identity>
       <h3>Visual identity</h3>
       <p data-visual-identity-hash>sha256:${escapeHtml(identity.sha256)}</p>
       <p>Hero: ${escapeHtml(identity.sourceHeroFile)}</p>
@@ -426,7 +431,7 @@ function renderScenes(
     ? "Approved scenes stay locked. This mode draws the remaining sections only."
     : "Later sections wait until the hero scene is locked, so that picture can travel as the first reference.";
   const blocks = doc.sections.map((section) => renderSceneSection(projectDir, csrf, token, section, heroLocked)).join("");
-  return `<div data-blueprint-scenes>
+  return `<div class="hh-blueprint-panel" data-blueprint-scenes>
       <h3>Scene options</h3>
       <p data-scene-quote>${escapeHtml(sceneCostLine(projectDir, quote.usd, quote.lines))}</p>
       <p>${escapeHtml(wait)}</p>
@@ -434,7 +439,7 @@ function renderScenes(
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scenes-generate" />
         ${spendConfirm(projectDir, "I confirm this spend")}
-        <button class="hh-btn hh-btn--primary" type="submit">${batchLabel}</button>
+        <button class="hh-btn hh-btn--secondary" type="submit">${batchLabel}</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -461,10 +466,12 @@ function renderSceneSection(
   const cards = section.candidates
     .map((candidate, index) => {
       const checked = section.approved?.from === candidate.file ? " checked" : "";
-      return `<label data-scene-option="${escapeHtml(candidate.file)}">
+      return `<label class="hh-scene-option" data-scene-option="${escapeHtml(candidate.file)}">
         <img src="${sketchSrc(candidate.file)}" alt="${escapeHtml(`${section.title} option ${index + 1}`)}" />
-        <input type="radio" name="candidate" value="${escapeHtml(candidate.file)}"${checked} />
-        Option ${index + 1}
+        <span class="hh-scene-option__pick">
+          <input type="radio" name="candidate" value="${escapeHtml(candidate.file)}"${checked} />
+          Option ${index + 1}
+        </span>
       </label>`;
     })
     .join("");
@@ -490,15 +497,17 @@ function renderSceneSection(
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>`;
   const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=scene&section=${encodeURIComponent(section.id)}`;
-  return `<article data-scene-section="${escapeHtml(section.id)}">
-      <h4>${escapeHtml(section.title)}</h4>
-      <p data-scene-status>${escapeHtml(status)}</p>
+  return `<article class="hh-blueprint-card" data-scene-section="${escapeHtml(section.id)}">
+      <div class="hh-blueprint-card__head">
+        <h4>${escapeHtml(section.title)}</h4>
+        <p class="hh-blueprint-status" data-scene-status>${escapeHtml(status)}</p>
+      </div>
       ${draw}
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scene-approve" />
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
-        ${cards}
+        <div class="hh-scene-options">${cards}</div>
         <button class="hh-btn hh-btn--primary" type="submit"${section.candidates.length === 0 ? " disabled" : ""}>Use this scene</button>
       </form>
       ${
@@ -638,7 +647,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
   if (doc.seams.length === 0) return "";
   const quote = estimateTransitionBatch(projectDir);
   const blocks = doc.seams.map((seam) => renderSeam(projectDir, csrf, seam)).join("");
-  return `<div data-blueprint-seams>
+  return `<div class="hh-blueprint-panel" data-blueprint-seams>
       <h3>Transition options</h3>
       <p data-transition-quote>${escapeHtml(sceneCostLine(projectDir, quote.usd, quote.lines))}</p>
       <form method="post" action="/approve">
@@ -651,7 +660,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
           </select>
         </label>
         ${spendConfirm(projectDir, "I confirm this spend")}
-        <button class="hh-btn hh-btn--primary" type="submit">Draw ${doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick"} transitions</button>
+        <button class="hh-btn hh-btn--secondary" type="submit">Draw ${doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick"} transitions</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -673,16 +682,20 @@ function renderSeam(
   const status = approved ? (seam.approved?.kind === "handover" ? "Handover" : "Approved") : seam.candidates.length === 0 ? "Waiting" : "Ready to pick";
   const cards = seam.candidates
     .map(
-      (candidate, index) => `<label data-transition-option="${escapeHtml(candidate.file)}">
+      (candidate, index) => `<label class="hh-seam-option" data-transition-option="${escapeHtml(candidate.file)}">
         <video src="${sketchSrc(candidate.file)}" controls muted playsinline></video>
-        <input type="radio" name="candidate" value="${escapeHtml(candidate.file)}" />
-        Option ${index + 1}
+        <span class="hh-scene-option__pick">
+          <input type="radio" name="candidate" value="${escapeHtml(candidate.file)}" />
+          Option ${index + 1}
+        </span>
       </label>`,
     )
     .join("");
-  return `<article data-seam="${escapeHtml(`${seam.from}-${seam.to}`)}">
-      <h4>${escapeHtml(seam.from)} to ${escapeHtml(seam.to)}</h4>
-      <p data-seam-status>${escapeHtml(status)}</p>
+  return `<article class="hh-blueprint-card" data-seam="${escapeHtml(`${seam.from}-${seam.to}`)}">
+      <div class="hh-blueprint-card__head">
+        <h4>${escapeHtml(seam.from)} to ${escapeHtml(seam.to)}</h4>
+        <p class="hh-blueprint-status" data-seam-status>${escapeHtml(status)}</p>
+      </div>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="transitions-generate" />
@@ -707,7 +720,7 @@ function renderSeam(
         <input type="hidden" name="action" value="transition-approve" />
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
-        ${cards}
+        <div class="hh-seam-options">${cards}</div>
         <button class="hh-btn hh-btn--primary" type="submit"${seam.candidates.length === 0 ? " disabled" : ""}>Use this transition</button>
       </form>
       ${
@@ -765,7 +778,7 @@ function renderSeam(
 function renderExport(projectDir: string, csrf: string): string {
   const ready = blueprintsReadyForExport(projectDir);
   const exported = existsSync(path.join(projectDir, "spec", "SPEC.md"));
-  return `<div data-blueprint-export>
+  return `<div class="hh-blueprint-panel" data-blueprint-export>
       <h3>Grok Build package</h3>
       <p>${exported ? "spec/SPEC.md is written." : ready ? "Every scene and seam is locked." : "Lock every scene and seam first."}</p>
       <form method="post" action="/approve">

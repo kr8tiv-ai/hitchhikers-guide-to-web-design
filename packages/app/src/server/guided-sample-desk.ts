@@ -15,7 +15,7 @@ import {
 } from "../guided-sample.ts";
 
 export function renderGuidedSampleOffer(token: string): string {
-  return `<div class="hh-empty" data-guided-sample-offer>
+  return `<div class="hh-empty hh-guided-offer" data-guided-sample-offer>
       <p class="hh-small">Walk the whole V1 path on Mostly Towels. No Grok login, no API key, no network, and $0 spend.</p>
       <form method="post" action="/api/project/guided-sample" class="hh-save-open" data-guided-sample-start>
         <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
@@ -26,7 +26,7 @@ export function renderGuidedSampleOffer(token: string): string {
 
 export function renderGuidedSampleChrome(projectDir: string, token: string): string {
   if (!isGuidedSampleProject(projectDir)) {
-    return `<div data-guided-sample-entry>
+    return `<div class="hh-guided-entry" data-guided-sample-entry>
       <p>${escapeHtml(GUIDED_SAMPLE_MODE)}</p>
       <form method="post" action="/api/project/guided-sample">
         <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
@@ -39,9 +39,9 @@ export function renderGuidedSampleChrome(projectDir: string, token: string): str
   const brief = readBrief(projectDir);
   const identity = visualIdentityHolds(projectDir) ? readVisualIdentity(projectDir) : null;
   const previewReady = state?.previewReady === true && existsSync(path.join(projectDir, "dist", "index.html"));
-  return `<section data-guided-sample data-guided-stage="${escapeHtml(stage)}">
-      <p data-guided-sample-mode>${escapeHtml(GUIDED_SAMPLE_MODE)}</p>
-      <ol data-guided-steps>
+  return `<section class="hh-guided" data-guided-sample data-guided-stage="${escapeHtml(stage)}">
+      <p class="hh-guided__mode" data-guided-sample-mode>${escapeHtml(GUIDED_SAMPLE_MODE)}</p>
+      <ol class="hh-guided__steps" data-guided-steps>
         ${stepItem("describe", stage)}
         ${stepItem("imagine", stage)}
         ${stepItem("approve", stage)}
@@ -74,10 +74,10 @@ export function guidedStage(projectDir: string): "describe" | "imagine" | "appro
 }
 
 function renderDescribe(token: string, brief: string): string {
-  return `<div data-guided-describe>
+  return `<div class="hh-guided__describe" data-guided-describe>
       <h3>Describe</h3>
       <p>Mostly Towels is already described. Read the brief, then continue to Imagine.</p>
-      <pre data-guided-brief>${escapeHtml(brief)}</pre>
+      <pre class="hh-guided__brief" data-guided-brief>${escapeHtml(brief)}</pre>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
         <input type="hidden" name="action" value="guided-describe" />
@@ -108,11 +108,11 @@ function renderPreview(projectDir: string, token: string): string {
       </article>`;
     })
     .join("");
-  return `<div data-guided-preview>
+  return `<div class="hh-guided__preview" data-guided-preview>
       <h3>Preview</h3>
       <p>Side-by-side blueprint and built section, then the live Mostly Towels site.</p>
       ${pairs}
-      <iframe data-guided-preview-frame title="Mostly Towels preview" src="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}" width="960" height="540"></iframe>
+      <iframe class="hh-guided__frame" data-guided-preview-frame title="Mostly Towels preview" src="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}"></iframe>
       <p><a class="hh-btn hh-btn--secondary" href="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}" target="_blank" rel="noreferrer">Open the live preview</a></p>
       <form method="post" action="/api/project/guided-sample-exit">
         <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
@@ -130,7 +130,8 @@ function stepItem(id: string, current: string): string {
     preview: "Preview",
   };
   const on = id === current ? ' aria-current="step"' : "";
-  return `<li data-guided-step="${id}"${on}>${labels[id] ?? id}</li>`;
+  const currentClass = id === current ? " is-current" : "";
+  return `<li class="hh-guided__step${currentClass}" data-guided-step="${id}"${on}>${labels[id] ?? id}</li>`;
 }
 
 function readBrief(projectDir: string): string {

@@ -127,8 +127,10 @@ textarea {
   gap: var(--space-6);
 }
 
-.hh-read--board {
-  max-width: 72rem;
+.hh-read--board,
+.hh-read:has([data-blueprint-desk]),
+.hh-read:has([data-guided-sample]) {
+  max-width: min(72rem, 100%);
 }
 
 .hh-routes {
@@ -882,6 +884,355 @@ textarea {
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
+
+/* Spec 024. Blueprint desk, guided sample, compare, and variation pickers. */
+.hh-blueprint {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.hh-blueprint__intro,
+.hh-blueprint-panel,
+.hh-blueprint-card,
+.hh-blueprint-next,
+.hh-guided,
+.hh-guided-entry {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hh-blueprint__intro h2,
+.hh-blueprint-panel h3,
+.hh-blueprint-card h4,
+.hh-guided h3 {
+  margin: 0;
+  text-wrap: balance;
+}
+
+.hh-blueprint__intro p,
+.hh-blueprint-panel > p,
+.hh-blueprint-card > p,
+.hh-guided p {
+  margin: 0;
+}
+
+.hh-blueprint-panel,
+.hh-blueprint-card,
+.hh-guided,
+.hh-guided-entry {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  background: var(--color-plate);
+}
+
+.hh-blueprint-next {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-line-strong);
+  border-left: var(--spine) solid var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
+}
+
+.hh-blueprint-next [data-blueprint-next-label] {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--type-title);
+  letter-spacing: -0.02em;
+}
+
+.hh-blueprint form,
+.hh-guided form,
+.hh-guided-entry form {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hh-blueprint .hh-btn,
+.hh-guided .hh-btn,
+.hh-guided-entry .hh-btn {
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
+}
+
+.hh-blueprint-next .hh-btn,
+.hh-blueprint-card form:has(.hh-scene-options) .hh-btn--primary,
+.hh-blueprint-card form:has(.hh-seam-options) .hh-btn--primary {
+  justify-self: stretch;
+  width: 100%;
+}
+
+.hh-blueprint label,
+.hh-guided label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hh-blueprint label:has(> input[type="checkbox"]),
+.hh-blueprint label:has(> input[type="radio"]),
+.hh-guided label:has(> input[type="checkbox"]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.hh-blueprint input[type="text"],
+.hh-blueprint input[type="file"],
+.hh-blueprint select,
+.hh-blueprint textarea,
+.hh-guided input[type="text"],
+.hh-guided textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-field);
+  color: var(--color-ink);
+}
+
+.hh-blueprint textarea,
+.hh-guided textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.hh-blueprint input[type="radio"],
+.hh-blueprint input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--color-accent);
+}
+
+.hh-preflight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.hh-preflight p {
+  margin: 0;
+}
+
+.hh-identity {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hh-lineup {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hh-lineup__item {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.hh-lineup__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hh-lineup__id {
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-size: var(--type-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hh-blueprint .hh-lineup__move {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.hh-blueprint-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hh-blueprint-status {
+  margin: 0;
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hh-scene-options,
+.hh-seam-options,
+.hh-compare-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.hh-scene-option,
+.hh-seam-option {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.hh-scene-option img,
+.hh-seam-option video,
+.hh-compare-pair img,
+.hh-tweak-preview img,
+[data-scene-option] img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: var(--color-line);
+}
+
+.hh-scene-option__pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.hh-scene-option:has(input:checked),
+.hh-seam-option:has(input:checked),
+.hh-blueprint-pick:has(input:checked) {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.hh-compare-pair figure {
+  margin: 0;
+  min-width: 0;
+}
+
+.hh-compare-pair figcaption {
+  margin-top: var(--space-2);
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-size: var(--type-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hh-guided__mode {
+  color: var(--color-muted);
+}
+
+.hh-guided__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hh-guided__step {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-line);
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+
+.hh-guided__step.is-current,
+.hh-guided__step[aria-current="step"] {
+  border-color: var(--color-accent);
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+}
+
+.hh-guided__brief {
+  margin: 0;
+  max-height: 16rem;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hh-guided__frame {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  min-height: 16rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.hh-guided-offer {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (min-width: 40rem) {
+  .hh-preflight {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hh-scene-options,
+  .hh-seam-options,
+  .hh-compare-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hh-lineup__item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .hh-lineup__edit,
+  .hh-lineup__remove {
+    grid-column: 1 / -1;
+  }
+}
+
 
 .hh-table-wrap {
   min-width: 0;
