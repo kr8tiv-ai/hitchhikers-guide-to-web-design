@@ -7,7 +7,7 @@
 import { pathToFileURL } from "node:url";
 import { packagedModule } from "../packaged-dir.ts";
 import type { SpawnLike } from "../ai/grok-cli.ts";
-import type { TransitionResolution } from "./scene-blueprints.ts";
+import type { BlueprintMode, TransitionResolution } from "./scene-blueprints.ts";
 
 export interface BlueprintDrawDeps {
   key?: string;
@@ -21,6 +21,7 @@ export interface BlueprintDrawDeps {
   from?: string;
   to?: string;
   explore?: boolean;
+  mode?: BlueprintMode;
   spawn?: SpawnLike;
   browserDriver?: {
     submitStill(prompt: string): Promise<{ bytes: Uint8Array } | { handsBack: string }>;
@@ -35,10 +36,13 @@ export interface BlueprintQuoteView {
 }
 
 interface DrawModule {
-  quoteSceneBatch(projectDir: string, options?: { sceneOptions?: number; sectionId?: string }): BlueprintQuoteView;
+  quoteSceneBatch(
+    projectDir: string,
+    options?: { sceneOptions?: number; sectionId?: string; explore?: boolean },
+  ): BlueprintQuoteView;
   quoteTransitionBatch(
     projectDir: string,
-    options?: { resolution?: TransitionResolution; from?: string; to?: string },
+    options?: { resolution?: TransitionResolution; from?: string; to?: string; explore?: boolean },
   ): BlueprintQuoteView;
   quoteSceneTweak(projectDir: string, sectionId: string, candidateFile: string): BlueprintQuoteView;
   generateSceneBatch(projectDir: string, deps?: BlueprintDrawDeps): Promise<unknown>;
@@ -58,7 +62,7 @@ interface DrawModule {
 
 export async function quoteBlueprintScenes(
   projectDir: string,
-  options: { sceneOptions?: number; sectionId?: string } = {},
+  options: { sceneOptions?: number; sectionId?: string; explore?: boolean } = {},
 ): Promise<BlueprintQuoteView> {
   const draw = await loadDraw();
   return draw.quoteSceneBatch(projectDir, options);
@@ -66,7 +70,7 @@ export async function quoteBlueprintScenes(
 
 export async function quoteBlueprintTransitions(
   projectDir: string,
-  options: { resolution?: TransitionResolution; from?: string; to?: string } = {},
+  options: { resolution?: TransitionResolution; from?: string; to?: string; explore?: boolean } = {},
 ): Promise<BlueprintQuoteView> {
   const draw = await loadDraw();
   return draw.quoteTransitionBatch(projectDir, options);

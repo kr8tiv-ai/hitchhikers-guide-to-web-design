@@ -963,6 +963,7 @@ hh assets import --project <dir> --file <path>
 hh imagine status --project <dir>
 hh imagine refs add --project <dir> --file <path> --role inspiration|verbatim
 hh imagine lineup --project <dir>
+hh imagine mode --project <dir> --mode quick|studio|cinematic
 hh imagine scenes quote|generate --project <dir>
 hh imagine scenes generate --project <dir> --yes
 hh imagine transitions quote|generate --project <dir>
@@ -970,7 +971,7 @@ hh imagine transitions generate --project <dir> --yes
 hh imagine export --project <dir>
 ```
 
-`--project` is required. Scene and transition draws print a cost estimate and refuse until `--yes`. The hero is drawn first. Later sections wait until that hero is locked. Approvals stay manual. The export writes `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, and numbered prompts for Grok Build. The key stays in `XAI_API_KEY` or the OS keychain. [docs/imagine-blueprints.md](docs/imagine-blueprints.md) is the full path.
+`--project` is required. Scene and transition draws print a cost estimate and refuse until `--yes`. Quick, Studio, and Cinematic change how many options Imagine draws. The hero is drawn first. Later sections wait until that hero is locked. Approvals stay manual. The export writes `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, and numbered prompts for Grok Build. The key stays in `XAI_API_KEY` or the OS keychain. [docs/imagine-blueprints.md](docs/imagine-blueprints.md) is the full path.
 
 ### hh tools
 

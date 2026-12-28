@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { writeDesignLock, writeSectionLineup } from "@hitchhiker/engine";
+import {
+  addSceneCandidateBytes,
+  approveScene,
+  setBlueprintMode,
+  writeDesignLock,
+  writeSectionLineup,
+} from "@hitchhiker/engine";
 import { renderBlueprintDesk } from "../src/server/blueprint-desk.ts";
 
 test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
@@ -26,11 +32,54 @@ test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   assert.match(html, /Signed-in Grok CLI/);
   assert.match(html, /Last-frame pins stay off/);
   assert.match(html, /Paid API generation stays off/);
-  assert.match(html, /Quick Preview/);
+  assert.match(html, /Quick/);
+  assert.match(html, /Studio/);
+  assert.match(html, /Cinematic/);
+  assert.match(html, /Hero candidates: 4/);
+  assert.match(html, /Dependent scene candidates: 1/);
+  assert.match(html, /Transition clips: 1/);
+  assert.match(html, /Total outputs: 6/);
+  assert.match(html, /\$0 API cost \(Grok subscription\)/);
+  assert.match(html, /signed-in Grok CLI/);
+  assert.match(html, /browser handoff off/);
+  assert.match(html, /paid API off/);
+  assert.match(html, /visual identity is written after the hero scene is approved/);
   assert.match(html, /Draw this section/);
   assert.match(html, /Add section/);
   assert.match(html, /Use a designed handover/);
   assert.match(html, /Draw this seam/);
   assert.match(html, /Export the build package/);
   assert.equal(html.includes("XAI_API_KEY"), false);
+  assert.equal(html.includes("Quick Preview"), false);
+
+  setBlueprintMode(dir, "studio");
+  const studio = renderBlueprintDesk(dir, "token");
+  assert.match(studio, /Mode: Studio/);
+  assert.match(studio, /Dependent scene candidates: 4/);
+  assert.match(studio, /Transition clips: 3/);
+  assert.match(studio, /Total outputs: 11/);
+
+  const uploaded = addSceneCandidateBytes(dir, "hero", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ".png");
+  approveScene(dir, "hero", uploaded.file, "2026-12-27T12:00:00.000Z");
+  const locked = renderBlueprintDesk(dir, "token");
+  assert.match(locked, /data-visual-identity-hash/);
+  assert.match(locked, /Palette:/);
+  assert.match(locked, /Lighting:/);
+  assert.match(locked, /Approved scenes skipped: 1/);
+});
+
+test("paid API preflight shows an estimated API cost only after opt-in", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-paid-"));
+  mkdirSync(path.join(dir, ".hitchhiker", "assets"), { recursive: true });
+  writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n", "utf8");
+  writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+  writeSectionLineup(dir, [
+    { id: "hero", title: "Hero", purpose: "Open" },
+    { id: "path", title: "Path", purpose: "Walk" },
+  ]);
+  writeFileSync(path.join(dir, ".hitchhiker", "assets", "media.json"), `${JSON.stringify({ api: true })}\n`);
+  const html = renderBlueprintDesk(dir, "token");
+  assert.match(html, /Estimated API cost: \$/);
+  assert.match(html, /paid API opted in/);
+  assert.equal(html.includes("$0 API cost (Grok subscription)"), false);
 });

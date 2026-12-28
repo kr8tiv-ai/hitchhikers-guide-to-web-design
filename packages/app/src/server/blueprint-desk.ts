@@ -10,14 +10,18 @@ import {
   blueprintsReadyForExport,
   designLockMatches,
   ensureSectionLineup,
+  estimatePreflightCost,
   estimateSceneBatch,
   estimateTransitionBatch,
   listOwnerReferences,
-  plannedBlueprintOutputs,
+  paidApiOptedIn,
+  preflightBlueprintPlan,
   readBlueprints,
+  readVisualIdentity,
   sceneApprovalHolds,
   seamApprovalHolds,
   syncBlueprintLineup,
+  visualIdentityHolds,
 } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
 
@@ -30,6 +34,8 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
       <p data-imagine-connection>${escapeHtml(imagineConnectionLine(projectDir))}</p>
+      ${renderModeAndPreflight(projectDir, csrf, doc)}
+      ${renderVisualIdentity(projectDir)}
       ${renderReferences(projectDir, csrf, token)}
       ${renderLineup(projectDir, csrf)}
       ${renderScenes(projectDir, csrf, token, doc)}
@@ -113,6 +119,62 @@ function renderLineup(projectDir: string, csrf: string): string {
     </div>`;
 }
 
+function renderModeAndPreflight(
+  projectDir: string,
+  csrf: string,
+  doc: ReturnType<typeof readBlueprints>,
+): string {
+  const plan = preflightBlueprintPlan(projectDir);
+  const quote = estimatePreflightCost(projectDir);
+  const paid = paidApiOptedIn(projectDir);
+  const cost = paid ? `Estimated API cost: $${quote.usd.toFixed(2)}` : "$0 API cost (Grok subscription)";
+  const modeLabel = doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick";
+  return `<div data-blueprint-mode>
+      <h3>Imagine mode</h3>
+      <p>Quick draws a lean preview. Studio draws the full option set. Cinematic draws more scene options at 720p. Explore more still expands one section or seam.</p>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="blueprint-mode" />
+        <label><input type="radio" name="mode" value="quick"${doc.mode === "quick" ? " checked" : ""} /> Quick</label>
+        <label><input type="radio" name="mode" value="studio"${doc.mode === "studio" ? " checked" : ""} /> Studio</label>
+        <label><input type="radio" name="mode" value="cinematic"${doc.mode === "cinematic" ? " checked" : ""} /> Cinematic</label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Save mode</button>
+      </form>
+      <div data-preflight>
+        <p data-preflight-mode>Mode: ${escapeHtml(modeLabel)}</p>
+        <p data-preflight-hero>Hero candidates: ${plan.heroCandidates}</p>
+        <p data-preflight-scenes>Dependent scene candidates: ${plan.dependentSceneCandidates}</p>
+        <p data-preflight-clips>Transition clips: ${plan.transitionClips}</p>
+        <p data-preflight-total>Total outputs: ${plan.total}</p>
+        <p data-preflight-skip>Approved scenes skipped: ${plan.skippedApprovedScenes}. Approved seams skipped: ${plan.skippedApprovedSeams}.</p>
+        <p data-preflight-provider>${escapeHtml(providerStatusLine(projectDir))}</p>
+        <p data-preflight-cost>${escapeHtml(cost)}</p>
+      </div>
+    </div>`;
+}
+
+function renderVisualIdentity(projectDir: string): string {
+  const identity = readVisualIdentity(projectDir);
+  if (identity === null || !visualIdentityHolds(projectDir)) {
+    return `<div data-visual-identity>
+      <h3>Visual identity</h3>
+      <p>The visual identity is written after the hero scene is approved.</p>
+    </div>`;
+  }
+  return `<div data-visual-identity>
+      <h3>Visual identity</h3>
+      <p data-visual-identity-hash>sha256:${escapeHtml(identity.sha256)}</p>
+      <p>Hero: ${escapeHtml(identity.sourceHeroFile)}</p>
+      <p>Palette: ${escapeHtml(identity.palette.join(", "))}</p>
+      <p>Lighting: ${escapeHtml(identity.lighting)}</p>
+      <p>Materials: ${escapeHtml(identity.materials)}</p>
+      <p>Camera: ${escapeHtml(identity.camera)}</p>
+      <p>Motion: ${escapeHtml(identity.motion)}</p>
+      <p>Texture: ${escapeHtml(identity.texture)}</p>
+      <p>Contrast: ${escapeHtml(identity.contrast)}</p>
+    </div>`;
+}
+
 function renderScenes(
   projectDir: string,
   csrf: string,
@@ -120,18 +182,17 @@ function renderScenes(
   doc: ReturnType<typeof readBlueprints>,
 ): string {
   const quote = estimateSceneBatch(projectDir);
-  const planned = plannedBlueprintOutputs(projectDir);
   const hero = doc.sections[0];
   const heroLocked = hero !== undefined && sceneApprovalHolds(projectDir, hero);
-  const batchLabel = heroLocked ? "Quick Preview" : "Draw hero options";
+  const modeLabel = doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick";
+  const batchLabel = heroLocked ? `Draw ${modeLabel} scenes` : "Draw hero options";
   const wait = heroLocked
-    ? "Approved scenes stay locked. Quick Preview draws the remaining sections only."
+    ? "Approved scenes stay locked. This mode draws the remaining sections only."
     : "Later sections wait until the hero scene is locked, so that picture can travel as the first reference.";
   const blocks = doc.sections.map((section) => renderSceneSection(projectDir, csrf, token, section, heroLocked)).join("");
   return `<div data-blueprint-scenes>
       <h3>Scene options</h3>
-      <p data-scene-quote>About $${quote.usd.toFixed(2)} for this scene batch. ${escapeHtml(quote.lines.join(" "))}</p>
-      <p data-preview-plan>Quick Preview plans ${planned.total} outputs for this lineup. Explore more keeps the full option set.</p>
+      <p data-scene-quote>${escapeHtml(sceneCostLine(projectDir, quote.usd, quote.lines))}</p>
       <p>${escapeHtml(wait)}</p>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -178,9 +239,17 @@ function renderSceneSection(
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scenes-generate" />
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
-        <p>About $${(quote?.usd ?? 0).toFixed(2)} to draw this section.</p>
+        <p>${escapeHtml(sceneCostLine(projectDir, quote?.usd ?? 0, quote?.lines ?? []))}</p>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this section spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this section</button>
+      </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="scenes-generate" />
+        <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
+        <input type="hidden" name="explore" value="yes" />
+        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this section spend</label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>`;
   const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=scene&section=${encodeURIComponent(section.id)}`;
   return `<article data-scene-section="${escapeHtml(section.id)}">
@@ -218,7 +287,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
   const blocks = doc.seams.map((seam) => renderSeam(projectDir, csrf, seam)).join("");
   return `<div data-blueprint-seams>
       <h3>Transition options</h3>
-      <p data-transition-quote>About $${quote.usd.toFixed(2)} for this transition batch. ${escapeHtml(quote.lines.join(" "))}</p>
+      <p data-transition-quote>${escapeHtml(sceneCostLine(projectDir, quote.usd, quote.lines))}</p>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="transitions-generate" />
@@ -229,7 +298,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
           </select>
         </label>
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
-        <button class="hh-btn hh-btn--primary" type="submit">Quick Preview transitions</button>
+        <button class="hh-btn hh-btn--primary" type="submit">Draw ${doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick"} transitions</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -268,6 +337,15 @@ function renderSeam(
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this seam</button>
+      </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="transitions-generate" />
+        <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
+        <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
+        <input type="hidden" name="explore" value="yes" />
+        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -314,6 +392,20 @@ function renderExport(projectDir: string, csrf: string): string {
     </div>`;
 }
 
+function providerStatusLine(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "assets", "media.json");
+  let browser = "off";
+  let api = "off";
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { api?: unknown; browser?: unknown };
+    if (raw.browser === true) browser = "on";
+    if (raw.api === true) api = "opted in";
+  } catch {
+    // Default connection stays on the signed-in CLI.
+  }
+  return `Provider: signed-in Grok CLI; browser handoff ${browser}; paid API ${api}. ${imagineConnectionLine(projectDir)}`;
+}
+
 function imagineConnectionLine(projectDir: string): string {
   const file = path.join(projectDir, ".hitchhiker", "assets", "media.json");
   try {
@@ -331,6 +423,13 @@ function imagineConnectionLine(projectDir: string): string {
     // Default connection stays on the signed-in CLI.
   }
   return "Signed-in Grok CLI. Last-frame pins stay off. Paid API generation stays off until you choose it.";
+}
+
+function sceneCostLine(projectDir: string, usd: number, lines: readonly string[]): string {
+  if (paidApiOptedIn(projectDir)) {
+    return `Estimated API cost: $${usd.toFixed(2)}. ${lines.join(" ")}`;
+  }
+  return "$0 API cost (Grok subscription)";
 }
 
 function sketchSrc(rel: string): string {

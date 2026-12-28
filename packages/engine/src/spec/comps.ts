@@ -10,7 +10,10 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig, saveConfig, type MotionRefConfig } from "../config.ts";
+import { motionCacheHit, motionClipInputHash, rememberMotionCache } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
+import { readBlueprints } from "./scene-blueprints.ts";
+import { visualIdentityPromptBlock } from "./visual-identity.ts";
 import {
   buildMotionClipPrompt,
   choreographyFor,
@@ -571,18 +574,41 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
   const easing = easingFeel(designMd);
   for (const item of led) {
     if (providerDown || used >= settings.max) break;
-    const prompt = buildMotionClipPrompt({
-      index: item.index,
-      count: item.count,
-      recipe: item.recipe,
-      kind: item.kind,
-      easing,
-    });
+    const identity = visualIdentityPromptBlock(projectDir);
+    const prompt = [
+      buildMotionClipPrompt({
+        index: item.index,
+        count: item.count,
+        recipe: item.recipe,
+        kind: item.kind,
+        easing,
+      }),
+      identity,
+    ]
+      .filter((line) => line !== "")
+      .join("\n");
     const rel = motionClipRel(item.page.route, item.id);
     const abs = absFromRel(projectDir, rel);
     const promptAbs = absFromRel(projectDir, motionPromptRel(rel));
-    if (alreadyDrawn(abs, promptAbs, prompt)) {
+    const sourceFile = compRenderRel(item.page.route, "desktop");
+    const inputHash = motionClipInputHash({
+      projectDir,
+      prompt,
+      sourceFile,
+      model: settings.model,
+      seconds: settings.seconds,
+      resolution: settings.resolution,
+      mode: readBlueprints(projectDir).mode,
+    });
+    const cacheKey = `${item.page.route}:${item.id}`;
+    if (motionApprovalHolds(projectDir, item.page.route, item.id)) {
       rememberMotion(projectDir, item.page, item.id, rel);
+      used += 1;
+      continue;
+    }
+    if (motionCacheHit(projectDir, cacheKey, inputHash, rel) || alreadyDrawn(abs, promptAbs, prompt)) {
+      rememberMotion(projectDir, item.page, item.id, rel);
+      rememberMotionCache(projectDir, cacheKey, inputHash);
       used += 1;
       continue;
     }
@@ -669,6 +695,7 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       writeFileSync(abs, bytes);
       writeFileSync(promptAbs, prompt, "utf8");
       rememberMotion(projectDir, item.page, item.id, rel);
+      rememberMotionCache(projectDir, cacheKey, inputHash);
       await clearMotionJob(projectDir, renderKey);
       written.push(rel);
       used += 1;
@@ -1612,6 +1639,13 @@ function readMotionMarkdown(projectDir: string): string {
 
 function motionPromptRel(clipRel: string): string {
   return clipRel.replace(/\.mp4$/i, ".prompt.txt");
+}
+
+function motionApprovalHolds(projectDir: string, route: string, sectionId: string): boolean {
+  const page = readDoc(projectDir).pages.find((item) => sameRoute(item.route, route));
+  const section = page?.sections.find((item) => item.id === sectionId);
+  if (section === undefined) return false;
+  return motionApprovalMatches(projectDir, section);
 }
 
 function motionApprovalMatches(projectDir: string, section: CompSection): boolean {

@@ -15,6 +15,9 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 - `hh doctor` names the Imagine path that would draw comps. The default sentence is the Grok sign-in. A key in `XAI_API_KEY` or the OS keychain adds that the API is ready, and the key is not printed.
 - [docs/secrets.md](docs/secrets.md) says where that key lives, and that the desk settings checkbox does not turn the API path on. The switch is `"api": true` in `.hitchhiker/assets/media.json`.
 - [docs/imagine-blueprints.md](docs/imagine-blueprints.md) describes scene options, transition clips, and the `spec/` package for Grok Build. `hh imagine` quotes a paid batch and waits for `--yes`.
+- The blueprint desk and `hh imagine` offer Quick, Studio, and Cinematic, with a pre-flight count and a subscription or opted-in API cost. Explore more still expands one section or seam.
+- Motion clips, transition previews, and the exported build package reuse content hashes when their inputs are unchanged. Cache invalidation never deletes owner uploads or approved candidates.
+- Approving the hero writes `.hitchhiker/visual-identity.json`. Later scene, seam, motion, and export prompts carry that identity.
 
 ## 0.1.0
 

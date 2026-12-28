@@ -6,6 +6,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { invalidateBlueprintCache, paidApiOptedIn } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences, rankedOwnerReferenceFiles } from "./owner-references.ts";
 import { REFERENCE_IMAGE_EXTENSIONS, sha256File } from "./reference-shots.ts";
@@ -16,6 +17,7 @@ import {
   readSectionLineup,
   type LineupSection,
 } from "./section-lineup.ts";
+import { persistVisualIdentity, readVisualIdentity, visualIdentityHolds } from "./visual-identity.ts";
 
 export const BLUEPRINTS_REL = ".hitchhiker/blueprints.json";
 export const SCENE_OPTIONS_DEFAULT = 4;
@@ -23,11 +25,33 @@ export const SCENE_OPTIONS_MAX = 5;
 export const TRANSITION_OPTIONS = 3;
 export const QUICK_SCENE_OPTIONS = 1;
 export const QUICK_TRANSITION_OPTIONS = 1;
+export const STUDIO_SCENE_OPTIONS = 4;
+export const CINEMATIC_SCENE_OPTIONS = 5;
+export const CINEMATIC_TRANSITION_OPTIONS = 3;
 export const TRANSITION_SECONDS = 6;
 export const MAX_IMAGINE_SOURCES = 5;
 
 export type TransitionResolution = "480p" | "720p";
 export type SeamLockKind = "video" | "handover";
+export type BlueprintMode = "quick" | "studio" | "cinematic";
+
+export interface BlueprintModeCounts {
+  hero: number;
+  scene: number;
+  clips: number;
+  resolution: TransitionResolution;
+}
+
+export interface BlueprintPreflight {
+  mode: BlueprintMode;
+  heroCandidates: number;
+  dependentSceneCandidates: number;
+  transitionClips: number;
+  total: number;
+  skippedApprovedScenes: number;
+  skippedApprovedSeams: number;
+  resolution: TransitionResolution;
+}
 
 export interface BlueprintCandidate {
   file: string;
@@ -72,8 +96,9 @@ export interface BlueprintFile {
   version: 1;
   sceneOptions: number;
   transitionResolution: TransitionResolution;
-  /** When false, Quick Preview draws 4 hero options, 1 later scene, and 1 clip per seam. */
+  /** True when the saved mode is Studio or Cinematic. Quick stays false. */
   explore: boolean;
+  mode: BlueprintMode;
   sections: SceneSectionState[];
   seams: SeamState[];
 }
@@ -140,6 +165,7 @@ export function syncBlueprintLineup(projectDir: string): BlueprintFile {
   });
   doc.seams = seamsFor(lineup, doc.seams);
   writeBlueprints(projectDir, doc);
+  ensureVisualIdentity(projectDir, doc);
   return doc;
 }
 
@@ -153,38 +179,131 @@ export function setSceneOptions(projectDir: string, count: number): BlueprintFil
   return doc;
 }
 
-export function setBlueprintExplore(projectDir: string, explore: boolean): BlueprintFile {
+export function isBlueprintMode(value: string): value is BlueprintMode {
+  return value === "quick" || value === "studio" || value === "cinematic";
+}
+
+export function countsForMode(mode: BlueprintMode, sceneOptions = SCENE_OPTIONS_DEFAULT): BlueprintModeCounts {
+  if (mode === "cinematic") {
+    return {
+      hero: CINEMATIC_SCENE_OPTIONS,
+      scene: CINEMATIC_SCENE_OPTIONS,
+      clips: CINEMATIC_TRANSITION_OPTIONS,
+      resolution: "720p",
+    };
+  }
+  if (mode === "studio") {
+    return {
+      hero: sceneOptions,
+      scene: sceneOptions,
+      clips: TRANSITION_OPTIONS,
+      resolution: "480p",
+    };
+  }
+  return {
+    hero: sceneOptions,
+    scene: QUICK_SCENE_OPTIONS,
+    clips: QUICK_TRANSITION_OPTIONS,
+    resolution: "480p",
+  };
+}
+
+export function expandMode(mode: BlueprintMode): BlueprintMode {
+  return mode === "quick" ? "studio" : "cinematic";
+}
+
+export function setBlueprintMode(projectDir: string, mode: BlueprintMode): BlueprintFile {
+  if (!isBlueprintMode(mode)) throw new BlueprintError("Choose Quick, Studio, or Cinematic.");
   const doc = syncBlueprintLineup(projectDir);
-  doc.explore = explore;
+  const previous = doc.mode;
+  doc.mode = mode;
+  doc.explore = mode !== "quick";
+  doc.transitionResolution = countsForMode(mode, doc.sceneOptions).resolution;
+  if (mode === "cinematic") doc.sceneOptions = CINEMATIC_SCENE_OPTIONS;
+  else if (previous === "cinematic" || doc.sceneOptions < SCENE_OPTIONS_DEFAULT || doc.sceneOptions > SCENE_OPTIONS_MAX) {
+    doc.sceneOptions = SCENE_OPTIONS_DEFAULT;
+  }
   writeBlueprints(projectDir, doc);
+  invalidateBlueprintCache(projectDir, {
+    scenes: doc.sections.map((section) => section.id),
+    seams: doc.seams.map((seam) => `${seam.from}-${seam.to}`),
+    motion: true,
+    exported: true,
+  });
   return doc;
 }
 
-export function sceneDrawCount(projectDir: string, sectionId: string): number {
-  const doc = syncBlueprintLineup(projectDir);
-  if (doc.explore) return doc.sceneOptions;
-  const hero = doc.sections[0];
-  if (hero !== undefined && sectionId === hero.id) return doc.sceneOptions;
-  return QUICK_SCENE_OPTIONS;
+export function setBlueprintExplore(projectDir: string, explore: boolean): BlueprintFile {
+  return setBlueprintMode(projectDir, explore ? "studio" : "quick");
 }
 
-export function transitionDrawCount(projectDir: string): number {
+export function sceneDrawCount(projectDir: string, sectionId: string, explore = false): number {
+  const doc = syncBlueprintLineup(projectDir);
+  const mode = explore ? expandMode(doc.mode) : doc.mode;
+  const counts = countsForMode(mode, doc.sceneOptions);
+  const hero = doc.sections[0];
+  if (hero !== undefined && sectionId === hero.id) return counts.hero;
+  return counts.scene;
+}
+
+export function transitionDrawCount(projectDir: string, explore = false): number {
   const doc = readBlueprints(projectDir);
-  return doc.explore ? TRANSITION_OPTIONS : QUICK_TRANSITION_OPTIONS;
+  const mode = explore ? expandMode(doc.mode) : doc.mode;
+  return countsForMode(mode, doc.sceneOptions).clips;
 }
 
-export function plannedBlueprintOutputs(projectDir: string): { scenes: number; transitions: number; total: number } {
+export function plannedBlueprintOutputs(
+  projectDir: string,
+  explore = false,
+): { scenes: number; transitions: number; total: number } {
+  const plan = preflightBlueprintPlan(projectDir, explore);
+  return {
+    scenes: plan.heroCandidates + plan.dependentSceneCandidates,
+    transitions: plan.transitionClips,
+    total: plan.total,
+  };
+}
+
+export function preflightBlueprintPlan(projectDir: string, explore = false): BlueprintPreflight {
   const doc = syncBlueprintLineup(projectDir);
+  const mode = explore ? expandMode(doc.mode) : doc.mode;
+  const counts = countsForMode(mode, doc.sceneOptions);
   const hero = doc.sections[0];
-  let scenes = 0;
+  let heroCandidates = 0;
+  let dependentSceneCandidates = 0;
+  let skippedApprovedScenes = 0;
   if (hero !== undefined) {
-    scenes += doc.sceneOptions;
+    if (sceneApprovalHolds(projectDir, hero)) skippedApprovedScenes += 1;
+    else heroCandidates = counts.hero;
     for (let index = 1; index < doc.sections.length; index += 1) {
-      scenes += doc.explore ? doc.sceneOptions : QUICK_SCENE_OPTIONS;
+      const section = doc.sections[index];
+      if (section === undefined) continue;
+      if (sceneApprovalHolds(projectDir, section)) {
+        skippedApprovedScenes += 1;
+        continue;
+      }
+      dependentSceneCandidates += counts.scene;
     }
   }
-  const transitions = doc.seams.length * (doc.explore ? TRANSITION_OPTIONS : QUICK_TRANSITION_OPTIONS);
-  return { scenes, transitions, total: scenes + transitions };
+  let transitionClips = 0;
+  let skippedApprovedSeams = 0;
+  for (const seam of doc.seams) {
+    if (seamApprovalHolds(projectDir, seam)) {
+      skippedApprovedSeams += 1;
+      continue;
+    }
+    transitionClips += counts.clips;
+  }
+  return {
+    mode,
+    heroCandidates,
+    dependentSceneCandidates,
+    transitionClips,
+    total: heroCandidates + dependentSceneCandidates + transitionClips,
+    skippedApprovedScenes,
+    skippedApprovedSeams,
+    resolution: counts.resolution,
+  };
 }
 
 export function setTransitionResolution(projectDir: string, resolution: TransitionResolution): BlueprintFile {
@@ -334,6 +453,23 @@ export function approveScene(projectDir: string, sectionId: string, candidateFil
   section.approved = approval;
   invalidateSeamsTouching(projectDir, doc, sectionId);
   writeBlueprints(projectDir, doc);
+  const hero = doc.sections[0];
+  if (hero !== undefined && hero.id === sectionId) {
+    persistVisualIdentity(projectDir, approval, at);
+    invalidateBlueprintCache(projectDir, {
+      scenes: doc.sections.filter((item) => item.id !== sectionId).map((item) => item.id),
+      seams: doc.seams.map((seam) => `${seam.from}-${seam.to}`),
+      motion: true,
+      exported: true,
+    });
+  } else {
+    invalidateBlueprintCache(projectDir, {
+      seams: doc.seams
+        .filter((seam) => seam.from === sectionId || seam.to === sectionId)
+        .map((seam) => `${seam.from}-${seam.to}`),
+      exported: true,
+    });
+  }
   return approval;
 }
 
@@ -378,6 +514,7 @@ export function approveTransition(
   };
   seam.approved = approval;
   writeBlueprints(projectDir, doc);
+  invalidateBlueprintCache(projectDir, { exported: true });
   return approval;
 }
 
@@ -410,6 +547,7 @@ export function chooseHandoverFallback(
   };
   seam.approved = approval;
   writeBlueprints(projectDir, doc);
+  invalidateBlueprintCache(projectDir, { exported: true });
   return approval;
 }
 
@@ -451,12 +589,16 @@ export function blueprintsReadyForExport(projectDir: string): boolean {
 }
 
 /** Estimates that match the assets price card dated 2026-12-27. */
-export function estimateSceneBatch(projectDir: string, sectionId?: string): { usd: number; lines: string[] } {
+export function estimateSceneBatch(
+  projectDir: string,
+  sectionId?: string,
+  explore = false,
+): { usd: number; lines: string[] } {
   const sections = sectionsForSceneDraw(projectDir, sectionId);
   const lines: string[] = [];
   let micros = 0;
   for (const section of sections) {
-    const count = sceneDrawCount(projectDir, section.id);
+    const count = sceneDrawCount(projectDir, section.id, explore);
     const sources = sceneSourcesFor(projectDir, section.id).length;
     const part = count * 20_000 + sources * 2_000;
     micros += part;
@@ -465,13 +607,47 @@ export function estimateSceneBatch(projectDir: string, sectionId?: string): { us
   return { usd: micros / 1_000_000, lines };
 }
 
-export function estimateTransitionBatch(projectDir: string, resolution?: TransitionResolution): { usd: number; lines: string[] } {
+export function estimateTransitionBatch(
+  projectDir: string,
+  resolution?: TransitionResolution,
+  explore = false,
+): { usd: number; lines: string[] } {
   const doc = syncBlueprintLineup(projectDir);
   const picked = resolution ?? doc.transitionResolution;
   const perSecond = picked === "720p" ? 140_000 : 80_000;
   const lines: string[] = [];
   let micros = 0;
-  const clips = transitionDrawCount(projectDir);
+  const clips = transitionDrawCount(projectDir, explore);
+  for (const seam of doc.seams) {
+    if (seamApprovalHolds(projectDir, seam)) continue;
+    const part = clips * (TRANSITION_SECONDS * perSecond + 2 * 10_000);
+    micros += part;
+    lines.push(`${seam.from} to ${seam.to}: ${clips} clips, $${(part / 1_000_000).toFixed(3)}`);
+  }
+  return { usd: micros / 1_000_000, lines };
+}
+
+/** Remaining unapproved work for the saved mode, using the same price card as the batch quotes. */
+export function estimatePreflightCost(
+  projectDir: string,
+  explore = false,
+): { usd: number; lines: string[] } {
+  const doc = syncBlueprintLineup(projectDir);
+  const mode = explore ? expandMode(doc.mode) : doc.mode;
+  const counts = countsForMode(mode, doc.sceneOptions);
+  const lines: string[] = [];
+  let micros = 0;
+  const hero = doc.sections[0];
+  for (const section of doc.sections) {
+    if (sceneApprovalHolds(projectDir, section)) continue;
+    const count = hero !== undefined && section.id === hero.id ? counts.hero : counts.scene;
+    const sources = sceneSourcesFor(projectDir, section.id).length;
+    const part = count * 20_000 + sources * 2_000;
+    micros += part;
+    lines.push(`${section.id}: ${count} options, ${sources} inputs, $${(part / 1_000_000).toFixed(3)}`);
+  }
+  const perSecond = doc.transitionResolution === "720p" ? 140_000 : 80_000;
+  const clips = counts.clips;
   for (const seam of doc.seams) {
     if (seamApprovalHolds(projectDir, seam)) continue;
     const part = clips * (TRANSITION_SECONDS * perSecond + 2 * 10_000);
@@ -499,6 +675,25 @@ export function blueprintStatusLines(projectDir: string): string[] {
         : "ready to pick";
     lines.push(`Scene ${section.id}: ${state}`);
   }
+  lines.push(`Mode: ${doc.mode}`);
+  if (locked && lineup.length > 0) {
+    const plan = preflightBlueprintPlan(projectDir);
+    lines.push(`Hero candidates: ${plan.heroCandidates}`);
+    lines.push(`Dependent scene candidates: ${plan.dependentSceneCandidates}`);
+    lines.push(`Transition clips: ${plan.transitionClips}`);
+    lines.push(`Total outputs: ${plan.total}`);
+    lines.push(
+      paidApiOptedIn(projectDir)
+        ? `Estimated API cost: $${estimatePreflightCost(projectDir).usd.toFixed(2)}`
+        : "$0 API cost (Grok subscription)",
+    );
+  }
+  const identity = readVisualIdentity(projectDir);
+  lines.push(
+    identity === null || !visualIdentityHolds(projectDir)
+      ? "Visual identity: waiting for the hero approval."
+      : `Visual identity: ${identity.sha256}`,
+  );
   for (const seam of doc.seams) {
     const state = seamApprovalHolds(projectDir, seam)
       ? seam.approved?.kind === "handover"
@@ -526,6 +721,7 @@ function emptyBlueprints(): BlueprintFile {
     sceneOptions: SCENE_OPTIONS_DEFAULT,
     transitionResolution: "480p",
     explore: false,
+    mode: "quick",
     sections: [],
     seams: [],
   };
@@ -539,10 +735,16 @@ function parseBlueprints(raw: unknown): BlueprintFile {
       ? raw.sceneOptions
       : SCENE_OPTIONS_DEFAULT;
   const transitionResolution = raw.transitionResolution === "720p" ? "720p" : "480p";
-  const explore = raw.explore === true;
+  const mode = parseMode(raw.mode, raw.explore === true);
+  const explore = mode !== "quick";
   const sections = Array.isArray(raw.sections) ? raw.sections.map(parseSection).filter((row) => row !== null) : [];
   const seams = Array.isArray(raw.seams) ? raw.seams.map(parseSeam).filter((row) => row !== null) : [];
-  return { version: 1, sceneOptions, transitionResolution, explore, sections, seams };
+  return { version: 1, sceneOptions, transitionResolution, explore, mode, sections, seams };
+}
+
+function parseMode(value: unknown, explore: boolean): BlueprintMode {
+  if (value === "studio" || value === "cinematic" || value === "quick") return value;
+  return explore ? "studio" : "quick";
 }
 
 function parseSection(value: unknown): SceneSectionState | null {
@@ -670,4 +872,11 @@ function absFromRel(projectDir: string, rel: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function ensureVisualIdentity(projectDir: string, doc: BlueprintFile): void {
+  const hero = doc.sections[0];
+  if (hero === undefined || hero.approved === undefined || !sceneApprovalHolds(projectDir, hero)) return;
+  if (visualIdentityHolds(projectDir)) return;
+  persistVisualIdentity(projectDir, hero.approved, hero.approved.approvedAt || new Date().toISOString());
 }

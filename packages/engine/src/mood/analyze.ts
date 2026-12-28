@@ -226,6 +226,34 @@ function encodePng(image: RgbImage): Buffer {
   ]);
 }
 
+/** Dominant colours from a PNG this decoder already understands. Empty when the bytes are not that PNG. */
+export function samplePngPalette(bytes: Buffer, limit = 5): string[] {
+  let image: RgbImage;
+  try {
+    image = decodePng(bytes);
+  } catch {
+    return [];
+  }
+  const counts = new Map<string, number>();
+  const step = Math.max(1, Math.floor((image.width * image.height) / 4096));
+  for (let index = 0; index < image.width * image.height; index += step) {
+    const offset = index * image.channels;
+    const red = image.pixels[offset] ?? 0;
+    const green = image.channels === 1 || image.channels === 2 ? red : (image.pixels[offset + 1] ?? 0);
+    const blue = image.channels === 1 || image.channels === 2 ? red : (image.pixels[offset + 2] ?? 0);
+    const hex = `#${toHex(red)}${toHex(green)}${toHex(blue)}`;
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, Math.max(1, limit))
+    .map(([hex]) => hex);
+}
+
+function toHex(value: number): string {
+  return value.toString(16).padStart(2, "0");
+}
+
 /** One horizontal band of a PNG this decoder already understands. No new image library. */
 export function cropPngBand(bytes: Buffer, y: number, height: number): Buffer {
   const image = decodePng(bytes);

@@ -2,7 +2,7 @@
  * Blueprint Imagine draws with a scripted fetch. No network and no real key.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import {
   addOwnerReferenceBytes,
   addSceneCandidateBytes,
   approveScene,
+  readVisualIdentity,
   recordSceneCandidates,
   sceneCandidateRel,
   writeDesignLock,
@@ -217,6 +218,55 @@ test("transition generate polls, saves clips, and stays unapproved", async () =>
       seams: { approved?: unknown }[];
     };
     assert.equal(state.seams[0]?.approved, undefined);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a matching scene cache skips a second draw and leaves an owner upload in place", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const uploaded = addSceneCandidateBytes(dir, "hero", PNG, ".png");
+    let posts = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/generations")) {
+        posts += 1;
+        return json(200, { data: [{ b64_json: pngB64(`img${posts}`) }] });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    await generateSceneBatch(dir, { key: KEY, fetchImpl, confirmed: true, sectionId: "hero" });
+    assert.equal(posts, 4);
+    writeFileSync(path.join(dir, ".hitchhiker", "assets", "generation.json"), `${JSON.stringify({ assets: [] })}\n`);
+    let again = 0;
+    const idle: typeof fetch = async (input) => {
+      again += 1;
+      throw new Error(`duplicate draw ${String(input)}`);
+    };
+    await generateSceneBatch(dir, { key: KEY, fetchImpl: idle, confirmed: true, sectionId: "hero" });
+    assert.equal(again, 0);
+    assert.equal(existsSync(path.join(dir, uploaded.file)), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("later scene prompts carry the persisted visual identity", () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const rel = sceneCandidateRel("hero", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, rel), PNG);
+    recordSceneCandidates(dir, "hero", [{ file: rel, sha256: "x", prompt: "hero" }]);
+    approveScene(dir, "hero", rel, WHEN);
+    const identity = readVisualIdentity(dir);
+    assert.equal(identity !== null, true);
+    const prompt = scenePrompt(dir, "path");
+    assert.match(prompt, /Visual identity/);
+    assert.match(prompt, new RegExp(identity?.sha256 ?? "missing"));
   } finally {
     removeTempDir(dir);
   }
