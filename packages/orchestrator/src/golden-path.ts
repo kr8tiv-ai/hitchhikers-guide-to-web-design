@@ -7,8 +7,9 @@
  * `hh brief --approve`. The cassette writes the page. It does not spawn Grok.
  */
 
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, type ExecFileException } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -403,6 +404,8 @@ function writeShots(projectDir: string): void {
 }
 
 async function commitPages(projectDir: string): Promise<string> {
+  // A stray node_modules tree makes `git add -A` walk itself to death on Windows.
+  ignoreNodeModules(projectDir);
   await git(projectDir, ["init"]);
   await git(projectDir, ["add", "-A"]);
   await git(projectDir, ["commit", "-m", "Towel pages for the sample."]);
@@ -413,9 +416,96 @@ async function commitPages(projectDir: string): Promise<string> {
   return head;
 }
 
+function ignoreNodeModules(dir: string): void {
+  const file = path.join(dir, ".gitignore");
+  const line = "node_modules/";
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const rules = text.split(/\r?\n/).map((entry) => entry.trim());
+  if (rules.includes(line) || rules.includes("node_modules")) return;
+  const prefix = text.length === 0 || text.endsWith("\n") ? text : `${text}\n`;
+  writeFileSync(file, `${prefix}${line}\n`, "utf8");
+}
+
+function gitWorkDir(dir: string): string {
+  try {
+    return realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
+}
+
+function emptyHooksPath(): string {
+  const dir = path.join(os.tmpdir(), "hh-golden-no-hooks");
+  mkdirSync(dir, { recursive: true });
+  return gitWorkDir(dir).replaceAll("\\", "/");
+}
+
+function emptyGitConfig(): string {
+  const file = path.join(os.tmpdir(), "hh-golden-empty.gitconfig");
+  if (!existsSync(file)) writeFileSync(file, "");
+  return file;
+}
+
+function isolatedGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith("GIT_")) continue;
+    env[key] = value;
+  }
+  const blank = emptyGitConfig();
+  env.GIT_AUTHOR_NAME = "Hitchhiker";
+  env.GIT_AUTHOR_EMAIL = "hh@localhost";
+  env.GIT_COMMITTER_NAME = "Hitchhiker";
+  env.GIT_COMMITTER_EMAIL = "hh@localhost";
+  env.GIT_TERMINAL_PROMPT = "0";
+  env.GIT_CONFIG_GLOBAL = blank;
+  env.GIT_CONFIG_SYSTEM = blank;
+  env.GIT_CONFIG_NOSYSTEM = "1";
+  return env;
+}
+
+function gitText(value: string | Buffer | undefined): string {
+  if (typeof value === "string") return value;
+  if (Buffer.isBuffer(value)) return value.toString("utf8");
+  return "";
+}
+
+function gitTimedOut(error: ExecFileException): boolean {
+  return error.killed === true || error.signal === "SIGKILL" || error.signal === "SIGTERM" || error.code === "ETIMEDOUT";
+}
+
+/** Exit code, signal, and git's own stderr. A killed child often leaves stderr empty. */
+export function gitFailureText(error: ExecFileException, stdout: string, stderr: string, args: readonly string[]): string {
+  const errText = stderr.trim();
+  const outText = stdout.trim();
+  const code = error.code === undefined || error.code === null ? "unknown" : String(error.code);
+  const signal = typeof error.signal === "string" && error.signal.length > 0 ? `, signal ${error.signal}` : "";
+  const verb = args[0] ?? "git";
+  const head = gitTimedOut(error)
+    ? `git ${verb} timed out, exit ${code}${signal}`
+    : `git ${verb} failed, exit ${code}${signal}`;
+  const body = errText || outText;
+  return body.length > 0 ? `${head}. ${body}` : `${head}. ${error.message}`;
+}
+
+const GIT_LOCK =
+  /permission denied|unable to write|unable to index|index\.lock|updating files failed|sharing violation|being used by another process|\bEBUSY\b/i;
+
+function gitShouldRetry(error: ExecFileException, detail: string, attempt: number): boolean {
+  if (attempt >= 5) return false;
+  if (gitTimedOut(error)) return attempt < 1;
+  return GIT_LOCK.test(detail);
+}
+
+function releaseIndexLock(dir: string): void {
+  rmSync(path.join(dir, ".git", "index.lock"), { force: true, maxRetries: 5, retryDelay: 200 });
+}
+
 function git(dir: string, args: readonly string[], attempt = 0): Promise<string> {
-  const hooks = path.join(dir, ".hh-git-hooks");
-  mkdirSync(hooks, { recursive: true });
+  // GIT_DIR, fsmonitor, and a credential helper stall a temp repo until the
+  // timeout. A killed git then holds the directory and index.lock. Hooks stay
+  // outside the work tree so `git add -A` does not hash a directory git has open.
+  const work = gitWorkDir(dir);
   const full = [
     "-c",
     "user.name=Hitchhiker",
@@ -428,9 +518,21 @@ function git(dir: string, args: readonly string[], attempt = 0): Promise<string>
     "-c",
     "core.fscache=false",
     "-c",
-    `core.hooksPath=${hooks.replaceAll("\\", "/")}`,
+    "core.fsync=none",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.longpaths=true",
+    "-c",
+    "core.editor=true",
+    "-c",
+    "safe.directory=*",
+    "-c",
+    `core.hooksPath=${emptyHooksPath()}`,
     "-C",
-    dir,
+    work,
     ...args,
   ];
   return new Promise((resolve, reject) => {
@@ -439,24 +541,30 @@ function git(dir: string, args: readonly string[], attempt = 0): Promise<string>
       full,
       hiddenChildOptions({
         encoding: "utf8",
+        env: isolatedGitEnv(),
         timeout: 60_000,
+        killSignal: "SIGKILL",
         maxBuffer: 8 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"],
       }),
       (error, stdout, stderr) => {
         if (error) {
-          const detail = typeof stderr === "string" && stderr.trim().length > 0 ? stderr.trim() : error.message;
-          if (attempt < 5 && /permission denied|unable to write file|index\.lock|updating files failed/i.test(detail)) {
-            rmSync(path.join(dir, ".git", "index.lock"), { force: true });
+          const errText = gitText(stderr);
+          const outText = gitText(stdout);
+          const detail = gitFailureText(error, outText, errText, args);
+          if (gitShouldRetry(error, `${errText}\n${detail}`, attempt)) {
+            releaseIndexLock(work);
+            const wait = gitTimedOut(error) ? 1500 : 300 * (attempt + 1);
             setTimeout(() => {
-              git(dir, args, attempt + 1).then(resolve, reject);
-            }, 300 * (attempt + 1));
+              git(work, args, attempt + 1).then(resolve, reject);
+            }, wait);
             return;
           }
           const calm = detail.replaceAll("!", ".").replaceAll("\u2014", "-");
           reject(new Error(`The project could not be saved before Elevate. ${calm}`));
           return;
         }
-        resolve(String(stdout).trim());
+        resolve(gitText(stdout).trim());
       },
     );
   });

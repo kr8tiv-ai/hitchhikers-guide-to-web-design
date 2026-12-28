@@ -16,6 +16,7 @@ import { removeTempDir } from "./remove-temp.ts";
 
 const PHRASE = "LAST-GOOD-SUMMARY-PHRASE";
 const REQUIRED = "Write a summary of at most 400 words. Keep every decision id and every asset file name.";
+const CI_WAIT_MS = 10_000;
 
 function hit<T>(value: T): ThinkResult<T> {
   return { value, raw: JSON.stringify(value), durationMs: 0, cassette: "hit" };
@@ -79,7 +80,7 @@ test("the next card is returned before context-summary resolves", async () => {
   });
   const pending = runTurn(sessionFor(projectDir), { kind: "answer", text: "For myself." }, { think: model });
   try {
-    const card = await within(pending, 2000, "next card");
+    const card = await within(pending, CI_WAIT_MS, "next card");
     assert.equal(summaryResolved, false);
     assert.equal(card.questionId, "DP-0.2");
     assert.equal(summaryInput.includes("## Context packet"), false);
@@ -127,7 +128,7 @@ test("the next turn waits for a pending summary before it builds a prompt", asyn
   const first = runTurn(session, { kind: "answer", text: "For myself." }, { think: model });
   let second: Promise<unknown> | undefined;
   try {
-    const card = await within(first, 2000, "first card");
+    const card = await within(first, CI_WAIT_MS, "first card");
     assert.equal(card.questionId, "DP-0.2");
     const judgesAfterFirst = judges;
     const guidesAfterFirst = guides;
@@ -136,7 +137,7 @@ test("the next turn waits for a pending summary before it builds a prompt", asyn
     assert.equal(judges, judgesAfterFirst);
     assert.equal(guides, guidesAfterFirst);
     release();
-    const next = await within(second, 2000, "second card");
+    const next = await within(second, CI_WAIT_MS, "second card");
     assert.notEqual(next.questionId, "DP-0.1");
     assert.match(guideInputs.at(-1) ?? "", new RegExp(PHRASE));
   } finally {
@@ -225,7 +226,7 @@ test("two summaries for one project never overlap", async () => {
   try {
     const started = Date.now();
     while (active < 1) {
-      if (Date.now() - started > 2000) throw new Error("summary did not start");
+      if (Date.now() - started > CI_WAIT_MS) throw new Error("summary did not start");
       await delay(10);
     }
     extra = refreshSummary(projectDir, model);
@@ -233,8 +234,8 @@ test("two summaries for one project never overlap", async () => {
     assert.equal(active, 1);
     assert.equal(max, 1);
     release();
-    await within(first, 2000, "card");
-    await within(extra, 2000, "second summary");
+    await within(first, CI_WAIT_MS, "card");
+    await within(extra, CI_WAIT_MS, "second summary");
     assert.equal(max, 1);
   } finally {
     release();

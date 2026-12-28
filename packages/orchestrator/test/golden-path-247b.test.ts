@@ -5,7 +5,7 @@
  * The preview command lives in the cli package, which this package cannot depend on.
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { hiddenChildOptions } from "@hitchhiker/engine";
 import { readElevateLedger } from "@hitchhiker/qa";
+import { gitFailureText } from "../src/golden-path.ts";
 import { readFlowFrom, runGoldenPath } from "../src/index.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -51,6 +52,26 @@ test("towel sample walks every phase", async () => {
   } finally {
     await removeTempDir(dir);
   }
+});
+
+test("a failed save names the git exit code and stderr", () => {
+  const error = Object.assign(new Error("Command failed: git add -A"), { code: 128, killed: false });
+  const text = gitFailureText(error as ExecFileException, "", "fatal: Unable to create index.lock: File exists.", ["add", "-A"]);
+  assert.match(text, /git add failed, exit 128/);
+  assert.match(text, /index\.lock/);
+});
+
+test("a killed git save says it timed out and keeps stdout when stderr is empty", () => {
+  const error = Object.assign(new Error("Command failed: git add -A"), {
+    code: null,
+    killed: true,
+    signal: "SIGKILL",
+  });
+  const withStdout = gitFailureText(error as ExecFileException, "index written", "", ["add", "-A"]);
+  assert.match(withStdout, /git add timed out, exit unknown, signal SIGKILL/);
+  assert.match(withStdout, /index written/);
+  const empty = gitFailureText(error as ExecFileException, "", "  ", ["add", "-A"]);
+  assert.match(empty, /Command failed: git add -A/);
 });
 
 function gitHead(dir: string): Promise<string> {
