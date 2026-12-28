@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +17,8 @@ test(
   { skip: live ? false : "set HH_LIVE=1 and XAI_API_KEY to call Imagine", timeout: 120_000 },
   async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "hh-imagine-live-"));
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "config.json"), `${JSON.stringify({ imagineBudgetUsd: 0.1 })}\n`);
     const slot: AssetSlot = {
       id: "live-still",
       kind: "still",

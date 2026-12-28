@@ -6,9 +6,10 @@
  * Drafting runs from the design-lock runner. It does not attach the billed API.
  */
 
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { loadConfig } from "../config.ts";
+import { loadConfig, saveConfig, type MotionRefConfig } from "../config.ts";
 import { designLockMatches } from "./design-lock.ts";
 import {
   buildMotionClipPrompt,
@@ -16,7 +17,11 @@ import {
   easingFeel,
   isMotionLed,
   isSafeSectionId,
+  clearMotionJob,
+  markMotionHoldUnknown,
   motionQuoteFits,
+  readMotionJob,
+  saveMotionJob,
   motionVideoBytes,
   openMotionProvider,
   recordMotionSpend,
@@ -25,6 +30,7 @@ import {
   sliceLongComp,
   type MotionRefDeps,
   type MotionVideoProvider,
+  type MotionVideoRequest,
   type SectionBand,
 } from "./motion-refs.ts";
 import {
@@ -118,6 +124,12 @@ export interface CompViewRecord {
   candidates: string[];
   notes: string[];
   approved?: CompApproval;
+  /** Reroll count for this view. A change request increments it. */
+  revision?: number;
+  /** Parent approval hash this view was drawn against. */
+  parentSha?: string;
+  /** Set when the parent sketch changed after this view was approved. */
+  review?: boolean;
 }
 
 export interface MotionApproval {
@@ -174,8 +186,16 @@ export interface CompWaiting {
 
 export interface CompDraftDeps extends DraftRenderDeps {
   provider?: RenderDeskProvider;
+  /** Sketch the owner picked for this redraw. */
+  selectedCandidate?: string;
+  /** Revision the desk showed when the owner submitted the change. */
+  revision?: string;
 }
 
+const SIGN_IN_NOTE =
+  "Grok is signed out or no sketch provider could draw. Check the Grok sign-in, or upload a sketch.";
+
+export { quoteMotionMode } from "./motion-refs.ts";
 export type { MotionRefDeps, MotionVideoProvider, SectionBand } from "./motion-refs.ts";
 
 export function motionClipRel(route: string, sectionId: string): string {
@@ -223,7 +243,9 @@ export function buildCompPrompt(projectDir: string, route: string, view: CompVie
 }
 
 /**
- * Draws every required view. The desk provider is resolved once and reused.
+ * Draws the sketches that are ready. By default that is the home desktop
+ * first, then the views whose parent sketch is approved. Explore mode draws
+ * every required view. The desk provider is resolved once and reused.
  * A throw means this provider cannot draw, so the pass records one note and
  * stops instead of starting it again for every candidate. Each file is written
  * before the next request.
@@ -236,17 +258,103 @@ export async function draftComps(projectDir: string, deps: CompDraftDeps = {}): 
   const views = viewsFor(settings.long);
   const pages = listPrimaryPages(projectDir);
   if (pages.length === 0) return [];
+  reviewChangedParents(projectDir, pages, views);
   const written: string[] = [];
   const draw = openDrawer(projectDir, deps);
-  for (const page of pages) {
+  const jobs = settings.explore
+    ? exploreJobs(pages, views, settings.candidates)
+    : stagedJobs(projectDir, pages, views, settings);
+  for (const job of jobs) {
     if (draw.state.providerDown) break;
     const seeded = readDoc(projectDir);
-    ensurePage(seeded, page);
+    ensurePage(seeded, job.page);
     writeDoc(projectDir, seeded);
-    for (const view of views) {
-      if (draw.state.providerDown) break;
-      const files = await drawViewCandidates(projectDir, page, view, settings, draw.useProvider, draw.state, false);
-      written.push(...files);
+    const files = await drawViewCandidates(
+      projectDir,
+      job.page,
+      job.view,
+      { model: settings.model, candidates: job.count },
+      draw.useProvider,
+      draw.state,
+      false,
+      deps.fetchImpl ?? fetch,
+      "draft",
+    );
+    written.push(...files);
+  }
+  return written;
+}
+
+/** Remember the page that stands in for home when the sitemap has no home route. */
+export async function setCompReferenceRoute(projectDir: string, route: string): Promise<void> {
+  const page = listPrimaryPages(projectDir).find((item) => sameRoute(item.route, route));
+  if (page === undefined) throw new Error(`No primary page matches ${route}.`);
+  const current = loadConfig(projectDir);
+  await saveConfig(projectDir, {
+    ...current,
+    design: { ...current.design, comps: { ...current.design.comps, referenceRoute: page.route } },
+  });
+}
+
+/** Switch between the staged sketch plan and the full exploration draw. */
+export async function setCompExplore(projectDir: string, explore: boolean): Promise<void> {
+  const current = loadConfig(projectDir);
+  await saveConfig(projectDir, {
+    ...current,
+    design: { ...current.design, comps: { ...current.design.comps, explore } },
+  });
+}
+
+/** Draw another set of sketches for one view. */
+export async function moreCompOptions(
+  projectDir: string,
+  route: string,
+  view: CompView,
+  deps: CompDraftDeps = {},
+): Promise<string[]> {
+  if (!isCompView(view)) throw new Error(`No sketch view matches ${String(view)}.`);
+  if (!designLockMatches(projectDir)) throw new Error("DESIGN.md is not locked.");
+  const page = requirePrimary(projectDir, route);
+  bumpViewRevision(projectDir, page.route, view);
+  const settings = loadConfig(projectDir).design.comps;
+  const draw = openDrawer(projectDir, deps);
+  const previous = readCandidates(projectDir, page.route, view);
+  const written: string[] = [];
+  for (let index = 0; index < settings.candidates; index += 1) {
+    if (draw.state.providerDown) break;
+    const rel = nextCandidateRel(projectDir, page.route, view, [...previous, ...written]);
+    const abs = absFromRel(projectDir, rel);
+    const prompt = buildCompPrompt(projectDir, page.route, view);
+    try {
+      const current = await draw.useProvider();
+      const sources = compReferenceFiles(projectDir, page.route, view);
+      const images = await requestImage(projectDir, current, {
+        model: settings.model,
+        prompt,
+        aspect: VIEW_SPEC[view].aspect,
+        sources,
+      });
+      const bytes = await firstBytes(images, deps.fetchImpl ?? fetch);
+      if (bytes === null || bytes.byteLength === 0) {
+        recordCompNote(projectDir, sketchNote(page, view, "Imagine returned no image."));
+        continue;
+      }
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, bytes);
+      writeCacheMeta(projectDir, promptRel(rel), prompt);
+      writeCacheMeta(
+        projectDir,
+        keyRel(rel),
+        compInputHash(projectDir, page.route, view, "more", settings.model, prompt, sources, viewRevision(projectDir, page.route, view)),
+      );
+      written.push(rel);
+      saveCandidates(projectDir, page, view, mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view)));
+    } catch (error) {
+      const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Sketch draft failed.";
+      const note = sketchNote(page, view, message);
+      recordCompNote(projectDir, note);
+      recordRenderNotes(projectDir, [note]);
+      draw.state.providerDown = true;
     }
   }
   return written;
@@ -254,8 +362,8 @@ export async function draftComps(projectDir: string, deps: CompDraftDeps = {}): 
 
 /**
  * Draws one view again after the owner asks for a change.
- * Numbered sketches are replaced. An uploaded sketch on that view stays.
- * Other views are not requested and their files stay as they are.
+ * New sketches are written beside the earlier ones. The previous approval stays
+ * until the owner approves a replacement. Other views are not requested.
  */
 export async function redrawCompView(
   projectDir: string,
@@ -266,15 +374,104 @@ export async function redrawCompView(
   if (!isCompView(view)) throw new Error(`No sketch view matches ${String(view)}.`);
   if (!designLockMatches(projectDir)) throw new Error("DESIGN.md is not locked.");
   const page = requirePrimary(projectDir, route);
+  const selected = resolveCompRedrawSelection(
+    projectDir,
+    page.route,
+    view,
+    deps.selectedCandidate ?? "",
+    deps.revision ?? "",
+  );
   refreshReferenceReadme(projectDir);
   const settings = loadConfig(projectDir).design.comps;
   const seeded = readDoc(projectDir);
   ensurePage(seeded, page);
   writeDoc(projectDir, seeded);
+  bumpViewRevision(projectDir, page.route, view);
+  const previous = readCandidates(projectDir, page.route, view);
+  const stored = readDoc(projectDir).pages.find((item) => sameRoute(item.route, page.route));
+  const approval = stored === undefined ? undefined : viewRecord(stored, view)?.approved;
+  const sourceRel = copyRedrawSource(projectDir, page.route, view, selected);
+  const sources = redrawReferenceFiles(projectDir, page.route, view, sourceRel);
   const draw = openDrawer(projectDir, deps);
-  const written = await drawViewCandidates(projectDir, page, view, settings, draw.useProvider, draw.state, true);
-  if (draw.state.providerDown && written.length === 0) throw new Error("The sketch did not redraw.");
+  const written: string[] = [];
+  for (let index = 0; index < settings.candidates; index += 1) {
+    if (draw.state.providerDown) break;
+    const rel = nextCandidateRel(projectDir, page.route, view, [...previous, ...written]);
+    const abs = absFromRel(projectDir, rel);
+    const prompt = buildCompPrompt(projectDir, page.route, view);
+    try {
+      const current = await draw.useProvider();
+      const images = await requestImage(projectDir, current, {
+        model: settings.model,
+        prompt,
+        aspect: VIEW_SPEC[view].aspect,
+        sources,
+      });
+      const bytes = await firstBytes(images, deps.fetchImpl ?? fetch);
+      if (bytes === null || bytes.byteLength === 0) {
+        recordCompNote(projectDir, sketchNote(page, view, "Imagine returned no image."));
+        continue;
+      }
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, bytes);
+      writeCacheMeta(projectDir, promptRel(rel), prompt);
+      written.push(rel);
+      saveCandidates(projectDir, page, view, mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view)));
+    } catch (error) {
+      const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Sketch draft failed.";
+      const note = sketchNote(page, view, message);
+      recordCompNote(projectDir, note);
+      recordRenderNotes(projectDir, [note]);
+      draw.state.providerDown = true;
+    }
+  }
+  const kept = mergeCandidates([...previous, ...written], keptUploadCandidates(projectDir, page.route, view));
+  saveCandidates(projectDir, page, view, kept);
+  if (approval !== undefined) restoreApproval(projectDir, page, view, approval);
+  if (draw.state.providerDown && written.length === 0) {
+    recordCompNote(projectDir, SIGN_IN_NOTE);
+    throw new Error(SIGN_IN_NOTE);
+  }
   return written;
+}
+
+/** Hash of the sketches currently on one view. A redraw rejects a stale value. */
+export function compViewRevision(projectDir: string, route: string, view: CompView): string {
+  const hash = createHash("sha256");
+  for (const rel of currentCandidates(projectDir, route, view)) {
+    hash.update(rel);
+    hash.update("\0");
+    hash.update(sha256File(absFromRel(projectDir, rel)));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * The sketch a change request may edit.
+ * A missing pick is allowed only when this view has exactly one candidate.
+ */
+export function resolveCompRedrawSelection(
+  projectDir: string,
+  route: string,
+  view: CompView,
+  candidate: string,
+  revision: string,
+): string {
+  if (!isCompView(view)) throw new Error(`No sketch view matches ${String(view)}.`);
+  const page = requirePrimary(projectDir, route);
+  const candidates = currentCandidates(projectDir, page.route, view);
+  const wantedRevision = revision.trim();
+  if (wantedRevision !== "" && wantedRevision !== compViewRevision(projectDir, page.route, view)) {
+    throw new Error("That sketch list changed. Pick the sketch again.");
+  }
+  const wanted = candidate.trim().replace(/\\/g, "/");
+  if (wanted === "") {
+    if (candidates.length === 1 && candidates[0] !== undefined) return candidates[0];
+    throw new Error("Pick the sketch to change.");
+  }
+  if (!candidates.includes(wanted)) throw new Error("That sketch is not on this view.");
+  return wanted;
 }
 
 /** Adds an owner upload as a sketch to pick. It does not approve it. */
@@ -363,6 +560,9 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
   if (led.length === 0 && longPages.length === 0) return [];
   for (const page of longPages) writeSectionCrops(projectDir, page);
 
+  if (settings.mode === "loop") {
+    recordCompNote(projectDir, "A matching end frame does not guarantee a smooth loop.");
+  }
   const written: string[] = [];
   let used = 0;
   let provider: MotionVideoProvider | undefined;
@@ -407,12 +607,24 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       break;
     }
     let quoteUsd = 0;
-    if (billed) {
+    let holdId = "";
+    let request: MotionVideoRequest;
+    try {
+      request = motionVideoRequest(settings, prompt, compRenderRel(item.page.route, "desktop"));
+    } catch (error) {
+      const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Motion mode is not ready.";
+      recordCompNote(projectDir, message);
+      providerDown = true;
+      break;
+    }
+    const pendingJob = await readMotionJob(projectDir, `motion:${rel}`);
+    if (billed && pendingJob === undefined) {
       const quote = await motionQuoteFits(projectDir, {
-        model: settings.model,
-        resolution: settings.resolution,
-        seconds: settings.seconds,
+        model: request.model as typeof settings.model,
+        resolution: request.resolution,
+        seconds: request.seconds,
         prompt,
+        inputs: motionInputCount(request),
       });
       if (!quote.ok) {
         recordCompNote(projectDir, redactMotionKey(clipNote(item.page, item.title, quote.note), deps.key));
@@ -420,19 +632,34 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
         break;
       }
       quoteUsd = quote.usd;
+      holdId = quote.holdId;
     }
     try {
-      const started = await provider.startVideo({
-        model: settings.model,
-        prompt,
-        seconds: settings.seconds,
-        resolution: settings.resolution,
-        aspect: "16:9",
-        referenceImages: [compRenderRel(item.page.route, "desktop")],
-        generateAudio: false,
-      });
-      if (billed) await recordMotionSpend(projectDir, `motion-${compSlug(item.page.route)}-${item.id}`, quoteUsd, started.id);
-      const polled = await provider.pollVideo(started.id);
+      const renderKey = `motion:${rel}`;
+      const saved = await readMotionJob(projectDir, renderKey);
+      let remoteId = saved?.remoteId;
+      if (remoteId === undefined) {
+        const started = await provider.startVideo(request);
+        remoteId = started.id;
+        if (billed) {
+          await recordMotionSpend(
+            projectDir,
+            `motion-${compSlug(item.page.route)}-${item.id}`,
+            quoteUsd,
+            started.id,
+            holdId,
+          );
+        }
+        await saveMotionJob(projectDir, {
+          renderKey,
+          provider: billed ? "api" : "cli",
+          remoteId,
+          holdId,
+          kind: "video",
+          quoteUsd,
+        });
+      }
+      const polled = await provider.pollVideo(remoteId);
       const bytes = await motionVideoBytes(polled, deps.fetchImpl, deps.key);
       if (bytes === null || bytes.byteLength === 0) {
         recordCompNote(projectDir, clipNote(item.page, item.title, "Imagine returned no video."));
@@ -442,9 +669,11 @@ export async function draftMotionRefs(projectDir: string, deps: MotionRefDeps = 
       writeFileSync(abs, bytes);
       writeFileSync(promptAbs, prompt, "utf8");
       rememberMotion(projectDir, item.page, item.id, rel);
+      await clearMotionJob(projectDir, renderKey);
       written.push(rel);
       used += 1;
     } catch (error) {
+      if (billed && holdId !== "") await markMotionHoldUnknown(projectDir, holdId);
       const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Motion draft failed.";
       recordCompNote(projectDir, redactMotionKey(clipNote(item.page, item.title, message), deps.key));
       providerDown = true;
@@ -767,6 +996,8 @@ async function drawViewCandidates(
   useProvider: () => Promise<RenderDeskProvider>,
   state: DrawState,
   keepExtras: boolean,
+  fetchImpl: typeof fetch,
+  operation: string,
 ): Promise<string[]> {
   const extras = keepExtras ? keptUploadCandidates(projectDir, page.route, view) : [];
   const kept: string[] = [];
@@ -776,28 +1007,32 @@ async function drawViewCandidates(
     const rel = compCandidateRel(page.route, view, index);
     const abs = absFromRel(projectDir, rel);
     const prompt = buildCompPrompt(projectDir, page.route, view);
-    const promptAbs = absFromRel(projectDir, promptRel(rel));
-    if (alreadyDrawn(abs, promptAbs, prompt)) {
+    const sources = compReferenceFiles(projectDir, page.route, view);
+    const revision = viewRevision(projectDir, page.route, view);
+    const key = compInputHash(projectDir, page.route, view, operation, settings.model, prompt, sources, revision);
+    const keyAbs = absFromRel(projectDir, keyRel(rel));
+    if (alreadyDrawn(abs, keyAbs, key)) {
       kept.push(rel);
       continue;
     }
     try {
       const current = await useProvider();
-      const sources = compReferenceFiles(projectDir, page.route, view);
       const images = await requestImage(projectDir, current, {
         model: settings.model,
         prompt,
         aspect: VIEW_SPEC[view].aspect,
         sources,
       });
-      const bytes = firstBytes(images);
+      const bytes = await firstBytes(images, fetchImpl);
       if (bytes === null || bytes.byteLength === 0) {
         recordCompNote(projectDir, sketchNote(page, view, "Imagine returned no image."));
         continue;
       }
       mkdirSync(path.dirname(abs), { recursive: true });
       writeFileSync(abs, bytes);
-      writeFileSync(promptAbs, prompt, "utf8");
+      writeCacheMeta(projectDir, promptRel(rel), prompt);
+      writeCacheMeta(projectDir, keyRel(rel), key);
+      rememberParent(projectDir, page.route, view);
       kept.push(rel);
       written.push(rel);
       saveCandidates(projectDir, page, view, mergeCandidates(kept, extras));
@@ -811,6 +1046,37 @@ async function drawViewCandidates(
   }
   saveCandidates(projectDir, page, view, mergeCandidates(kept, extras));
   return written;
+}
+
+function motionInputCount(request: MotionVideoRequest): number {
+  let count = 0;
+  if (request.image !== undefined) count += 1;
+  if (request.lastFrame !== undefined) count += 1;
+  if (request.referenceImages !== undefined) count += request.referenceImages.length;
+  return count;
+}
+
+function motionVideoRequest(settings: MotionRefConfig, prompt: string, still: string): MotionVideoRequest {
+  const base = {
+    prompt,
+    seconds: settings.seconds,
+    aspect: "16:9" as const,
+    generateAudio: false as const,
+  };
+  if (settings.mode === "guide") {
+    if (settings.model !== "grok-imagine-video-1.5") {
+      throw new Error("Reference guidance needs grok-imagine-video-1.5. Check the quote before switching.");
+    }
+    const resolution = settings.resolution === "1080p" ? "720p" : settings.resolution;
+    return { ...base, model: settings.model, resolution, referenceImages: [still] };
+  }
+  if (settings.mode === "loop") {
+    if (settings.model !== "grok-imagine-video-1.5") {
+      throw new Error("A loop needs grok-imagine-video-1.5. Check the quote before switching.");
+    }
+    return { ...base, model: settings.model, resolution: settings.resolution, image: still, lastFrame: still };
+  }
+  return { ...base, model: settings.model, resolution: settings.resolution, image: still };
 }
 
 function mergeCandidates(kept: readonly string[], extras: readonly string[]): string[] {
@@ -861,6 +1127,54 @@ function saveCandidates(projectDir: string, page: PrimaryPage, view: CompView, c
   writeDoc(projectDir, doc);
 }
 
+function currentCandidates(projectDir: string, route: string, view: CompView): string[] {
+  return readCandidates(projectDir, route, view).filter((rel) => existsSync(absFromRel(projectDir, rel)));
+}
+
+function copyRedrawSource(projectDir: string, route: string, view: CompView, selected: string): string {
+  const source = absFromRel(projectDir, selected);
+  const digest = sha256File(source);
+  const ext = path.extname(selected).toLowerCase() || ".png";
+  const rel = `reference/comps/${compSlug(route)}/.redraw/${view}-${digest}${ext}`;
+  const dest = absFromRel(projectDir, rel);
+  mkdirSync(path.dirname(dest), { recursive: true });
+  copyFileSync(source, dest);
+  return rel;
+}
+
+function redrawReferenceFiles(projectDir: string, route: string, view: CompView, sourceRel: string): string[] {
+  const ordered = [sourceRel];
+  for (const rel of compReferenceFiles(projectDir, route, view)) {
+    if (ordered.includes(rel)) continue;
+    ordered.push(rel);
+  }
+  return ordered.slice(0, MAX_REFERENCES);
+}
+
+function nextCandidateRel(projectDir: string, route: string, view: CompView, taken: readonly string[]): string {
+  let index = 1;
+  let rel = compCandidateRel(route, view, index);
+  while (taken.includes(rel) || existsSync(absFromRel(projectDir, rel))) {
+    index += 1;
+    if (index > 1000) throw new Error("Too many sketches for this view.");
+    rel = compCandidateRel(route, view, index);
+  }
+  return rel;
+}
+
+function restoreApproval(
+  projectDir: string,
+  page: PrimaryPage,
+  view: CompView,
+  approval: NonNullable<CompViewRecord["approved"]>,
+): void {
+  const doc = readDoc(projectDir);
+  const row = ensurePage(doc, page);
+  const record = ensureView(row, view);
+  record.approved = approval;
+  writeDoc(projectDir, doc);
+}
+
 function readCandidates(projectDir: string, route: string, view: CompView): string[] {
   const row = readDoc(projectDir).pages.find((item) => sameRoute(item.route, route));
   if (row === undefined) return [];
@@ -877,15 +1191,227 @@ function sketchNote(page: PrimaryPage, view: CompView, message: string): string 
   return `${page.title} (${page.route}) ${VIEW_SPEC[view].label}: ${message}`;
 }
 
-function alreadyDrawn(pngAbs: string, promptAbs: string, prompt: string): boolean {
-  if (!existsSync(pngAbs) || !existsSync(promptAbs)) return false;
-  return readOptional(promptAbs) === prompt;
+function alreadyDrawn(pngAbs: string, keyAbs: string, key: string): boolean {
+  if (!existsSync(pngAbs) || !existsSync(keyAbs)) return false;
+  return readOptional(keyAbs) === key;
 }
 
-function firstBytes(images: readonly RenderImage[] | undefined): Uint8Array | null {
+/** Generated cache metadata. Never resolves to an owner-uploaded asset path. */
+const COMP_CACHE_DIR = "reference/comps/.cache";
+const ASSET_EXT = /\.(png|jpe?g|webp|avif|gif)$/i;
+
+function cacheMetaRel(imageRel: string, suffix: string): string {
+  const normalized = imageRel.replace(/\\/g, "/").replace(/^\/+/, "");
+  return `${COMP_CACHE_DIR}/${normalized}${suffix}`;
+}
+
+function keyRel(imageRel: string): string {
+  return cacheMetaRel(imageRel, ".key");
+}
+
+function isOwnerAssetPath(rel: string): boolean {
+  return ASSET_EXT.test(rel) && !rel.replace(/\\/g, "/").startsWith(`${COMP_CACHE_DIR}/`);
+}
+
+function writeCacheMeta(projectDir: string, rel: string, body: string): void {
+  if (isOwnerAssetPath(rel) || rel === "") return;
+  const abs = absFromRel(projectDir, rel);
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, body, "utf8");
+}
+
+function clearCacheMeta(projectDir: string, imageRel: string): void {
+  const rel = keyRel(imageRel);
+  if (rel === imageRel || isOwnerAssetPath(rel)) return;
+  const abs = absFromRel(projectDir, rel);
+  if (existsSync(abs)) writeFileSync(abs, "", "utf8");
+}
+
+function viewRevision(projectDir: string, route: string, view: CompView): number {
+  const row = readDoc(projectDir).pages.find((item) => sameRoute(item.route, route));
+  const record = row === undefined ? undefined : viewRecord(row, view);
+  return record?.revision ?? 0;
+}
+
+function bumpViewRevision(projectDir: string, route: string, view: CompView): void {
+  const doc = readDoc(projectDir);
+  const page = listPrimaryPages(projectDir).find((item) => sameRoute(item.route, route));
+  if (page === undefined) return;
+  const row = ensurePage(doc, page);
+  const record = ensureView(row, view);
+  record.revision = (record.revision ?? 0) + 1;
+  writeDoc(projectDir, doc);
+}
+
+function compInputHash(
+  projectDir: string,
+  route: string,
+  view: CompView,
+  operation: string,
+  model: string,
+  prompt: string,
+  sources: readonly string[],
+  revision: number,
+): string {
+  const hash = createHash("sha256");
+  hash.update(route);
+  hash.update("\0");
+  hash.update(view);
+  hash.update("\0");
+  hash.update(operation);
+  hash.update("\0");
+  hash.update("desk");
+  hash.update("\0");
+  hash.update(model);
+  hash.update("\0");
+  hash.update(prompt);
+  hash.update("\0");
+  hash.update(VIEW_SPEC[view].aspect);
+  hash.update("\0");
+  hash.update("default");
+  hash.update("\0");
+  hash.update(String(revision));
+  for (const rel of sources) {
+    hash.update("\0");
+    hash.update(rel);
+    hash.update("\0");
+    hash.update(readFileSync(absFromRel(projectDir, rel)));
+  }
+  return hash.digest("hex");
+}
+
+interface CompJob {
+  page: PrimaryPage;
+  view: CompView;
+  count: number;
+}
+
+function exploreJobs(pages: readonly PrimaryPage[], views: readonly CompView[], count: number): CompJob[] {
+  const jobs: CompJob[] = [];
+  for (const page of pages) {
+    for (const view of views) jobs.push({ page, view, count });
+  }
+  return jobs;
+}
+
+function stagedJobs(
+  projectDir: string,
+  pages: readonly PrimaryPage[],
+  views: readonly CompView[],
+  settings: { candidates: number; referenceRoute: string },
+): CompJob[] {
+  const reference = designReferenceRoute(pages, settings.referenceRoute);
+  if (reference === null) {
+    recordCompNote(projectDir, "Choose the page that sets the design before the other sketches are drawn.");
+    return [];
+  }
+  const anchor = pages.find((page) => sameRoute(page.route, reference));
+  if (anchor === undefined) return [];
+  if (!isCompApproved(projectDir, anchor.route, "desktop")) {
+    return [{ page: anchor, view: "desktop", count: settings.candidates }];
+  }
+  const jobs: CompJob[] = [];
+  for (const page of pages) {
+    if (sameRoute(page.route, anchor.route)) continue;
+    if (!isCompApproved(projectDir, page.route, "desktop")) jobs.push({ page, view: "desktop", count: 1 });
+  }
+  for (const view of views) {
+    if (view === "desktop") continue;
+    jobs.push({ page: anchor, view, count: 1 });
+  }
+  for (const page of pages) {
+    if (sameRoute(page.route, anchor.route)) continue;
+    if (!isCompApproved(projectDir, page.route, "desktop")) continue;
+    for (const view of views) {
+      if (view === "desktop") continue;
+      jobs.push({ page, view, count: 1 });
+    }
+  }
+  return jobs;
+}
+
+function designReferenceRoute(pages: readonly PrimaryPage[], chosen: string): string | null {
+  if (pages.some((page) => page.route === "/")) return "/";
+  if (chosen !== "" && pages.some((page) => sameRoute(page.route, chosen))) return chosen;
+  return null;
+}
+
+function parentApproval(projectDir: string, route: string, view: CompView, reference: string): CompApproval | undefined {
+  if (view === "desktop" && sameRoute(route, reference)) return undefined;
+  const parentRoute = view === "desktop" ? reference : route;
+  const row = readDoc(projectDir).pages.find((item) => sameRoute(item.route, parentRoute));
+  return row?.views.desktop.approved;
+}
+
+function rememberParent(projectDir: string, route: string, view: CompView): void {
+  const settings = loadConfig(projectDir).design.comps;
+  const reference = designReferenceRoute(listPrimaryPages(projectDir), settings.referenceRoute) ?? "/";
+  const parent = parentApproval(projectDir, route, view, reference);
+  const doc = readDoc(projectDir);
+  const page = listPrimaryPages(projectDir).find((item) => sameRoute(item.route, route));
+  if (page === undefined) return;
+  const row = ensurePage(doc, page);
+  const record = ensureView(row, view);
+  if (parent === undefined) delete record.parentSha;
+  else record.parentSha = parent.sha256;
+  delete record.review;
+  writeDoc(projectDir, doc);
+}
+
+function reviewChangedParents(projectDir: string, pages: readonly PrimaryPage[], views: readonly CompView[]): void {
+  const settings = loadConfig(projectDir).design.comps;
+  const reference = designReferenceRoute(pages, settings.referenceRoute);
+  if (reference === null) return;
+  const doc = readDoc(projectDir);
+  let changed = false;
+  for (const page of pages) {
+    const row = doc.pages.find((item) => sameRoute(item.route, page.route));
+    if (row === undefined) continue;
+    for (const view of views) {
+      const record = viewRecord(row, view);
+      if (record === undefined) continue;
+      const parent = parentApproval(projectDir, page.route, view, reference);
+      if (parent === undefined || record.parentSha === undefined || record.parentSha === parent.sha256) continue;
+      record.review = true;
+      if (record.approved !== undefined && !compApprovalMatches(projectDir, page.route, view, record.approved)) {
+        delete record.approved;
+      }
+      for (const rel of record.candidates) {
+        clearCacheMeta(projectDir, rel);
+      }
+      recordCompNote(
+        projectDir,
+        `${page.title} (${page.route}) ${VIEW_SPEC[view].label}: Review this sketch again. The parent sketch changed.`,
+      );
+      changed = true;
+    }
+  }
+  if (changed) writeDoc(projectDir, doc);
+}
+
+async function firstBytes(
+  images: readonly RenderImage[] | undefined,
+  fetchImpl: typeof fetch,
+): Promise<Uint8Array | null> {
   const image = images?.[0];
-  if (image === undefined || typeof image.b64 !== "string" || image.b64.trim() === "") return null;
-  return Buffer.from(image.b64, "base64");
+  if (image === undefined) return null;
+  let bytes: Uint8Array | null = null;
+  if (typeof image.b64 === "string" && image.b64.trim() !== "") {
+    bytes = Buffer.from(image.b64, "base64");
+  } else if (typeof image.url === "string" && image.url.trim() !== "") {
+    const response = await fetchImpl(image.url);
+    if (!response.ok) return null;
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  if (bytes === null || !stillBytes(bytes)) return null;
+  return bytes;
+}
+
+function stillBytes(bytes: Uint8Array): boolean {
+  const png = bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const webp = bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  return png || jpeg || webp;
 }
 
 function recordCompNote(projectDir: string, note: string): void {
@@ -1189,6 +1715,11 @@ function readView(value: unknown, view: CompView): CompViewRecord {
     notes: readNotes(record.notes),
   };
   if (approved !== undefined) next.approved = approved;
+  if (typeof record.revision === "number" && Number.isInteger(record.revision) && record.revision >= 0) {
+    next.revision = record.revision;
+  }
+  if (typeof record.parentSha === "string" && record.parentSha !== "") next.parentSha = record.parentSha;
+  if (record.review === true) next.review = true;
   return next;
 }
 
@@ -1277,7 +1808,10 @@ function projectRel(projectDir: string, file: string): string {
 }
 
 function promptRel(imageRel: string): string {
-  return imageRel.replace(/\.png$/i, ".prompt.txt");
+  if (/\.png$/i.test(imageRel) && !/-upload-/i.test(imageRel)) {
+    return imageRel.replace(/\.png$/i, ".prompt.txt");
+  }
+  return cacheMetaRel(imageRel, ".prompt.txt");
 }
 
 function normalizeRoute(route: string): string {

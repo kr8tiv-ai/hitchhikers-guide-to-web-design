@@ -3,16 +3,33 @@
  * Chromium is the one already cached. This test does not download a browser.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { test } from "node:test";
-import { chromiumReady, compareToComp } from "../src/comp-compare.ts";
+import { promisify } from "node:util";
+import {
+  beginCompareRun,
+  chromiumReady,
+  compareBrowserLaunches,
+  compareToComp,
+  endCompareRun,
+  extractFrames,
+  ffmpegOnPath,
+  resetCompareBrowserLaunches,
+  shootBuiltView,
+  writeMotionSheet,
+} from "../src/comp-compare.ts";
+
+const execFileAsync = promisify(execFile);
 
 const WIDTH = 160;
 const HEIGHT = 36;
 const MISSING = "Chromium is not installed. The compare cannot shoot the page.";
+const NO_FFMPEG = (await ffmpegOnPath()) ? false : "ffmpeg is not on PATH. The motion frames cannot be read.";
 
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {
@@ -139,6 +156,131 @@ test("identical pictures score 1, a mirror fails layout, and a recolour fails th
     });
     assert.ok(recoloured.layout >= 0.55);
     assert.ok(recoloured.palette > 18);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function servePage(): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<!doctype html><title>page</title><body style=\"margin:0;background:#245\"></body>");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("The preview did not start.");
+  return {
+    url: `http://127.0.0.1:${address.port}/`,
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}
+
+test("one comparison run of three views launches Chromium once", { skip: chromiumReady() ? false : MISSING, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-260f-run-"));
+  const preview = await servePage();
+  resetCompareBrowserLaunches();
+  await beginCompareRun();
+  try {
+    const views = [
+      { view: "desktop", width: 1440, height: 810, fullPage: false },
+      { view: "desktop-long", width: 1440, height: 1200, fullPage: true },
+      { view: "mobile", width: 390, height: 845, fullPage: false },
+    ];
+    for (const view of views) {
+      const shot = path.join(dir, `${view.view}.png`);
+      await shootBuiltView({
+        url: preview.url,
+        viewport: { width: view.width, height: view.height },
+        fullPage: view.fullPage,
+        out: shot,
+        timeoutMs: 20_000,
+      });
+      await compareToComp({ shot, comp: shot, view: view.view, out: path.join(dir, `${view.view}.jpg`) });
+    }
+    assert.equal(compareBrowserLaunches(), 1);
+  } finally {
+    await endCompareRun();
+    await preview.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a defect near the end of a clip longer than 6 seconds appears on that clip's own sheet", { skip: chromiumReady() ? NO_FFMPEG : MISSING, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-260f-motion-"));
+  try {
+    const video = path.join(dir, "clip.mp4");
+    await execFileAsync(
+      "ffmpeg",
+      [
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=red:s=64x64:d=7",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=blue:s=64x64:d=1",
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0",
+        "-pix_fmt",
+        "yuv420p",
+        video,
+      ],
+      { timeout: 30_000 },
+    );
+    const frames = await extractFrames(video, path.join(dir, "frames"), 12);
+    const last = frames[frames.length - 1];
+    assert.ok(last);
+    const raw = await execFileAsync("ffmpeg", ["-v", "error", "-i", last, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], {
+      timeout: 15_000,
+      encoding: "buffer",
+      maxBuffer: 1024 * 1024,
+    });
+    const pixels = raw.stdout;
+    assert.equal((pixels[2] ?? 0) > (pixels[0] ?? 0), true);
+    const sheet = path.join(dir, "qa", "compare", "003", "home", "hero", "motion.jpg");
+    await writeMotionSheet(frames, sheet);
+    assert.equal(existsSync(sheet), true);
+    const painted = await execFileAsync("ffmpeg", ["-v", "error", "-i", sheet, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], {
+      timeout: 15_000,
+      encoding: "buffer",
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    let blue = 0;
+    for (let i = 0; i + 2 < painted.stdout.length; i += 3) {
+      const red = painted.stdout[i] ?? 0;
+      const channel = painted.stdout[i + 2] ?? 0;
+      if (channel > red + 40) blue += 1;
+    }
+    assert.equal(blue > 20, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a second run does not include frames left by the first run", { skip: NO_FFMPEG, timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-260f-frames-"));
+  try {
+    const video = path.join(dir, "clip.mp4");
+    await execFileAsync(
+      "ffmpeg",
+      ["-y", "-f", "lavfi", "-i", "color=c=green:s=32x32:d=2", "-pix_fmt", "yuv420p", video],
+      { timeout: 20_000 },
+    );
+    const outDir = path.join(dir, "frames");
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(path.join(outDir, "frame-99.png"), "stale");
+    const first = await extractFrames(video, outDir, 4);
+    assert.equal(first.some((file) => file.endsWith("frame-99.png")), false);
+    writeFileSync(path.join(outDir, "frame-99.png"), "stale-again");
+    const second = await extractFrames(video, outDir, 4);
+    assert.equal(second.some((file) => file.endsWith("frame-99.png")), false);
+    assert.equal(existsSync(path.join(outDir, "frame-99.png")), false);
+    assert.equal(second.length > 0, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

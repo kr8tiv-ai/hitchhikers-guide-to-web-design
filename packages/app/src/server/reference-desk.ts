@@ -4,14 +4,16 @@
  * stage panel stays unchanged.
  */
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   compViewFacts,
+  compViewRevision,
   isCompApproved,
   isRenderApproved,
   listComps,
   listPrimaryPages,
+  loadConfig,
   readReferenceAsks,
   renderRelForRoute,
   requiredCompViews,
@@ -104,8 +106,39 @@ export function renderCompsDesk(projectDir: string, token: string): string {
   return `<section data-design-stage="look">
       <h2>Look and feel</h2>
       <p>${escapeHtml(LOOK_INTRO)}</p>
+      ${renderCompPlan(projectDir, token, pages)}
+      ${renderMotionMode(projectDir, token)}
       ${blocks}
     </section>`;
+}
+
+function renderCompPlan(projectDir: string, token: string, pages: readonly PrimaryPage[]): string {
+  const settings = loadConfig(projectDir).design.comps;
+  const csrf = escapeHtml(token);
+  const explore = settings.explore ? "on" : "off";
+  const next = settings.explore ? "off" : "on";
+  const label = settings.explore ? "Draw dependent sketches after approval" : "Draw every view now";
+  const home = pages.some((page) => page.route === "/");
+  const chooser =
+    home || settings.referenceRoute !== ""
+      ? ""
+      : `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="comp-reference" />
+        <label>This sitemap has no home page. Choose the page that sets the design
+          <select name="route" required>
+            ${pages.map((page) => `<option value="${escapeHtml(page.route)}">${escapeHtml(page.title)}</option>`).join("")}
+          </select>
+        </label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Use this page</button>
+      </form>`;
+  return `${chooser}<form method="post" action="/approve">
+      <input type="hidden" name="csrf" value="${csrf}" />
+      <input type="hidden" name="action" value="comp-explore" />
+      <input type="hidden" name="direction" value="${next}" />
+      <p data-comp-explore="${explore}">${escapeHtml(settings.explore ? "Every required view is drawn together." : "Home desktop sketches come first.")}</p>
+      <button class="hh-btn hh-btn--secondary" type="submit">${escapeHtml(label)}</button>
+    </form>`;
 }
 
 function renderCompPage(
@@ -149,6 +182,16 @@ function renderCompView(
   const uploadId = fieldId(page.route, view, "upload");
   const uploadAction = `/api/comp-upload?csrf=${encodeURIComponent(token)}&route=${encodeURIComponent(page.route)}&view=${encodeURIComponent(view)}`;
   const disabled = files.length === 0 ? " disabled" : "";
+  const revision = escapeHtml(compViewRevision(projectDir, page.route, view));
+  const changePick =
+    files.length === 1 && files[0] !== undefined
+      ? `<input type="hidden" name="candidate" value="${escapeHtml(files[0])}" />`
+      : files
+          .map((file, index) => {
+            const alt = `${page.title.trim() === "" ? "This page" : page.title} ${facts.label} sketch ${index + 1}`;
+            return `<label><input type="radio" name="candidate" value="${escapeHtml(file)}" required /> ${escapeHtml(alt)}</label>`;
+          })
+          .join("");
   return `<div data-comp-view="${viewValue}">
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -167,10 +210,19 @@ function renderCompView(
         <input type="hidden" name="action" value="comp-change" />
         <input type="hidden" name="route" value="${route}" />
         <input type="hidden" name="view" value="${viewValue}" />
+        <input type="hidden" name="revision" value="${revision}" />
+        ${changePick}
         <label for="${escapeHtml(changeId)}">Try again with these changes
           <textarea id="${escapeHtml(changeId)}" name="changes" rows="3" required></textarea>
         </label>
         <button class="hh-btn hh-btn--secondary" type="submit">Try again with these changes</button>
+      </form>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="comp-more" />
+        <input type="hidden" name="route" value="${route}" />
+        <input type="hidden" name="view" value="${viewValue}" />
+        <button class="hh-btn hh-btn--secondary" type="submit">More options</button>
       </form>
       <form method="post" action="${escapeHtml(uploadAction)}" enctype="multipart/form-data">
         <label for="${escapeHtml(uploadId)}">Upload my own
@@ -179,6 +231,53 @@ function renderCompView(
         <button class="hh-btn hh-btn--secondary" type="submit">Upload my own</button>
       </form>
     </div>`;
+}
+
+function renderMotionMode(projectDir: string, token: string): string {
+  const settings = loadConfig(projectDir).design.motionRefs;
+  const pending = readMotionQuote(projectDir);
+  const quote =
+    pending === null
+      ? ""
+      : `<p data-motion-quote>Paid API estimate for ${escapeHtml(pending.mode)}: about $${pending.usd.toFixed(2)}. ${escapeHtml(pending.line)} The signed-in Grok CLI stays the default and does not use this amount.</p>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
+          <input type="hidden" name="action" value="motion-mode" />
+          <input type="hidden" name="direction" value="${escapeHtml(pending.mode)}" />
+          <label><input type="checkbox" name="confirm" value="yes" /> Switch to this motion mode</label>
+          <button class="hh-btn hh-btn--secondary" type="submit">Use this motion mode</button>
+        </form>`;
+  return `<div data-motion-mode>
+      <p>Motion clips animate the approved still. The default is Lite with that still as the first frame. Reference guidance and a loop use full grok-imagine-video-1.5. A matching end frame does not guarantee a smooth loop.</p>
+      <p data-motion-current>Current motion mode: ${escapeHtml(settings.mode)} on ${escapeHtml(settings.model)}.</p>
+      <form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
+        <input type="hidden" name="action" value="motion-mode-quote" />
+        <label>Motion mode
+          <select name="direction">
+            <option value="animate"${settings.mode === "animate" ? " selected" : ""}>Animate the still</option>
+            <option value="guide"${settings.mode === "guide" ? " selected" : ""}>Reference guidance</option>
+            <option value="loop"${settings.mode === "loop" ? " selected" : ""}>Loop</option>
+          </select>
+        </label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Show the quote</button>
+      </form>
+      ${quote}
+    </div>`;
+}
+
+function readMotionQuote(projectDir: string): { mode: string; usd: number; line: string } | null {
+  const file = path.join(projectDir, ".hitchhiker", "motion-mode-quote.json");
+  if (!existsSync(file)) return null;
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof raw !== "object" || raw === null) return null;
+    const record = raw as { mode?: unknown; usd?: unknown; line?: unknown };
+    if (typeof record.mode !== "string" || typeof record.usd !== "number" || typeof record.line !== "string") return null;
+    return { mode: record.mode, usd: record.usd, line: record.line };
+  } catch {
+    return null;
+  }
 }
 
 function renderCompMotion(

@@ -254,6 +254,7 @@ test("COMMANDS matches the hh CLI subcommands", () => {
     if (command.skillDir === "") {
       assert.ok(
         command.name === "install" ||
+          command.name === "imagine" ||
           command.name === "tools" ||
           command.name === "improve" ||
           command.name === "build" ||

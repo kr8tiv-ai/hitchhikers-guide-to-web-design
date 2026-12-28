@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadState, packagedModule, saveState, type GuideState } from "@hitchhiker/engine";
 import { isPortableResume, runResumeFile, runSave } from "./commands/project-file.ts";
 import { runAssetsCommand } from "./commands/assets.ts";
+import { runImagineCommand } from "./commands/imagine.ts";
 import { runElevateCommand } from "./commands/elevate.ts";
 import { runToolsCommand } from "./commands/tools.ts";
 import { closeActiveApp, runApp, type RunAppOptions } from "./commands/app.ts";
@@ -440,6 +441,11 @@ async function dispatchImplemented(
       });
     case "assets":
       return runAssetsCommand(argv.slice(1));
+    case "imagine":
+      return runImagineCommand(argv.slice(1), {
+        ...(deps.cwd === undefined ? {} : { cwd: deps.cwd }),
+        ...(deps.env === undefined ? {} : { env: deps.env }),
+      });
     case "tools":
       return runToolsCommand(argv.slice(1));
     case "mostly-harmless":

@@ -136,6 +136,7 @@ describe("portable save and resume", { concurrency: 1 }, () => {
       const temp = await waitForTemp(home, "Towel.hhproject", 20_000, () => stderr);
       const tempBody = await readFile(temp, "utf8");
       assert.match(tempBody, /DP-0\.3/);
+      assert.equal(tempBody.length > 0, true);
       child.kill();
       await exited(child);
       assert.equal(stdout.includes("wrote"), false, stdout);
@@ -180,7 +181,15 @@ async function waitForTemp(
   while (Date.now() - start < timeoutMs) {
     const names = await readdir(directory);
     const found = names.find((name) => name.startsWith(`${base}.tmp-`));
-    if (found !== undefined) return path.join(directory, found);
+    if (found !== undefined) {
+      const tempPath = path.join(directory, found);
+      try {
+        const body = await readFile(tempPath, "utf8");
+        if (body.includes("DP-0.3")) return tempPath;
+      } catch {
+        // The name can appear before the flushed body is readable.
+      }
+    }
     await new Promise((resolve) => {
       setTimeout(resolve, 40);
     });

@@ -126,7 +126,7 @@ test("implemented names are the dispatch cases in main.ts", () => {
     (match) => match[1] ?? "",
   );
   assert.deepEqual(cases, [...IMPLEMENTED_COMMANDS]);
-  assert.equal(IMPLEMENTED_COMMANDS.length, 17);
+  assert.equal(IMPLEMENTED_COMMANDS.length, 18);
   assert.equal(IMPLEMENTED_COMMANDS.includes("save"), true);
   assert.equal(IMPLEMENTED_COMMANDS.includes("so-long"), true);
 });

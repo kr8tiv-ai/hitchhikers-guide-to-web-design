@@ -62,6 +62,7 @@ export interface GuideConfig {
   sessionIdMode: SessionIdMode;
   deployTarget: DeployTarget;
   worktrees: boolean;
+  /** Paid Imagine cap in dollars. 0 rejects every paid reservation. */
   imagineBudgetUsd: number;
   tokenBudget: number;
   gates: {
@@ -99,6 +100,10 @@ export interface CompConfig {
   model: CompImageModel;
   /** Draw the tall desktop sketch as well as the fold and the phone. */
   long: boolean;
+  /** Draw every required view before the owner picks a home desktop. */
+  explore: boolean;
+  /** Primary route used as the design reference when the sitemap has no home. */
+  referenceRoute: string;
 }
 
 /**
@@ -128,6 +133,8 @@ export interface MotionRefConfig {
   resolution: MotionVideoResolution;
   /** How many motion clips one site may draft. */
   max: number;
+  /** animate uses Lite and a first frame. guide and loop use full 1.5. */
+  mode: "animate" | "guide" | "loop";
 }
 
 /**
@@ -230,9 +237,10 @@ const MEDIA_KEYS = ["maxVariantsPerImage", "maxRunBytes", "maxWidth"] as const;
 
 const DESIGN_KEYS = ["minReferenceImages", "optical", "comps", "motionRefs", "compare"] as const;
 
-const COMP_KEYS = ["candidates", "model", "long"] as const;
+const COMP_KEYS = ["candidates", "model", "long", "explore", "referenceRoute"] as const;
 
-const MOTION_REF_KEYS = ["enabled", "model", "seconds", "resolution", "max"] as const;
+const MOTION_REF_KEYS = ["enabled", "model", "seconds", "resolution", "max", "mode"] as const;
+const MOTION_MODES = ["animate", "guide", "loop"] as const;
 
 const OPTICAL_KEYS = ["enabled", "baselineUnit", "centringTolerance"] as const;
 
@@ -607,6 +615,9 @@ function readMotionRefs(value: unknown): MotionRefConfig {
     max: Object.hasOwn(checked, "max")
       ? readIntInRange("design.motionRefs.max", rejectNull("design.motionRefs.max", checked.max), 0, 24)
       : defaults.max,
+    mode: Object.hasOwn(checked, "mode")
+      ? readEnum("design.motionRefs.mode", rejectNull("design.motionRefs.mode", checked.mode), MOTION_MODES)
+      : defaults.mode,
   };
 }
 
@@ -630,7 +641,23 @@ function readComps(value: unknown): CompConfig {
     long: Object.hasOwn(checked, "long")
       ? readBoolean("design.comps.long", rejectNull("design.comps.long", checked.long))
       : defaults.long,
+    explore: Object.hasOwn(checked, "explore")
+      ? readBoolean("design.comps.explore", rejectNull("design.comps.explore", checked.explore))
+      : defaults.explore,
+    referenceRoute: Object.hasOwn(checked, "referenceRoute")
+      ? readReferenceRoute(checked.referenceRoute)
+      : defaults.referenceRoute,
   };
+}
+
+function readReferenceRoute(value: unknown): string {
+  if (typeof value !== "string") fail("design.comps.referenceRoute", "expected a string.");
+  const route = value.trim();
+  if (route === "") return "";
+  if (!route.startsWith("/") || route.includes("..") || route.includes("\\")) {
+    fail("design.comps.referenceRoute", "expected a site route.");
+  }
+  return route;
 }
 
 function readOptical(value: unknown): OpticalConfig {
@@ -736,6 +763,8 @@ export function defaultConfig(): GuideConfig {
         // Keep this id in step with RENDER_MODEL in spec/page-renders.ts.
         model: "grok-imagine-image",
         long: true,
+        explore: false,
+        referenceRoute: "",
       },
       motionRefs: {
         enabled: true,
@@ -743,6 +772,7 @@ export function defaultConfig(): GuideConfig {
         seconds: 6,
         resolution: "480p",
         max: 3,
+        mode: "animate",
       },
       compare: {
         layoutMin: COMPARE_LAYOUT_MIN,

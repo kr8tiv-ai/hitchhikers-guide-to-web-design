@@ -15,6 +15,7 @@ import {
   assertFits,
   estimateMustFit,
   quote,
+  quoteEdit,
   quoteJob,
   stillImageUsd,
   videoPerSecondUsd,
@@ -67,8 +68,8 @@ function diyDeps(overrides: Partial<ImagineDeps> = {}): ImagineDeps {
   };
 }
 
-test("PRICE_CARD_DATE is the 2026-09-29 card", () => {
-  assert.equal(PRICE_CARD_DATE, "2026-09-29");
+test("PRICE_CARD_DATE is the 2026-12-27 card", () => {
+  assert.equal(PRICE_CARD_DATE, "2026-12-27");
 });
 
 test("1080p and 480p video prices differ and match the card", () => {
@@ -87,7 +88,7 @@ test("1080p and 480p video prices differ and match the card", () => {
   assert.match(hd.line, /grok-imagine-video-1\.5/);
   assert.match(hd.line, /1080p/);
   assert.match(hd.line, /10 seconds/);
-  assert.match(hd.line, /2026-09-29/);
+  assert.match(hd.line, /2026-12-27/);
   assert.equal(hd.line.includes(PROMPT), false);
   assert.match(sd.line, /480p/);
   assert.equal(sd.line.includes(PROMPT), false);
@@ -124,7 +125,7 @@ test("grok-imagine-video prices 480p and 720p and rejects 1080p", () => {
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, /grok-imagine-video at 1080p/);
-      assert.match(error.message, /2026-09-29/);
+      assert.match(error.message, /2026-12-27/);
       assert.doesNotMatch(error.message, /1\.5/);
       return true;
     },
@@ -506,7 +507,7 @@ test("prices are local and a fitting batch fetches once per job", async () => {
   assert.equal(imagineSource.includes("0.25"), false);
 
   const notice = readFileSync(path.join(root, "NOTICE"), "utf8");
-  assert.match(notice, /2026-09-29/);
+  assert.match(notice, /2026-12-27/);
   assert.match(notice, /recomputed if the card changes/);
 
   let calls = 0;
@@ -528,6 +529,24 @@ test("prices are local and a fitting batch fetches once per job", async () => {
   });
   assert.equal(calls, 2);
   assert.equal(result.usd, 0.82);
+});
+
+test("media inputs are priced separately from outputs", () => {
+  const edit = quoteEdit({
+    kind: "edit",
+    model: "grok-imagine-image",
+    resolution: "default",
+    prompt: PROMPT,
+    count: 1,
+    sources: 2,
+  });
+  assert.equal(edit.usd, 0.024);
+  const lite = quoteJob(
+    video({ model: "grok-imagine-video-1.5-lite", resolution: "480p", seconds: 6, inputs: 1 }),
+  );
+  assert.equal(lite.usd, 0.13);
+  const seam = quoteJob(video({ model: "grok-imagine-video-1.5", resolution: "480p", seconds: 6, inputs: 2 }));
+  assert.equal(seam.usd, 0.5);
 });
 
 test("DIY helper still refuses a broken job without fetching", async () => {

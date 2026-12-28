@@ -21,6 +21,7 @@ import {
   type DesignStageName,
 } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
+import { renderBlueprintDesk } from "./blueprint-desk.ts";
 import { renderDirectionPicker } from "./direction-desk.ts";
 import { renderCompsDesk, renderReferenceDesk } from "./reference-desk.ts";
 
@@ -200,7 +201,9 @@ function renderDesignStageBody(projectDir: string, token: string, briefMarkdown 
     </section>`;
   }
   const waiting = compsWaiting(projectDir);
-  if (!state.prebuild && waiting.length > 0) return renderCompsDesk(projectDir, token);
+  if (!state.prebuild && waiting.length > 0) {
+    return `${renderCompsDesk(projectDir, token)}\n${renderBlueprintDesk(projectDir, token)}`;
+  }
   const brief = briefMarkdown.trim() !== "" ? briefMarkdown : briefFor(projectDir);
   const report = runPrebuildChecks(brief, projectDir);
   if (!state.prebuild) {
@@ -221,10 +224,12 @@ function renderDesignStageBody(projectDir: string, token: string, briefMarkdown 
       ${note}
       <ul>${rows}</ul>
       ${stageForm(token, "prebuild", "pre-build checks", report.pass && reason === "", ack)}
-    </section>`;
+    </section>
+    ${renderBlueprintDesk(projectDir, token)}`;
   }
   const gate = designReadyForBuild(projectDir, brief);
   const start = startBuildForm(token, gate.ok, gate.reason);
-  if (waiting.length === 0) return start;
-  return `${start}\n${renderCompsDesk(projectDir, token)}`;
+  const blueprints = renderBlueprintDesk(projectDir, token);
+  if (waiting.length === 0) return `${start}\n${blueprints}`;
+  return `${start}\n${renderCompsDesk(projectDir, token)}\n${blueprints}`;
 }

@@ -1,0 +1,268 @@
+/**
+ * Locked Grok Build package from approved scene and transition blueprints.
+ * Scenes and clips are visual and motion truth. They are never page images
+ * or background video dumps. Words stay live HTML.
+ */
+
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { designLockMatches } from "./design-lock.ts";
+import { listOwnerReferences } from "./owner-references.ts";
+import {
+  blueprintsReadyForExport,
+  BlueprintError,
+  readBlueprints,
+  sceneApprovalHolds,
+  seamApprovalHolds,
+  syncBlueprintLineup,
+} from "./scene-blueprints.ts";
+import { readSectionLineup } from "./section-lineup.ts";
+
+export const SPEC_DIR = "spec";
+export const SPEC_MD_REL = "spec/SPEC.md";
+export const SPEC_DESIGN_REL = "spec/DESIGN.md";
+export const SPEC_STACK_REL = "spec/STACK.md";
+export const SPEC_PROMPTS_DIR = "spec/prompts";
+export const BUILD_PROMPTS_DIR = ".hitchhiker/prompts";
+const HANDOFF_MARK = "Blueprint handoff";
+
+export interface BlueprintExport {
+  spec: string;
+  design: string;
+  stack: string;
+  prompts: string[];
+}
+
+const BUILD_MODEL = "grok-4.7";
+const BUILD_EFFORT = "xhigh";
+
+export function exportBlueprintSpec(projectDir: string): BlueprintExport {
+  if (!designLockMatches(projectDir)) {
+    throw new BlueprintError("Lock DESIGN.md before exporting the build package.");
+  }
+  syncBlueprintLineup(projectDir);
+  if (!blueprintsReadyForExport(projectDir)) {
+    throw new BlueprintError("Approve every scene and every seam before exporting the build package.");
+  }
+  const doc = readBlueprints(projectDir);
+  const lineup = readSectionLineup(projectDir);
+  const promptsDir = path.join(projectDir, SPEC_PROMPTS_DIR);
+  rmSync(promptsDir, { recursive: true, force: true });
+  mkdirSync(promptsDir, { recursive: true });
+  const designSrc = path.join(projectDir, "DESIGN.md");
+  copyFileSync(designSrc, path.join(projectDir, SPEC_DESIGN_REL));
+  writeFileSync(path.join(projectDir, SPEC_STACK_REL), renderStack(), "utf8");
+  writeFileSync(path.join(projectDir, SPEC_MD_REL), renderSpec(projectDir, lineup.map((section) => section.id)), "utf8");
+  const prompts: string[] = [];
+  let n = 1;
+  for (const section of doc.sections) {
+    if (!sceneApprovalHolds(projectDir, section) || section.approved === undefined) {
+      throw new BlueprintError(`Scene ${section.id} is not locked.`);
+    }
+    const rel = `${SPEC_PROMPTS_DIR}/${pad(n)}-${section.id}.md`;
+    writeFileSync(path.join(projectDir, rel), renderSectionPrompt(projectDir, section.id, n), "utf8");
+    prompts.push(rel);
+    n += 1;
+  }
+  for (const seam of doc.seams) {
+    if (!seamApprovalHolds(projectDir, seam) || seam.approved === undefined) {
+      throw new BlueprintError(`Seam ${seam.from} to ${seam.to} is not locked.`);
+    }
+    const rel = `${SPEC_PROMPTS_DIR}/${pad(n)}-${seam.from}-to-${seam.to}.md`;
+    writeFileSync(path.join(projectDir, rel), renderSeamPrompt(seam.from, seam.to, n), "utf8");
+    prompts.push(rel);
+    n += 1;
+  }
+  installBlueprintBuildQueue(projectDir);
+  return {
+    spec: SPEC_MD_REL,
+    design: SPEC_DESIGN_REL,
+    stack: SPEC_STACK_REL,
+    prompts,
+  };
+}
+
+/**
+ * Copy the locked blueprint handoff into the numbered build queue.
+ * Existing Requirements lines stay in place so plan coverage still holds.
+ */
+export function installBlueprintBuildQueue(projectDir: string): string[] {
+  if (!blueprintsReadyForExport(projectDir)) return [];
+  if (!existsSync(path.join(projectDir, SPEC_MD_REL))) return [];
+  const dir = path.join(projectDir, BUILD_PROMPTS_DIR);
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const ids: string[] = [];
+  const block = handoffBlock();
+  for (const name of names.sort()) {
+    const match = /^(\d{3})\.md$/.exec(name);
+    const id = match?.[1];
+    if (id === undefined) continue;
+    const file = path.join(dir, name);
+    const text = readFileSync(file, "utf8");
+    if (!text.includes(HANDOFF_MARK)) {
+      writeFileSync(file, `${block}${text}`, "utf8");
+    }
+    ids.push(id);
+  }
+  return ids;
+}
+
+function handoffBlock(): string {
+  return [
+    HANDOFF_MARK,
+    "Read spec/SPEC.md, spec/DESIGN.md, and spec/STACK.md before you write code.",
+    "Open the locked scene and seam blueprints named in spec/SPEC.md.",
+    "Match composition, spacing, scale, palette, and photo treatment.",
+    "Do not use a blueprint as a page image or a background video.",
+    "Words stay live HTML from the brief.",
+    "",
+  ].join("\n");
+}
+
+function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
+  const doc = readBlueprints(projectDir);
+  const refs = listOwnerReferences(projectDir);
+  const lines = [
+    "# Site spec",
+    "",
+    "This package is the locked handoff for Grok Build.",
+    `Build with ${BUILD_MODEL} at ${BUILD_EFFORT}.`,
+    "Approved scenes and transition clips are visual and motion blueprints.",
+    "Match composition, spacing, scale, palette, and photo treatment.",
+    "Words stay live HTML from the brief. A blueprint is never dropped in as a page image or a background video.",
+    "",
+    "## Section lineup",
+    "",
+    ...sectionIds.map((id, index) => `${index + 1}. ${id}`),
+    "",
+    "## Locked scenes",
+    "",
+  ];
+  for (const section of doc.sections) {
+    const file = section.approved?.file ?? "";
+    const sha = section.approved?.sha256 ?? "";
+    lines.push(`- ${section.id}: ${file} sha256:${sha}`);
+  }
+  lines.push("", "## Locked seams", "");
+  if (doc.seams.length === 0) lines.push("- none. One section needs no transition.");
+  for (const seam of doc.seams) {
+    const kind = seam.approved?.kind ?? "video";
+    const file = seam.approved?.file ?? "";
+    const sha = seam.approved?.sha256 ?? "";
+    lines.push(`- ${seam.from} to ${seam.to}: ${kind} ${file} sha256:${sha}`);
+  }
+  lines.push("", "## Owner references", "");
+  if (refs.length === 0) lines.push("- none");
+  for (const ref of refs) {
+    lines.push(`- ${ref.file} (${ref.role})${ref.notes === "" ? "" : `: ${ref.notes}`}`);
+  }
+  lines.push(
+    "",
+    "## Review and redo",
+    "",
+    "Each numbered prompt builds one section or one seam.",
+    "After a prompt finishes, compare the built section with its locked blueprint.",
+    "A miss is a redo of that prompt only. Do not continue as if the section matched.",
+    "",
+    "Read spec/DESIGN.md for the locked style and spec/STACK.md for motion and performance guardrails.",
+    "",
+  );
+  return `${lines.join("\n").trimEnd()}\n`;
+}
+
+function renderStack(): string {
+  return [
+    "# Stack",
+    "",
+    "GSAP is the motion engine, including ScrollTrigger.",
+    "Lenis is the smooth-scroll source of truth and drives ScrollTrigger.",
+    "Three.js and raw WebGL stay optional. Use them only when a locked scene needs a real 3D or shader moment, and keep a text fallback.",
+    "One requestAnimationFrame ticker. Prefer gsap.ticker.",
+    "",
+    "## Performance",
+    "",
+    "Hold 60fps on a typical laptop and a recent phone.",
+    "Meet Core Web Vitals. Keep LCP, INP, and CLS inside the usual good bands.",
+    "Load only the libraries the chosen effects use.",
+    "",
+    "## Mobile choreography",
+    "",
+    "Rebuild the same story on a narrow screen. Do not merely shrink the desktop timeline.",
+    "Shorten pinned scenes, keep tap targets large, and drop heavy WebGL when the phone budget cannot hold it.",
+    "",
+    "## Reduced motion",
+    "",
+    "Honor prefers-reduced-motion. Replace scroll-linked motion with a still layout and instant state changes.",
+    "A locked transition clip is a motion blueprint. Under reduced motion, use the designed handover instead of playing the clip.",
+    "",
+  ].join("\n");
+}
+
+function renderSectionPrompt(projectDir: string, sectionId: string, n: number): string {
+  const doc = readBlueprints(projectDir);
+  const section = doc.sections.find((item) => item.id === sectionId);
+  const approved = section?.approved;
+  const before = doc.seams.find((seam) => seam.to === sectionId);
+  const after = doc.seams.find((seam) => seam.from === sectionId);
+  const lines = [
+    `# ${pad(n)} ${section?.title ?? sectionId}`,
+    "",
+    `Model: ${BUILD_MODEL}`,
+    `Effort: ${BUILD_EFFORT}`,
+    "",
+    "Build this section as live HTML, CSS, and motion.",
+    "Open the locked scene blueprint before you write code.",
+    `Scene blueprint: ${approved?.file ?? ""} sha256:${approved?.sha256 ?? ""}`,
+    "Match the composition, the spacing, the scale, the palette, and the photo treatment.",
+    "Do not use the blueprint as a background image. Words stay live HTML.",
+    "",
+    `Purpose: ${section?.purpose ?? ""}`,
+    "",
+  ];
+  if (before !== undefined) {
+    lines.push(`Incoming seam: ${before.approved?.file ?? ""} (${before.approved?.kind ?? "video"})`, "");
+  }
+  if (after !== undefined) {
+    lines.push(`Outgoing seam: ${after.approved?.file ?? ""} (${after.approved?.kind ?? "video"})`, "");
+  }
+  lines.push(
+    "Follow spec/DESIGN.md and spec/STACK.md.",
+    "When this prompt finishes, review the built section against the blueprint.",
+    "If it misses, redo this prompt only.",
+    "",
+  );
+  return lines.join("\n");
+}
+
+function renderSeamPrompt(from: string, to: string, n: number): string {
+  return [
+    `# ${pad(n)} ${from} to ${to}`,
+    "",
+    `Model: ${BUILD_MODEL}`,
+    `Effort: ${BUILD_EFFORT}`,
+    "",
+    "Build the scroll transition between these two locked scenes.",
+    "The approved clip or handover note is the motion blueprint.",
+    "Do not dump the clip in as a background video unless the locked note says the clip itself is the handover.",
+    "Honor prefers-reduced-motion with the designed handover.",
+    "Follow spec/STACK.md for GSAP, ScrollTrigger, and Lenis.",
+    "When this prompt finishes, review the seam against the blueprint.",
+    "If it misses, redo this prompt only.",
+    "",
+  ].join("\n");
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function readExportedSpec(projectDir: string): string | null {
+  const file = path.join(projectDir, SPEC_MD_REL);
+  if (!existsSync(file)) return null;
+  return readFileSync(file, "utf8");
+}

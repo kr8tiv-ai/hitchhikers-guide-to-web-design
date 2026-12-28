@@ -38,6 +38,7 @@ import {
 } from "../queue-file.ts";
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
 import { compsWaiting } from "../spec/comps.ts";
+import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
 import { runCompGate, type CompFixTurn, type CompGateDeps } from "../spec/comp-gate.ts";
 import { visualTruthForPrompt, writeVisualTruth } from "../spec/visual-truth.ts";
 import { RenderApprovalError, clearPageRenderRunner } from "../spec/page-renders.ts";
@@ -884,6 +885,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
       .filter((id): id is string => typeof id === "string" && id !== "");
     await writeSweepArtifacts(projectDir, briefMarkdown);
     await mergeBuildQueue(projectDir, ids);
+    installBlueprintBuildQueue(projectDir);
     return ids;
   }
   // The first prompt generation waits until every primary page has an
@@ -930,6 +932,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
   }
   await writeSweepArtifacts(projectDir, briefMarkdown);
   await mergeBuildQueue(projectDir, ids);
+  installBlueprintBuildQueue(projectDir);
   return ids;
 }
 

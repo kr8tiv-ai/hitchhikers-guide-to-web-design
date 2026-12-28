@@ -5,7 +5,7 @@
  * runCompGate lives in the engine. This file re-exports it so the compare module is one import.
  */
 
-import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { execFile, type ChildProcess } from "node:child_process";
 import path from "node:path";
@@ -397,6 +397,29 @@ const SHEET_SOURCE = `return (async () => {
   return comma === -1 ? "" : url.slice(comma + 1);
 })();`;
 
+const WAIT_SOURCE = `return (async () => {
+  const left = Math.max(1, input - Date.now());
+  const timeout = new Promise(function (_, reject) {
+    setTimeout(function () { reject(new Error("Fonts or images did not finish.")); }, left);
+  });
+  await Promise.race([document.fonts.ready, timeout]);
+  const pending = Array.prototype.filter.call(document.images, function (image) { return !image.complete; });
+  await Promise.race([
+    Promise.all(pending.map(function (image) {
+      return new Promise(function (resolve) {
+        image.addEventListener("load", function () { resolve(); }, { once: true });
+        image.addEventListener("error", function () { resolve(); }, { once: true });
+      });
+    })),
+    timeout,
+  ]);
+  const animations = document.getAnimations();
+  for (let i = 0; i < animations.length; i++) {
+    animations[i].currentTime = 0;
+    animations[i].pause();
+  }
+})();`;
+
 const SCROLL_SOURCE = `return (async () => {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const root = document.documentElement;
@@ -443,12 +466,47 @@ function requireChromium(): string {
   return executablePath;
 }
 
+let sharedBrowser: Browser | null = null;
+let launchCount = 0;
+
+/** How many Chromium processes this compare module has launched. */
+export function compareBrowserLaunches(): number {
+  return launchCount;
+}
+
+export function resetCompareBrowserLaunches(): void {
+  launchCount = 0;
+}
+
+/** Launch Chromium once for a comparison run. */
+export async function beginCompareRun(): Promise<void> {
+  if (sharedBrowser !== null) return;
+  sharedBrowser = await launchBrowser();
+}
+
+/** Close the comparison browser. Safe to call when none is open. */
+export async function endCompareRun(): Promise<void> {
+  const browser = sharedBrowser;
+  sharedBrowser = null;
+  if (browser !== null) await closeBrowser(browser);
+}
+
 async function launchBrowser(): Promise<Browser> {
+  launchCount += 1;
   return chromium.launch({
     headless: true,
     executablePath: requireChromium(),
     args: LAUNCH_ARGS,
   });
+}
+
+async function borrowBrowser(): Promise<{ browser: Browser; owned: boolean }> {
+  if (sharedBrowser !== null) return { browser: sharedBrowser, owned: false };
+  return { browser: await launchBrowser(), owned: true };
+}
+
+async function releaseBrowser(browser: Browser, owned: boolean): Promise<void> {
+  if (owned) await closeBrowser(browser);
 }
 
 function launchedProcess(browser: Browser): ChildProcess | null {
@@ -532,7 +590,8 @@ export async function compareToComp(input: {
 }): Promise<ComparePicture> {
   const shotBytes = await readFile(input.shot);
   const compBytes = await readFile(input.comp);
-  const browser = await launchBrowser();
+  const held = await borrowBrowser();
+  const browser = held.browser;
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(20_000);
@@ -559,7 +618,14 @@ export async function compareToComp(input: {
       rightInk: measured.rightInk,
     };
   } finally {
-    await closeBrowser(browser);
+    await pageClose(browser);
+    await releaseBrowser(browser, held.owned);
+  }
+}
+
+async function pageClose(browser: Browser): Promise<void> {
+  for (const context of browser.contexts()) {
+    await context.close().catch(() => undefined);
   }
 }
 
@@ -573,14 +639,17 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
 /** Fold viewport, or the full page when the approved view is the long sketch. */
 export async function shootBuiltView(req: ShootRequest): Promise<{ width: number; height: number; file: string }> {
   assertNotDesk(req.url);
-  const browser = await launchBrowser();
+  const held = await borrowBrowser();
+  const browser = held.browser;
+  const context = await browser.newContext({
+    viewport: { width: req.viewport.width, height: req.viewport.height },
+    deviceScaleFactor: 1,
+  });
   try {
-    const page = await browser.newPage({
-      viewport: { width: req.viewport.width, height: req.viewport.height },
-      deviceScaleFactor: 1,
-    });
+    const page = await context.newPage();
     page.setDefaultTimeout(req.timeoutMs);
     await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+    await page.evaluate(relay, { source: WAIT_SOURCE, input: Date.now() + req.timeoutMs });
     await mkdir(path.dirname(req.out), { recursive: true });
     const bytes = await page.screenshot({
       path: req.out,
@@ -592,7 +661,8 @@ export async function shootBuiltView(req: ShootRequest): Promise<{ width: number
     const size = pngSize(Buffer.from(bytes));
     return { width: size.width, height: size.height, file: req.out };
   } finally {
-    await closeBrowser(browser);
+    await context.close().catch(() => undefined);
+    await releaseBrowser(browser, held.owned);
   }
 }
 
@@ -606,7 +676,8 @@ const scroll = new Function("arg", SCROLL_SOURCE) as (arg: {
 export async function recordSectionMotion(req: MotionRecordRequest): Promise<{ video: string }> {
   assertNotDesk(req.url);
   await mkdir(req.outDir, { recursive: true });
-  const browser = await launchBrowser();
+  const held = await borrowBrowser();
+  const browser = held.browser;
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 720 },
@@ -634,7 +705,7 @@ export async function recordSectionMotion(req: MotionRecordRequest): Promise<{ v
       await context.close().catch(() => undefined);
     }
   } finally {
-    await closeBrowser(browser);
+    await releaseBrowser(browser, held.owned);
   }
 }
 
@@ -647,19 +718,107 @@ export async function ffmpegOnPath(): Promise<boolean> {
   }
 }
 
-/** Pull up to `count` frames. Missing ffmpeg throws. Fewer frames is allowed. */
-export async function extractFrames(video: string, outDir: string, count: number): Promise<string[]> {
+/** Pull frames across the clip, including the last frame. Missing ffmpeg throws. */
+export async function extractFrames(
+  video: string,
+  outDir: string,
+  count: number,
+  options: { loop?: boolean } = {},
+): Promise<string[]> {
+  await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
-  const pattern = path.join(outDir, "frame-%02d.png");
-  await execFileAsync(
-    "ffmpeg",
-    ["-y", "-i", video, "-frames:v", String(count), "-vf", "fps=2", pattern],
-    { timeout: 30_000 },
-  );
+  const stamps = await sampleStamps(video, count);
+  const frames: string[] = [];
+  for (let index = 0; index < stamps.length; index += 1) {
+    const stamp = stamps[index] ?? 0;
+    const file = path.join(outDir, `frame-${String(index + 1).padStart(2, "0")}.png`);
+    await execFileAsync(
+      "ffmpeg",
+      ["-y", "-i", video, "-ss", stamp.toFixed(3), "-frames:v", "1", file],
+      { timeout: 30_000 },
+    );
+    frames.push(file);
+  }
+  if (options.loop === true && frames.length > 0) {
+    const seam = path.join(outDir, `frame-${String(frames.length + 1).padStart(2, "0")}.png`);
+    await copyFile(frames[0] ?? seam, seam);
+    frames.push(seam);
+  }
   const names = (await readdir(outDir))
     .filter((name) => name.startsWith("frame-") && name.endsWith(".png"))
     .sort();
   return names.map((name) => path.join(outDir, name));
+}
+
+async function sampleStamps(video: string, count: number): Promise<number[]> {
+  const decoded = await decodedTimes(video);
+  if (decoded.length > 0) {
+    const last = decoded[decoded.length - 1] ?? 0;
+    const picks: number[] = [];
+    const steps = Math.max(1, count);
+    for (let index = 0; index < steps; index += 1) {
+      const target = steps === 1 ? last : (last * index) / (steps - 1);
+      picks.push(nearest(decoded, target));
+    }
+    if (picks[picks.length - 1] !== last) picks.push(last);
+    return picks;
+  }
+  const duration = await probeDuration(video);
+  if (duration === null || duration <= 0) {
+    throw new Error("The motion clip duration could not be read.");
+  }
+  const picks: number[] = [];
+  const steps = Math.max(1, count);
+  for (let index = 0; index < steps; index += 1) {
+    const target = steps === 1 ? Math.max(0, duration - 0.05) : ((duration - 0.05) * index) / (steps - 1);
+    picks.push(Math.max(0, target));
+  }
+  return picks;
+}
+
+async function decodedTimes(video: string): Promise<number[]> {
+  try {
+    const probed = await execFileAsync(
+      "ffprobe",
+      ["-v", "error", "-select_streams", "v:0", "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", video],
+      { timeout: 15_000 },
+    );
+    return probed.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim().replace(/,+$/, ""))
+      .filter((line) => line !== "")
+      .map((line) => Number(line))
+      .filter((value) => Number.isFinite(value) && value >= 0);
+  } catch {
+    return [];
+  }
+}
+
+async function probeDuration(video: string): Promise<number | null> {
+  try {
+    const probed = await execFileAsync(
+      "ffprobe",
+      ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
+      { timeout: 10_000 },
+    );
+    const duration = Number(probed.stdout.trim().replace(/,+$/, ""));
+    return Number.isFinite(duration) ? duration : null;
+  } catch {
+    return null;
+  }
+}
+
+function nearest(values: readonly number[], target: number): number {
+  let best = values[0] ?? 0;
+  let gap = Math.abs(best - target);
+  for (const value of values) {
+    const next = Math.abs(value - target);
+    if (next < gap) {
+      best = value;
+      gap = next;
+    }
+  }
+  return best;
 }
 
 /** Contact sheet. The label says which half is the sketch. */
@@ -670,7 +829,8 @@ export async function writeMotionSheet(frames: string[], out: string, label = "C
     const bytes = await readFile(frame);
     urls.push(dataUrl(frame, bytes));
   }
-  const browser = await launchBrowser();
+  const held = await borrowBrowser();
+  const browser = held.browser;
   try {
     const page = await browser.newPage();
     await page.setContent("<!doctype html><title>motion</title>");
@@ -682,6 +842,7 @@ export async function writeMotionSheet(frames: string[], out: string, label = "C
     await mkdir(path.dirname(out), { recursive: true });
     await writeFile(out, Buffer.from(raw, "base64"));
   } finally {
-    await closeBrowser(browser);
+    await pageClose(browser);
+    await releaseBrowser(browser, held.owned);
   }
 }

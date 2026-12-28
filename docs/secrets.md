@@ -35,3 +35,5 @@ To turn the API path on, edit `.hitchhiker/assets/media.json` in the project and
 `grok-cli` stays first until you change `order`. Page sketches on the desk always start the signed-in CLI and do not attach the billed key, even when `api` is true. Section stills read the key when `api` is true. A motion clip uses the API only when no CLI spawn is passed, `api` is true, the order includes `api`, and a key is present.
 
 `imagineBudgetUsd` in `.hitchhiker/config.json` defaults to 0. An API motion quote does not fit until that cap is raised. The prices for one typical site are in [imagine-first.md](imagine-first.md).
+
+`hh imagine` and the scene desk use the same key. A paid scene or transition batch prints the estimate and waits for a yes. The key is not written into `spec/` or `.hitchhiker/blueprints.json`.

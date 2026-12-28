@@ -1,21 +1,22 @@
 /**
- * Run an Imagine batch. Generation is included in the user's plan.
- * There is no quote, no spend cap, and no confirm step.
+ * Run a paid Imagine batch. The quoted upper bound is reserved before each POST.
  * Jobs run one at a time. Each file is written before the next job starts.
- * A plain count is kept in .hitchhiker/assets/spend.json.
+ * Confirmed spend and open holds live in .hitchhiker/assets/spend.json.
  * Files land in .hitchhiker/assets/generated/.
  *
  * A started video keeps its job id so a later run can poll it again.
  * A slot that is already done and has a file is left alone.
+ * The signed-in CLI path does not use this runner.
  */
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   ImagineHttpError,
   VideoJobError,
   VideoPollTimeout,
   fetchBytes,
+  pollImage,
   validateImageRequest,
   validateVideoRequest,
   type GeneratedImage,
@@ -25,7 +26,9 @@ import {
   type PollDeps,
   type VideoRequest,
 } from "./imagine-http.ts";
+import { clearJob, readJob, saveJob } from "./imagine-jobs.ts";
 import { quoteJob, type ImagineJob, type StillJob, type VideoJob } from "./prices.ts";
+import { loadLedger, markPaidUnknown, reservePaid, saveLedger, settlePaid, withSpendLock } from "./spend-reserve.ts";
 import {
   type AssetSlot,
   assertSlotId,
@@ -33,7 +36,6 @@ import {
   refusesRealReplacement,
   rowFromSlot,
   updateAssetRows,
-  writeTextAtomic,
 } from "./slots.ts";
 
 export class RealSubjectError extends Error {
@@ -60,9 +62,9 @@ export interface SpendLedger {
 }
 
 export interface RunBatchDeps {
-  /** Ignored. Generation does not wait for a confirm. */
+  /** Ignored. The batch runner does not add a second confirm. */
   confirm?: (quote: { usd: number; lines: string[] }) => Promise<boolean>;
-  /** Ignored. There is no spend cap. */
+  /** Ignored. The cap is imagineBudgetUsd. */
   cap?: number;
   spent: number;
   client: ImagineClient;
@@ -102,130 +104,199 @@ export async function runBatch(
   }
 
   const done = slots.map((slot) => structuredClone(slot));
-  let spentCents = cents(deps.spent);
+  let spentUsd = deps.spent;
   let count = 0;
   const http = httpDeps(deps);
   for (const slot of done) {
     if (isFinished(slot)) continue;
     try {
-      spentCents = await runSlot(slot, deps, http, spentCents);
+      spentUsd = await runSlot(slot, deps, http, spentUsd);
       count += 1;
     } catch (error) {
       markFailed(slot, error, deps.key);
       await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
       const ledger = await readSpend(deps.projectDir);
-      spentCents = Math.max(spentCents, cents(ledger.spentUsd));
+      spentUsd = Math.max(spentUsd, ledger.spentUsd);
       break;
     }
   }
-  return { done, spent: spentCents / 100, count };
+  return { done, spent: spentUsd, count };
 }
 
 export async function readSpend(projectDir: string): Promise<SpendLedger> {
-  let text: string;
-  try {
-    text = await readFile(spendFile(projectDir), "utf8");
-  } catch (error) {
-    if (isEnoent(error)) return { spentUsd: 0, entries: [] };
-    throw error;
-  }
-  return parseSpend(text);
+  const ledger = await loadLedger(projectDir);
+  return { spentUsd: ledger.spentUsd, entries: ledger.entries };
 }
 
 export async function recordSpend(projectDir: string, entry: SpendEntry, totalUsd: number): Promise<number> {
-  const previous = await readSpend(projectDir);
-  if (entry.jobId !== undefined && alreadyCounted(previous, entry.slot, entry.jobId)) {
-    return previous.spentUsd;
-  }
-  const entries = [...previous.entries, entry];
-  const summed = entries.reduce((sum, item) => sum + cents(item.usd), 0);
-  const spentCents = Math.max(cents(previous.spentUsd) + cents(entry.usd), cents(totalUsd), summed);
-  const body: SpendLedger = { spentUsd: spentCents / 100, entries };
-  await writeTextAtomic(spendFile(projectDir), `${JSON.stringify(body, null, 2)}\n`);
-  return body.spentUsd;
+  return withSpendLock(projectDir, async () => {
+    const previous = await loadLedger(projectDir);
+    if (entry.jobId !== undefined && alreadyCounted(previous, entry.slot, entry.jobId)) {
+      return previous.spentUsd;
+    }
+    const entries = [...previous.entries, entry];
+    const summed = entries.reduce((sum, item) => sum + item.usd, 0);
+    const spentUsd = Math.max(previous.spentUsd + entry.usd, totalUsd, summed);
+    await saveLedger(projectDir, { ...previous, spentUsd, entries });
+    return spentUsd;
+  });
 }
 
 async function runSlot(
   slot: AssetSlot,
   deps: RunBatchDeps,
   http: HttpDeps,
-  spentCents: number,
+  spentUsd: number,
 ): Promise<number> {
   if (slot.kind === "video" && slot.jobId !== undefined && slot.status === "failed") {
-    return resumeVideo(slot, deps, http, spentCents);
+    return resumeVideo(slot, deps, http, spentUsd);
   }
-  if (slot.kind === "video") return runVideo(slot, deps, http, spentCents);
-  return runStill(slot, deps, http, spentCents);
+  if (slot.kind === "still" && slot.jobId !== undefined && slot.status === "failed") {
+    return resumeStill(slot, deps, spentUsd);
+  }
+  if (slot.kind === "video") return runVideo(slot, deps, http, spentUsd);
+  return runStill(slot, deps, http, spentUsd);
 }
 
 async function runStill(
   slot: AssetSlot,
   deps: RunBatchDeps,
   http: HttpDeps,
-  spentCents: number,
+  spentUsd: number,
 ): Promise<number> {
-  const images = await deps.client.generateImage(imageRequest(slot), http);
-  const charged = await charge(slot, deps, spentCents, undefined);
+  const holdId = `batch:${slot.id}`;
+  const quoteUsd = quoteJob(slotToJob(slot)).usd;
+  const reserved = await reservePaid(deps.projectDir, holdId, quoteUsd);
+  if (!reserved.fresh) throw new Error(`Slot ${slot.id} already has an open Imagine hold.`);
+  let started: { id: string } | { images: GeneratedImage[] };
+  try {
+    started = await startStill(slot, deps, http);
+  } catch (error) {
+    await markPaidUnknown(deps.projectDir, holdId);
+    throw error;
+  }
+  if ("id" in started) {
+    slot.jobId = started.id;
+    await saveJob(deps.projectDir, {
+      renderKey: `batch:${slot.id}`,
+      provider: "api",
+      remoteId: started.id,
+      holdId,
+      kind: "image",
+      quoteUsd,
+    });
+  }
+  const charged = await charge(slot, deps, spentUsd, "id" in started ? started.id : undefined, holdId, quoteUsd);
+  const images = "images" in started ? started.images : await pollImage(started.id, pollDeps(deps));
   const file = await writeImages(deps, slot, images);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
   slot.file = file;
   finish(slot, charged.usd);
   await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
-  return charged.spentCents;
+  return charged.spentUsd;
 }
 
 async function runVideo(
   slot: AssetSlot,
   deps: RunBatchDeps,
   http: HttpDeps,
-  spentCents: number,
+  spentUsd: number,
 ): Promise<number> {
-  const started = await deps.client.startVideo(videoRequest(slot), http);
+  const holdId = `batch:${slot.id}`;
+  const quoteUsd = quoteJob(slotToJob(slot)).usd;
+  const reserved = await reservePaid(deps.projectDir, holdId, quoteUsd);
+  if (!reserved.fresh) throw new Error(`Slot ${slot.id} already has an open Imagine hold.`);
+  let started: { id: string };
+  try {
+    started = await deps.client.startVideo(videoRequest(slot), http);
+  } catch (error) {
+    await markPaidUnknown(deps.projectDir, holdId);
+    throw error;
+  }
   slot.jobId = started.id;
-  const charged = await charge(slot, deps, spentCents, started.id);
+  await saveJob(deps.projectDir, {
+    renderKey: `batch:${slot.id}`,
+    provider: "api",
+    remoteId: started.id,
+    holdId,
+    kind: "video",
+    quoteUsd,
+  });
+  const charged = await charge(slot, deps, spentUsd, started.id, holdId, quoteUsd);
   const polled = await deps.client.pollVideo(started.id, pollDeps(deps));
   const file = await writeDownload(deps, slot.id, polled.url, "video", 0);
   slot.file = file;
   finish(slot, charged.usd);
   await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
-  return charged.spentCents;
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
+  return charged.spentUsd;
+}
+
+async function resumeStill(slot: AssetSlot, deps: RunBatchDeps, spentUsd: number): Promise<number> {
+  const jobId = slot.jobId;
+  if (jobId === undefined) throw new ImagineHttpError(0, "Imagine image job id is not usable.");
+  const saved = await readJob(deps.projectDir, `batch:${slot.id}`);
+  const remoteId = saved?.remoteId ?? jobId;
+  const images = await pollImage(remoteId, pollDeps(deps));
+  const file = await writeImages(deps, slot, images);
+  slot.file = file;
+  const usd = slot.costUsd ?? quoteJob(slotToJob(slot)).usd;
+  finish(slot, usd);
+  await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
+  const ledger = await readSpend(deps.projectDir);
+  return Math.max(spentUsd, ledger.spentUsd);
+}
+
+async function startStill(
+  slot: AssetSlot,
+  deps: RunBatchDeps,
+  http: HttpDeps,
+): Promise<{ id: string } | { images: GeneratedImage[] }> {
+  if (deps.client.startImage !== undefined) return deps.client.startImage(imageRequest(slot), http);
+  return { images: await deps.client.generateImage(imageRequest(slot), http) };
 }
 
 async function resumeVideo(
   slot: AssetSlot,
   deps: RunBatchDeps,
   http: HttpDeps,
-  spentCents: number,
+  spentUsd: number,
 ): Promise<number> {
   const jobId = slot.jobId;
   if (jobId === undefined) throw new ImagineHttpError(0, "Imagine video job id is not usable.");
   const ledger = await readSpend(deps.projectDir);
-  let next = spentCents;
+  let next = spentUsd;
   let usd = slot.costUsd ?? quoteJob(slotToJob(slot)).usd;
   if (!alreadyCounted(ledger, slot.id, jobId)) {
-    const charged = await charge(slot, deps, spentCents, jobId);
-    next = charged.spentCents;
-    usd = charged.usd;
+    const holdId = `batch:${slot.id}`;
+    const reserved = await reservePaid(deps.projectDir, holdId, usd);
+    if (!reserved.fresh && reserved.hold.status !== "settled") {
+      throw new Error(`Slot ${slot.id} already has an open Imagine hold.`);
+    }
+    if (reserved.fresh) {
+      const charged = await charge(slot, deps, spentUsd, jobId, holdId, usd);
+      next = charged.spentUsd;
+      usd = charged.usd;
+    }
   }
   const polled = await deps.client.pollVideo(jobId, pollDeps(deps));
   const file = await writeDownload(deps, slot.id, polled.url, "video", 0);
   slot.file = file;
   finish(slot, usd);
   await updateAssetRows(deps.projectDir, [rowFromSlot(slot, deps.projectDir)]);
+  await clearJob(deps.projectDir, `batch:${slot.id}`);
   return next;
 }
 
 async function charge(
   slot: AssetSlot,
   deps: RunBatchDeps,
-  spentCents: number,
+  spentUsd: number,
   jobId: string | undefined,
-): Promise<{ spentCents: number; usd: number }> {
-  let usd = 0;
-  try {
-    usd = quoteJob(slotToJob(slot)).usd;
-  } catch {
-    usd = 0;
-  }
+  holdId: string,
+  usd: number,
+): Promise<{ spentUsd: number; usd: number }> {
   slot.costUsd = usd;
   const entry: SpendEntry = {
     slot: slot.id,
@@ -233,8 +304,9 @@ async function charge(
     at: deps.now !== undefined ? deps.now() : new Date().toISOString(),
   };
   if (jobId !== undefined) entry.jobId = jobId;
-  const stored = await recordSpend(deps.projectDir, entry, (spentCents + cents(usd)) / 100);
-  return { spentCents: cents(stored), usd };
+  const settled = await settlePaid(deps.projectDir, holdId, usd, entry);
+  void spentUsd;
+  return { spentUsd: settled.spentUsd, usd };
 }
 
 function finish(slot: AssetSlot, usd: number): void {
@@ -248,13 +320,24 @@ function finish(slot: AssetSlot, usd: number): void {
 async function writeImages(deps: RunBatchDeps, slot: AssetSlot, images: readonly GeneratedImage[]): Promise<string> {
   if (images.length === 0) throw new ImagineHttpError(200, "Imagine image response had no images.");
   let first = "";
+  const missing: number[] = [];
   for (let index = 0; index < images.length; index += 1) {
     const image = images[index];
-    if (image === undefined) continue;
-    const saved = await writeOneImage(deps, slot.id, image, index);
-    if (first.length === 0) first = saved;
+    if (image === undefined) {
+      missing.push(index);
+      continue;
+    }
+    try {
+      const saved = await writeOneImage(deps, slot.id, image, index);
+      if (first.length === 0) first = saved;
+    } catch {
+      missing.push(index);
+    }
   }
   if (first.length === 0) throw new ImagineHttpError(200, "Imagine image response had no images.");
+  if (missing.length > 0) {
+    throw new ImagineHttpError(200, `Imagine image download missed indexes ${missing.join(", ")}.`);
+  }
   return first;
 }
 
@@ -266,6 +349,7 @@ async function writeOneImage(
 ): Promise<string> {
   if (image.b64 !== undefined) {
     const bytes = decodeB64(image.b64);
+    assertStillBytes(bytes);
     return writeBytes(deps.projectDir, slotId, bytes, "", "still", index);
   }
   if (image.url === undefined) throw new ImagineHttpError(200, "Imagine image response had no url or base64.");
@@ -280,6 +364,7 @@ async function writeDownload(
   index: number,
 ): Promise<string> {
   const downloaded = await fetchBytes(url, httpDeps(deps));
+  if (kind === "still") assertStillBytes(downloaded.bytes);
   return writeBytes(deps.projectDir, slotId, downloaded.bytes, downloaded.contentType, kind, index);
 }
 
@@ -354,6 +439,7 @@ function slotToJob(slot: AssetSlot): ImagineJob {
     seconds: slot.seconds,
     prompt: slot.prompt,
   };
+  if (slot.image !== undefined) job.inputs = 1;
   return job;
 }
 
@@ -431,37 +517,6 @@ function assertRunDeps(deps: RunBatchDeps): void {
   }
 }
 
-function parseSpend(text: string): SpendLedger {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new Error("spend.json is not valid JSON.");
-  }
-  if (!isRecord(raw) || typeof raw.spentUsd !== "number" || !Array.isArray(raw.entries)) {
-    throw new Error("spend.json needs spentUsd and entries.");
-  }
-  if (!Number.isFinite(raw.spentUsd) || raw.spentUsd < 0) {
-    throw new Error("spend.json spentUsd must be zero or more.");
-  }
-  const entries: SpendEntry[] = [];
-  for (const item of raw.entries) {
-    if (!isRecord(item) || typeof item.slot !== "string" || typeof item.usd !== "number" || typeof item.at !== "string") {
-      throw new Error("spend.json has a bad entry.");
-    }
-    if (!Number.isFinite(item.usd) || item.usd < 0) throw new Error("spend.json has a bad entry.");
-    const entry: SpendEntry = { slot: item.slot, usd: item.usd, at: item.at };
-    if (item.jobId !== undefined) {
-      if (typeof item.jobId !== "string") throw new Error("spend.json has a bad entry.");
-      entry.jobId = item.jobId;
-    }
-    entries.push(entry);
-  }
-  const summed = entries.reduce((sum, item) => sum + cents(item.usd), 0);
-  const spentCents = Math.max(cents(raw.spentUsd), summed);
-  return { spentUsd: spentCents / 100, entries };
-}
-
 function extensionFor(bytes: Uint8Array, contentType: string, kind: "still" | "video"): string {
   const type = contentType.toLowerCase();
   if (type.includes("png")) return ".png";
@@ -475,6 +530,13 @@ function extensionFor(bytes: Uint8Array, contentType: string, kind: "still" | "v
     return ".webp";
   }
   return ".jpg";
+}
+
+function assertStillBytes(bytes: Uint8Array): void {
+  const png = bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const webp = bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  if (!png && !jpeg && !webp) throw new ImagineHttpError(200, "Imagine image bytes are not a png, jpeg, or webp.");
 }
 
 function decodeB64(value: string): Uint8Array {
@@ -498,21 +560,8 @@ function messageOf(error: unknown): string {
   return "Imagine request failed.";
 }
 
-function cents(usd: number): number {
-  if (!Number.isFinite(usd)) throw new Error("Imagine amount must be a finite number of dollars.");
-  return Math.round(usd * 100);
-}
-
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function isEnoent(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

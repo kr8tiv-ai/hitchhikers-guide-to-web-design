@@ -245,7 +245,7 @@ export function buildRenderPrompt(projectDir: string, route: string | PrimaryPag
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-/** Draws the comp set. The desk runner calls this after the design lock. */
+/** Draws the staged comp set. The desk runner calls this after the design lock, after an approval, and on restart. */
 export async function draftKeyPageRenders(projectDir: string, deps: DraftRenderDeps = {}): Promise<string[]> {
   const { draftComps } = await import("./comps.ts");
   return draftComps(projectDir, deps);

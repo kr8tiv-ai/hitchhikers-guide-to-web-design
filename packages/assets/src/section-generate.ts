@@ -1,7 +1,7 @@
 /**
  * Generate one concept still per planned section.
  * The desk owns this step. A prompt never receives a key.
- * There is no quote, no spend cap, and no confirm.
+ * A paid API call reserves the quoted upper bound first. The signed-in CLI does not.
  * Each file is written before the next section starts.
  * When generation is unavailable, the section gets stock already in
  * the project, or an art-directed composition. Never an empty slot.
@@ -12,8 +12,20 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { BUILD_EFFORT, BUILD_MODEL, type SpawnLike } from "@hitchhiker/engine";
 import { RealSubjectError } from "./imagine-run.ts";
+import { quoteEdit, quoteJob, type StillJob, type VideoJob } from "./prices.ts";
+import { markPaidUnknown, reservePaid, settlePaid } from "./spend-reserve.ts";
 import { DEFAULT_VARIANT_WIDTHS, variantWidthsForProject } from "./media-budget.ts";
-import { createImagineClient, type EditRequest, type GeneratedImage, type ImagineClient } from "./imagine-http.ts";
+import {
+  ImagineHttpError,
+  createImagineClient,
+  fetchBytes,
+  projectImageDataUri,
+  type EditRequest,
+  type GeneratedImage,
+  type ImagineClient,
+} from "./imagine-http.ts";
+import { randomUUID } from "node:crypto";
+import { clearJob, readJob, saveJob } from "./imagine-jobs.ts";
 import {
   assetsFile,
   generatedDir,
@@ -27,7 +39,8 @@ import {
 } from "./slots.ts";
 
 export const RESPONSIVE_WIDTHS = DEFAULT_VARIANT_WIDTHS;
-export const SECTION_ATTEMPTS = 3;
+/** One logical still uses one generation attempt. HTTP retries stay inside the client. */
+export const SECTION_ATTEMPTS = 1;
 
 const CONCEPT_LABEL = "Concept image, generated with Grok Imagine";
 const OPEN_QUESTION =
@@ -38,6 +51,8 @@ export interface MediaImageRequest {
   prompt: string;
   aspect: string;
   n: number;
+  /** Stable key used to resume an accepted paid image job. */
+  renderKey?: string;
 }
 
 export interface MediaVideoRequest {
@@ -47,6 +62,8 @@ export interface MediaVideoRequest {
   resolution: "480p" | "720p" | "1080p";
   aspect?: string;
   image?: string;
+  /** Exact last frame. grok-imagine-video-1.5 only. */
+  lastFrame?: string;
   /** Style references. Cannot be combined with `image`. */
   referenceImages?: readonly string[];
   generateAudio?: boolean;
@@ -82,6 +99,7 @@ export interface MediaProvider {
   editImage?(req: EditRequest): Promise<MediaEditResult>;
   startVideo?(req: MediaVideoRequest): Promise<{ id: string }>;
   pollVideo?(id: string): Promise<MediaPoll>;
+  pollImage?(id: string): Promise<GeneratedImage[]>;
 }
 
 export interface GenerateSectionResult {
@@ -162,12 +180,12 @@ const TEXT_ONLY_NOTE =
   "References were text-only. Nothing could take them as pictures, so the paths were written into the prompt.";
 
 export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.ProcessEnv = process.env): MediaProvider {
-  let serial = 0;
   const safeEnv = deskEnv(env);
+  const destFor = (ext: string): string =>
+    path.join(projectDir, ".hitchhiker", "assets", "cli-out", `${process.pid}-${randomUUID()}${ext}`);
   return {
     async generateImage(req) {
-      serial += 1;
-      const dest = path.join(projectDir, ".hitchhiker", "assets", "cli-out", `${serial}.png`);
+      const dest = destFor(".png");
       await runCli(projectDir, run, safeEnv, dest, [
         "Use features.image_gen on the existing Grok login and save the still to the path below.",
         "No API key is attached.",
@@ -182,8 +200,7 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
       return [{ b64: Buffer.from(bytes).toString("base64") }];
     },
     async editImage(req) {
-      serial += 1;
-      const dest = path.join(projectDir, ".hitchhiker", "assets", "cli-out", `${serial}.png`);
+      const dest = destFor(".png");
       const refs = req.sources.map((source) => absoluteReference(projectDir, source));
       const lines = [
         "Use features.image_gen on the existing Grok login and save the still to the path below.",
@@ -204,8 +221,13 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
       if (req.image !== undefined && req.referenceImages !== undefined) {
         throw new Error("A video cannot take a first-frame image and reference images together.");
       }
-      serial += 1;
-      const dest = path.join(projectDir, ".hitchhiker", "assets", "cli-out", `${serial}.mp4`);
+      if (req.lastFrame !== undefined) {
+        throw new Error("Grok CLI cannot pin a last frame. The approved still stays.");
+      }
+      if (req.model === "grok-imagine-video-1.5-lite" && req.referenceImages !== undefined) {
+        throw new Error("Grok CLI Lite cannot take reference images. The approved still stays.");
+      }
+      const dest = destFor(".mp4");
       const audio = req.generateAudio === true ? "true" : "false";
       const lines = [
         "Use features.video_gen on the existing Grok login and save the video to the path below.",
@@ -215,6 +237,9 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
         `Seconds: ${req.seconds}`,
         `Resolution: ${req.resolution}`,
       ];
+      if (req.image !== undefined) {
+        lines.push(`Use this first-frame image: ${absoluteReference(projectDir, req.image)}`);
+      }
       if (req.referenceImages !== undefined && req.referenceImages.length > 0) {
         const refs = req.referenceImages.map((source) => absoluteReference(projectDir, source));
         lines.push(`Use these reference images as video inputs: ${refs.join(", ")}`);
@@ -279,48 +304,66 @@ export function browserImagineProvider(projectDir: string, driver: ImaginePageDr
   };
 }
 
-export function apiMediaProvider(deps: { key: string; fetchImpl: typeof fetch; client?: ImagineClient }): MediaProvider {
+export function apiMediaProvider(deps: {
+  key: string;
+  fetchImpl: typeof fetch;
+  client?: ImagineClient;
+  projectDir: string;
+  /** Motion reserves in motionQuoteFits. Other paid calls reserve here. */
+  reserve?: boolean;
+}): MediaProvider {
   const client = deps.client ?? createImagineClient();
   const http = { key: deps.key, fetchImpl: deps.fetchImpl };
+  const bill = deps.reserve !== false;
   return {
     async generateImage(req) {
-      return client.generateImage(
-        { model: req.model, prompt: req.prompt, aspect: req.aspect, n: req.n },
-        http,
+      return paidMedia(deps.projectDir, bill, quoteStillRequest(req), (holdId) =>
+        drawPaidImage(deps.projectDir, req, client, http, holdId, quoteStillRequest(req)),
       );
     },
     async editImage(req) {
-      const images = await client.editImage(
-        {
-          model: req.model,
-          prompt: req.prompt,
-          sources: req.sources,
-          n: req.n,
-          ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
-          ...(req.resolution === undefined ? {} : { resolution: req.resolution }),
-          ...(req.quality === undefined ? {} : { quality: req.quality }),
-        },
-        http,
+      const sources: string[] = [];
+      for (const source of req.sources) sources.push(await projectImageDataUri(deps.projectDir, source));
+      const images = await paidMedia(deps.projectDir, bill, quoteEditRequest(req), () =>
+        client.editImage(
+          {
+            model: req.model,
+            prompt: req.prompt,
+            sources,
+            n: req.n,
+            ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
+            ...(req.resolution === undefined ? {} : { resolution: req.resolution }),
+            ...(req.quality === undefined ? {} : { quality: req.quality }),
+          },
+          http,
+        ),
       );
       return { images };
     },
     async startVideo(req) {
-      return client.startVideo(
-        {
-          model: req.model,
-          prompt: req.prompt,
-          seconds: req.seconds,
-          resolution: req.resolution,
-          ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
-          ...(req.image === undefined ? {} : { image: req.image }),
-          ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
-          ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
-        },
-        http,
+      return paidMedia(deps.projectDir, bill, quoteVideoRequest(req), () =>
+        client.startVideo(
+          {
+            model: req.model,
+            prompt: req.prompt,
+            seconds: req.seconds,
+            resolution: req.resolution,
+            ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
+            ...(req.image === undefined ? {} : { image: req.image }),
+            ...(req.lastFrame === undefined ? {} : { lastFrame: req.lastFrame }),
+            ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
+            ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
+          },
+          http,
+        ),
       );
     },
     async pollVideo(id) {
       return client.pollVideo(id, { ...http, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+    },
+    async pollImage(id) {
+      if (client.pollImage === undefined) throw new Error("Imagine image poll is not available.");
+      return client.pollImage(id, { ...http, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
     },
   };
 }
@@ -334,9 +377,15 @@ export function resolveDeskProvider(projectDir: string, deps: DeskProviderDeps =
     }
     if (name === "browser" && settings.browser) chain.push(browserHandsBackProvider(projectDir, deps.browserDriver));
     if (name === "api" && settings.api && deps.key !== undefined && deps.key.trim() !== "" && deps.fetchImpl !== undefined) {
-      const api: { key: string; fetchImpl: typeof fetch; client?: ImagineClient } = {
+      const api: {
+        key: string;
+        fetchImpl: typeof fetch;
+        client?: ImagineClient;
+        projectDir: string;
+      } = {
         key: deps.key,
         fetchImpl: deps.fetchImpl,
+        projectDir,
       };
       if (deps.client !== undefined) api.client = deps.client;
       chain.push(apiMediaProvider(api));
@@ -376,7 +425,7 @@ export async function generateSectionStills(
     if (slot.kind !== "still") continue;
     if (slot.status === "done" && slot.file !== undefined && slot.file.length > 0) continue;
     if (refusesRealReplacement(slot)) throw new RealSubjectError(slot.id);
-    const attempt = await tryGenerate(provider, slot);
+    const attempt = await tryGenerate(projectDir, provider, slot);
     if (attempt.images === null) {
       const fallen = await writeFallback(projectDir, slot, usedStock, attempt.error);
       fallbacks.push(fallen.note);
@@ -386,6 +435,7 @@ export async function generateSectionStills(
       continue;
     }
     const saved = await writeArrival(projectDir, slot, attempt.images, options.fetchImpl);
+    await clearJob(projectDir, `section:${slot.id}`);
     count += 1;
     credits.push(generatedCredit(slot, saved.rel));
     pictures.push(pictureFor(projectDir, slot.id, slot.aspect, saved.rel));
@@ -396,15 +446,141 @@ export async function generateSectionStills(
   return { count, fallbacks };
 }
 
-function chainProvider(chain: readonly MediaProvider[]): MediaProvider {
-  let videoOwner: MediaProvider | undefined;
+async function paidMedia<T>(
+  projectDir: string,
+  bill: boolean,
+  quoteUsd: number,
+  run: (holdId: string) => Promise<T>,
+): Promise<T> {
+  if (!bill) return run("");
+  const holdId = `section:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+  const reserved = await reservePaid(projectDir, holdId, quoteUsd);
+  if (!reserved.fresh) throw new Error("That Imagine submission is already held.");
+  try {
+    const result = await run(holdId);
+    await settlePaid(projectDir, holdId, quoteUsd, {
+      slot: "section",
+      usd: quoteUsd,
+      at: new Date().toISOString(),
+    });
+    return result;
+  } catch (error) {
+    await markPaidUnknown(projectDir, holdId);
+    throw error;
+  }
+}
+
+function quoteStillRequest(req: MediaImageRequest): number {
+  const model = stillModelName(req.model);
+  const resolution = stillResolutionName(model, undefined, undefined);
+  return quoteJob({
+    kind: "still",
+    model,
+    resolution,
+    prompt: req.prompt,
+    count: req.n,
+  }).usd;
+}
+
+function quoteEditRequest(req: EditRequest): number {
+  const model = stillModelName(req.model);
+  const resolution = stillResolutionName(model, req.resolution, req.quality);
+  return quoteEdit({
+    kind: "edit",
+    model,
+    resolution,
+    prompt: req.prompt,
+    count: req.n,
+    sources: req.sources.length,
+  }).usd;
+}
+
+function quoteVideoRequest(req: MediaVideoRequest): number {
+  const inputs =
+    (req.image === undefined ? 0 : 1) +
+    (req.lastFrame === undefined ? 0 : 1) +
+    (req.referenceImages?.length ?? 0);
+  const job: VideoJob = {
+    kind: "video",
+    model: videoModelName(req.model),
+    resolution: req.resolution,
+    seconds: req.seconds,
+    prompt: req.prompt,
+  };
+  if (inputs > 0) job.inputs = inputs;
+  return quoteJob(job).usd;
+}
+
+function stillModelName(model: string): StillJob["model"] {
+  if (model === "grok-imagine-image" || model === "grok-imagine-image-2.0" || model === "grok-imagine-image-quality") {
+    return model;
+  }
+  throw new Error(`Unknown Imagine model "${model}".`);
+}
+
+function videoModelName(model: string): VideoJob["model"] {
+  if (model === "grok-imagine-video-1.5" || model === "grok-imagine-video-1.5-lite" || model === "grok-imagine-video") {
+    return model;
+  }
+  throw new Error(`Unknown Imagine model "${model}".`);
+}
+
+/** image-2.0 has no default list price. An omitted resolution reserves the 2K medium upper bound. */
+function stillResolutionName(
+  model: StillJob["model"],
+  resolution: "1k" | "2k" | undefined,
+  quality: "low" | "medium" | "auto" | undefined,
+): StillJob["resolution"] {
+  if (resolution === "1k" || quality === "low") return "1k-low";
+  if (resolution === "2k" || quality === "medium") return "2k-medium";
+  if (model === "grok-imagine-image-2.0") return "2k-medium";
+  return "default";
+}
+
+async function drawPaidImage(
+  projectDir: string,
+  req: MediaImageRequest,
+  client: ImagineClient,
+  http: { key: string; fetchImpl: typeof fetch },
+  holdId: string,
+  quoteUsd: number,
+): Promise<GeneratedImage[]> {
+  const imageReq = { model: req.model, prompt: req.prompt, aspect: req.aspect, n: req.n };
+  if (client.startImage === undefined || client.pollImage === undefined) {
+    return client.generateImage(imageReq, http);
+  }
+  const started = await client.startImage(imageReq, http);
+  if ("images" in started) return started.images;
+  if (req.renderKey !== undefined) {
+    await saveJob(projectDir, {
+      renderKey: req.renderKey,
+      provider: "api",
+      remoteId: started.id,
+      holdId,
+      kind: "image",
+      quoteUsd,
+    });
+  }
+  const images = await client.pollImage(started.id, {
+    ...http,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+  return images;
+}
+
+function acceptanceUnknown(error: unknown): boolean {
+  return error instanceof ImagineHttpError && error.acceptanceUnknown;
+}
+
+export function chainProvider(chain: readonly MediaProvider[]): MediaProvider {
+  const videoOwners = new Map<string, MediaProvider>();
   const generateImage = async (req: MediaImageRequest): Promise<GeneratedImage[]> => {
     let last = "No Imagine provider is available.";
     for (const provider of chain) {
       try {
         return await provider.generateImage(req);
       } catch (error) {
-        if (error instanceof ImagineHandsBack) throw error;
+        if (error instanceof ImagineHandsBack || acceptanceUnknown(error)) throw error;
         last = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : last;
       }
     }
@@ -421,7 +597,7 @@ function chainProvider(chain: readonly MediaProvider[]): MediaProvider {
         try {
           return await provider.editImage(req);
         } catch (error) {
-          if (error instanceof ImagineHandsBack) throw error;
+          if (error instanceof ImagineHandsBack || acceptanceUnknown(error)) throw error;
           last = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : last;
         }
       }
@@ -440,18 +616,26 @@ function chainProvider(chain: readonly MediaProvider[]): MediaProvider {
         if (provider.startVideo === undefined) continue;
         try {
           const started = await provider.startVideo(req);
-          videoOwner = provider;
+          videoOwners.set(started.id, provider);
           return started;
         } catch (error) {
-          if (error instanceof ImagineHandsBack) throw error;
+          if (error instanceof ImagineHandsBack || acceptanceUnknown(error)) throw error;
           last = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : last;
         }
       }
       throw new Error(last);
     },
     async pollVideo(id) {
-      if (videoOwner?.pollVideo === undefined) throw new Error("No Imagine provider is available.");
-      return videoOwner.pollVideo(id);
+      const owner = videoOwners.get(id);
+      if (owner?.pollVideo === undefined) throw new Error("No Imagine provider is available.");
+      return owner.pollVideo(id);
+    },
+    async pollImage(id) {
+      for (const provider of chain) {
+        if (provider.pollImage === undefined) continue;
+        return provider.pollImage(id);
+      }
+      throw new Error("No Imagine provider is available.");
     },
   };
 }
@@ -514,15 +698,30 @@ async function tryVideo(
 ): Promise<{ rel: string } | null> {
   if (provider.startVideo === undefined || provider.pollVideo === undefined) return null;
   try {
-    const started = await provider.startVideo({
-      model: slot.model,
-      prompt: slot.prompt,
-      seconds: slot.seconds ?? 8,
-      resolution: slot.resolution ?? "720p",
-      aspect: slot.aspect,
-      ...(slot.image === undefined ? {} : { image: slot.image }),
-      ...(slot.generateAudio === undefined ? {} : { generateAudio: slot.generateAudio }),
-    });
+    const renderKey = `section-video:${slot.id}`;
+    const saved = await readJob(projectDir, renderKey);
+    const started =
+      saved !== undefined && saved.kind === "video"
+        ? { id: saved.remoteId }
+        : await provider.startVideo({
+            model: slot.model,
+            prompt: slot.prompt,
+            seconds: slot.seconds ?? 8,
+            resolution: slot.resolution ?? "720p",
+            aspect: slot.aspect,
+            ...(slot.image === undefined ? {} : { image: slot.image }),
+            ...(slot.generateAudio === undefined ? {} : { generateAudio: slot.generateAudio }),
+          });
+    if (saved === undefined) {
+      await saveJob(projectDir, {
+        renderKey,
+        provider: "desk",
+        remoteId: started.id,
+        holdId: "",
+        kind: "video",
+        quoteUsd: 0,
+      });
+    }
     const polled = await provider.pollVideo(started.id);
     const bytes = polled.bytes ?? (polled.url === undefined ? null : await downloadBytes(polled.url, fetchImpl));
     if (bytes === null || bytes.byteLength === 0) return null;
@@ -533,6 +732,7 @@ async function tryVideo(
     const copy = path.join(generatedDir(projectDir), `${slot.id}.mp4`);
     await mkdir(path.dirname(copy), { recursive: true });
     await writeFile(copy, bytes);
+    await clearJob(projectDir, renderKey);
     return { rel };
   } catch (error) {
     if (error instanceof ImagineHandsBack) throw error;
@@ -555,26 +755,39 @@ async function dropSlot(projectDir: string, id: string): Promise<void> {
 }
 
 async function tryGenerate(
+  projectDir: string,
   provider: MediaProvider,
   slot: AssetSlot,
 ): Promise<{ images: GeneratedImage[] | null; error: string }> {
-  let last = "Imagine failed.";
-  for (let attempt = 1; attempt <= SECTION_ATTEMPTS; attempt += 1) {
-    try {
-      const images = await provider.generateImage({
-        model: slot.model,
-        prompt: slot.prompt,
-        aspect: slot.aspect,
-        n: slot.n,
-      });
+  const renderKey = `section:${slot.id}`;
+  try {
+    const saved = await readJob(projectDir, renderKey);
+    if (saved !== undefined && saved.kind === "image" && provider.pollImage !== undefined) {
+      const images = await provider.pollImage(saved.remoteId);
+      if (saved.holdId !== "" && saved.quoteUsd > 0) {
+        await settlePaid(projectDir, saved.holdId, saved.quoteUsd, {
+          slot: slot.id,
+          usd: saved.quoteUsd,
+          at: new Date().toISOString(),
+        });
+      }
       if (images.length > 0) return { images, error: "" };
-      last = "Imagine image response had no images.";
-    } catch (error) {
-      if (error instanceof ImagineHandsBack) throw error;
-      last = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Imagine failed.";
+      return { images: null, error: "Imagine image response had no images." };
     }
+    const images = await provider.generateImage({
+      model: slot.model,
+      prompt: slot.prompt,
+      aspect: slot.aspect,
+      n: slot.n,
+      renderKey,
+    });
+    if (images.length > 0) return { images, error: "" };
+    return { images: null, error: "Imagine image response had no images." };
+  } catch (error) {
+    if (error instanceof ImagineHandsBack) throw error;
+    const last = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Imagine failed.";
+    return { images: null, error: last };
   }
-  return { images: null, error: last };
 }
 
 async function writeArrival(
@@ -583,26 +796,50 @@ async function writeArrival(
   images: readonly GeneratedImage[],
   fetchImpl: typeof fetch | undefined,
 ): Promise<{ rel: string }> {
-  const image = images[0];
-  if (image === undefined) throw new Error("Imagine image response had no images.");
-  const bytes = await imageBytes(image, fetchImpl);
-  const ext = extensionFor(bytes);
-  const rel = `src/assets/generated/${slot.id}${ext}`;
-  const abs = path.join(projectDir, ...rel.split("/"));
-  await mkdir(path.dirname(abs), { recursive: true });
-  await writeFile(abs, bytes);
-  const copy = path.join(generatedDir(projectDir), `${slot.id}${ext}`);
-  await mkdir(path.dirname(copy), { recursive: true });
-  await writeFile(copy, bytes);
-  return { rel };
+  if (images.length === 0) throw new Error("Imagine image response had no images.");
+  const missing: number[] = [];
+  let first = "";
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index];
+    if (image === undefined) {
+      missing.push(index);
+      continue;
+    }
+    try {
+      const bytes = await imageBytes(image, fetchImpl);
+      const ext = extensionFor(bytes);
+      const stem = index === 0 ? slot.id : `${slot.id}-${index + 1}`;
+      const rel = `src/assets/generated/${stem}${ext}`;
+      const abs = path.join(projectDir, ...rel.split("/"));
+      await mkdir(path.dirname(abs), { recursive: true });
+      await writeFile(abs, bytes);
+      const copy = path.join(generatedDir(projectDir), `${stem}${ext}`);
+      await mkdir(path.dirname(copy), { recursive: true });
+      await writeFile(copy, bytes);
+      if (first === "") first = rel;
+    } catch {
+      missing.push(index);
+    }
+  }
+  if (missing.length > 0) {
+    await appendNote(projectDir, `Imagine image download missed ${slot.id} indexes ${missing.join(", ")}.`);
+  }
+  if (first === "" || missing.length > 0) {
+    throw new Error(first === "" ? "Imagine image response had no bytes." : `Imagine image download missed ${slot.id}.`);
+  }
+  return { rel: first };
 }
 
 async function imageBytes(image: GeneratedImage, fetchImpl: typeof fetch | undefined): Promise<Uint8Array> {
-  if (image.b64 !== undefined && image.b64.length > 0) return Buffer.from(image.b64, "base64");
-  if (image.url === undefined || fetchImpl === undefined) throw new Error("Imagine image response had no bytes.");
-  const response = await fetchImpl(image.url);
-  if (!response.ok) throw new Error("Imagine image download failed.");
-  return new Uint8Array(await response.arrayBuffer());
+  let bytes: Uint8Array;
+  if (image.b64 !== undefined && image.b64.length > 0) bytes = Buffer.from(image.b64, "base64");
+  else if (image.url === undefined || fetchImpl === undefined) throw new Error("Imagine image response had no bytes.");
+  else {
+    const downloaded = await fetchBytes(image.url, { key: "", fetchImpl });
+    bytes = downloaded.bytes;
+  }
+  if (stillExtension(bytes) === null) throw new Error("Imagine image bytes are not a png, jpeg, or webp.");
+  return bytes;
 }
 
 async function writeFallback(
@@ -812,11 +1049,15 @@ function readOrder(value: unknown): MediaSettings["order"] {
   return order.length > 0 ? order : [...DEFAULT_SETTINGS.order];
 }
 
-function extensionFor(bytes: Uint8Array): string {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return ".png";
+function stillExtension(bytes: Uint8Array): string | null {
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return ".png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return ".jpg";
   if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return ".webp";
-  return ".png";
+  return null;
+}
+
+function extensionFor(bytes: Uint8Array): string {
+  return stillExtension(bytes) ?? ".png";
 }
 
 function redact(text: string): string {

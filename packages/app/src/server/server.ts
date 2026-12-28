@@ -25,6 +25,7 @@ import type { ToolRuntime } from "./tool-desk.ts";
 
 export type { TurnHandler } from "./routes.ts";
 export { setDeskCompProvider } from "./comp-provider.ts";
+export { setDeskDrawSpawn } from "./desk-imagine.ts";
 
 const LOOPBACK = "127.0.0.1";
 

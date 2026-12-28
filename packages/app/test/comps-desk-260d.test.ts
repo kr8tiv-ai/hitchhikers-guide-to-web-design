@@ -24,7 +24,7 @@ import {
   type RenderDeskProvider,
   type SiteBrief,
 } from "@hitchhiker/engine";
-import { setDeskCompProvider, startServer, type ServerHandle } from "../src/server/server.ts";
+import { setDeskCompProvider, setDeskDrawSpawn, startServer, type ServerHandle } from "../src/server/server.ts";
 import { MAX_UPLOAD_BYTES } from "../src/server/uploads.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -339,6 +339,153 @@ test("a change request redraws only that view and keeps the owner's words", asyn
   }
 });
 
+test("try again edits the selected sketch with the initial Grok setup", async () => {
+  const dir = tempDir();
+  let handle: ServerHandle | undefined;
+  const optionThree = Buffer.concat([PNG, Buffer.from("-option-three")]);
+  const upload = Buffer.concat([PNG, Buffer.from("-upload")]);
+  const sources: Buffer[] = [];
+  let apiCalls = 0;
+  const priorFetch = globalThis.fetch;
+  try {
+    seedLook(dir, homeSitemap());
+    lockDesign(dir);
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "config.json"),
+      `${JSON.stringify({ design: { comps: { candidates: 2 } } })}\n`,
+    );
+    const numbered = ["mobile-1.png", "mobile-2.png", "mobile-3.png"].map((name, index) => {
+      const rel = `reference/comps/home/${name}`;
+      const bytes = index === 2 ? optionThree : Buffer.concat([PNG, Buffer.from(`-option-${index + 1}`)]);
+      const abs = path.join(dir, ...rel.split("/"));
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, bytes);
+      return rel;
+    });
+    addCompCandidate(dir, "/", "mobile", upload, ".png");
+    const file = path.join(dir, ".hitchhiker", "comps.json");
+    const doc = JSON.parse(readFileSync(file, "utf8")) as {
+      pages: { route: string; views: { mobile: { candidates: string[] } } }[];
+    };
+    const mobile = doc.pages.find((page) => page.route === "/")?.views.mobile;
+    assert.ok(mobile);
+    mobile.candidates = [...numbered, ...mobile.candidates.filter((rel) => rel.includes("-upload-"))];
+    writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
+    setDeskCompProvider(dir, null);
+    setDeskDrawSpawn(dir, async (request) => {
+      if (request.env.XAI_API_KEY !== undefined) apiCalls += 1;
+      const promptAt = request.args.indexOf("--prompt-file");
+      const promptFile = promptAt >= 0 ? request.args[promptAt + 1] : undefined;
+      assert.ok(promptFile);
+      const prompt = readFileSync(promptFile, "utf8");
+      const matched = /Use these reference images as image inputs: ([^\n]+)/.exec(prompt);
+      assert.ok(matched?.[1]);
+      const first = matched[1].split(", ")[0];
+      assert.ok(first);
+      sources.push(readFileSync(first));
+      const dest = /Save the image bytes to (.+)/.exec(prompt)?.[1];
+      assert.ok(dest);
+      writeFileSync(dest.trim(), Buffer.concat([PNG, Buffer.from(`-redraw-${sources.length}`)]));
+      return { status: 0, stdout: "", stderr: "", timedOut: false, errorCode: null };
+    });
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.startsWith("http://127.0.0.1:")) {
+        apiCalls += 1;
+        throw new Error("The desk redraw must not call the paid API.");
+      }
+      return priorFetch(input, init);
+    }) as typeof fetch;
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await request(handle.port, "GET", "/approve");
+    const token = tokenFrom(page.body);
+    const mobileAt = page.body.indexOf('data-comp-view="mobile"');
+    assert.ok(mobileAt >= 0);
+    const revision = /name="revision" value="([0-9a-f]{64})"/.exec(page.body.slice(mobileAt))?.[1];
+    assert.ok(revision);
+    const changed = await request(
+      handle.port,
+      "POST",
+      "/approve",
+      form({
+        csrf: token,
+        action: "comp-change",
+        route: "/",
+        view: "mobile",
+        changes: "Make the header calmer",
+        candidate: numbered[2] ?? "",
+        revision,
+      }),
+      { "content-type": "application/x-www-form-urlencoded" },
+    );
+    assert.equal(changed.status, 303, changed.body);
+    assert.equal(sources.length, 2);
+    for (const bytes of sources) assert.deepEqual(bytes, optionThree);
+    assert.deepEqual(readFileSync(path.join(dir, "reference", "comps", "home", "mobile-3.png")), optionThree);
+    assert.equal(existsSync(path.join(dir, "reference", "comps", "home", "mobile-upload-1.png")), true);
+    assert.deepEqual(readFileSync(path.join(dir, "reference", "comps", "home", "mobile-upload-1.png")), upload);
+    assert.equal(apiCalls, 0);
+  } finally {
+    globalThis.fetch = priorFetch;
+    setDeskDrawSpawn(dir, null);
+    setDeskCompProvider(dir, null);
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
+});
+
+test("a stale sketch revision draws nothing", async () => {
+  const dir = tempDir();
+  let handle: ServerHandle | undefined;
+  let draws = 0;
+  try {
+    seedLook(dir, homeSitemap());
+    lockDesign(dir);
+    const planted = plantSketches(dir);
+    const before = new Map<string, Buffer>();
+    for (const rel of planted.keys()) before.set(rel, readFileSync(path.join(dir, ...rel.split("/"))));
+    setDeskCompProvider(dir, {
+      generateImage() {
+        draws += 1;
+        return Promise.resolve([{ b64: PNG.toString("base64") }]);
+      },
+      editImage() {
+        draws += 1;
+        return Promise.resolve({ images: [{ b64: PNG.toString("base64") }] });
+      },
+    });
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await request(handle.port, "GET", "/approve");
+    const token = tokenFrom(page.body);
+    const candidate = [...planted.keys()].find((rel) => rel.includes("/mobile-"));
+    assert.ok(candidate);
+    const refused = await request(
+      handle.port,
+      "POST",
+      "/approve",
+      form({
+        csrf: token,
+        action: "comp-change",
+        route: "/",
+        view: "mobile",
+        changes: "Make the header calmer",
+        candidate,
+        revision: "0".repeat(64),
+      }),
+      { "content-type": "application/x-www-form-urlencoded" },
+    );
+    assert.equal(refused.status, 400, refused.body);
+    assert.equal(draws, 0);
+    for (const [rel, bytes] of before) {
+      assert.deepEqual(readFileSync(path.join(dir, ...rel.split("/"))), bytes, rel);
+    }
+  } finally {
+    setDeskCompProvider(dir, null);
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
+});
+
 test("an upload becomes a sketch that can be approved, and a svg or oversize file is refused", async () => {
   const dir = tempDir();
   let handle: ServerHandle | undefined;
@@ -571,6 +718,24 @@ test("an approved motion clip plays muted and Use this motion records it", async
     const again = section((await request(handle.port, "GET", "/approve")).body, "look");
     assert.match(again, /<video[^>]*muted/);
     assert.match(again, /data-comp-motion[\s\S]*Approved/);
+  } finally {
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
+});
+
+test("the look step keeps more options and the staged sketch plan", async () => {
+  const dir = tempDir();
+  let handle: ServerHandle | undefined;
+  try {
+    seedLook(dir, homeSitemap());
+    plantSketches(dir);
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await request(handle.port, "GET", "/approve");
+    const look = section(page.body, "look");
+    assert.match(look, /More options/);
+    assert.match(look, /Home desktop sketches come first/);
+    assert.match(look, /Draw every view now/);
   } finally {
     if (handle !== undefined) await handle.close();
     removeTempDir(dir);

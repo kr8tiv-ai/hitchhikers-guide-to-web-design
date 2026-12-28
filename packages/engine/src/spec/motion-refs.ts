@@ -37,7 +37,9 @@ export interface MotionVideoRequest {
   seconds: number;
   resolution: MotionVideoResolution;
   aspect: "16:9";
-  referenceImages: readonly string[];
+  image?: string;
+  lastFrame?: string;
+  referenceImages?: readonly string[];
   generateAudio: false;
 }
 
@@ -96,6 +98,8 @@ interface AssetVideoModule {
     key: string;
     fetchImpl: typeof fetch;
     client?: MotionImagineClient;
+    projectDir: string;
+    reserve?: boolean;
   }): MotionVideoProvider;
   readMediaSettings(projectDir: string): { order: readonly string[]; api: boolean };
 }
@@ -116,17 +120,20 @@ interface PriceModule {
     resolution: MotionVideoResolution;
     seconds: number;
     prompt: string;
+    inputs?: number;
   }): { usd: number; line: string };
   assertFits(quoted: { usd: number; line: string }, remainingUsd: number): void;
 }
 
 interface SpendModule {
-  readSpend(projectDir: string): Promise<{ spentUsd: number }>;
-  recordSpend(
+  reservePaid(projectDir: string, id: string, quoteUsd: number): Promise<{ fresh: boolean }>;
+  settlePaid(
     projectDir: string,
+    id: string,
+    actualUsd: number,
     entry: { slot: string; usd: number; at: string; jobId?: string },
-    totalUsd: number,
-  ): Promise<number>;
+  ): Promise<unknown>;
+  markPaidUnknown(projectDir: string, id: string): Promise<void>;
 }
 
 export function isSafeSectionId(id: string): boolean {
@@ -272,33 +279,59 @@ export async function openMotionProvider(
     const fetchImpl = deps.fetchImpl;
     const client = wrapApiClient(projectDir, raw, (file) => http.fileToDataUri(file));
     return {
-      provider: assets.apiMediaProvider({ key, fetchImpl, client }),
+      provider: assets.apiMediaProvider({ key, fetchImpl, client, projectDir, reserve: false }),
       billed: true,
     };
   }
   throw new Error("No Imagine provider is available.");
 }
 
+/** Paid API quote for a motion mode. The signed-in CLI does not use this amount. */
+export async function quoteMotionMode(
+  projectDir: string,
+  mode: "animate" | "guide" | "loop",
+): Promise<{ usd: number; line: string; model: MotionVideoModel; resolution: MotionVideoResolution }> {
+  const settings = loadConfig(projectDir).design.motionRefs;
+  const model: MotionVideoModel = mode === "animate" ? "grok-imagine-video-1.5-lite" : "grok-imagine-video-1.5";
+  const resolution: MotionVideoResolution =
+    mode === "guide" && settings.resolution === "1080p" ? "720p" : settings.resolution;
+  const prices = await loadAssets<PriceModule>("src/prices.ts");
+  const quote = prices.quoteJob({
+    kind: "video",
+    model,
+    resolution,
+    seconds: settings.seconds,
+    prompt: "motion mode quote",
+    inputs: mode === "loop" ? 2 : 1,
+  });
+  return { usd: quote.usd, line: quote.line, model, resolution };
+}
+
 export async function motionQuoteFits(
   projectDir: string,
-  req: { model: MotionVideoModel; resolution: MotionVideoResolution; seconds: number; prompt: string },
-): Promise<{ ok: true; usd: number } | { ok: false; note: string }> {
+  req: {
+    model: MotionVideoModel;
+    resolution: MotionVideoResolution;
+    seconds: number;
+    prompt: string;
+    inputs?: number;
+  },
+): Promise<{ ok: true; usd: number; holdId: string } | { ok: false; note: string }> {
   try {
     const prices = await loadAssets<PriceModule>("src/prices.ts");
-    const spend = await loadAssets<SpendModule>("src/imagine-run.ts");
+    const spend = await loadAssets<SpendModule>("src/spend-reserve.ts");
     const quote = prices.quoteJob({
       kind: "video",
       model: req.model,
       resolution: req.resolution,
       seconds: req.seconds,
       prompt: req.prompt,
+      ...(req.inputs === undefined ? {} : { inputs: req.inputs }),
     });
-    const ledger = await spend.readSpend(projectDir);
-    const budgetCents = Math.round(loadConfig(projectDir).imagineBudgetUsd * 100);
-    const spentCents = Math.round(ledger.spentUsd * 100);
-    const remaining = Math.max(0, budgetCents - spentCents) / 100;
-    prices.assertFits(quote, remaining);
-    return { ok: true, usd: quote.usd };
+    const holdId = `motion:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+    const reserved = await spend.reservePaid(projectDir, holdId, quote.usd);
+    if (!reserved.fresh) return { ok: false, note: "That motion submission is already held." };
+    return { ok: true, usd: quote.usd, holdId };
   } catch (error) {
     const note = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "Imagine quote failed.";
     return { ok: false, note };
@@ -310,17 +343,70 @@ export async function recordMotionSpend(
   slot: string,
   usd: number,
   jobId: string,
+  holdId: string,
 ): Promise<void> {
-  const spend = await loadAssets<SpendModule>("src/imagine-run.ts");
-  const ledger = await spend.readSpend(projectDir);
-  const next = (Math.round(ledger.spentUsd * 100) + Math.round(usd * 100)) / 100;
+  const spend = await loadAssets<SpendModule>("src/spend-reserve.ts");
   const entry: { slot: string; usd: number; at: string; jobId?: string } = {
     slot: motionSlotId(slot),
     usd,
     at: new Date().toISOString(),
   };
   if (jobId !== "") entry.jobId = jobId;
-  await spend.recordSpend(projectDir, entry, next);
+  await spend.settlePaid(projectDir, holdId, usd, entry);
+}
+
+export async function markMotionHoldUnknown(projectDir: string, holdId: string): Promise<void> {
+  const spend = await loadAssets<SpendModule>("src/spend-reserve.ts");
+  await spend.markPaidUnknown(projectDir, holdId);
+}
+
+interface JobModule {
+  readJob(
+    projectDir: string,
+    renderKey: string,
+  ): Promise<{ remoteId: string; holdId: string; kind: "image" | "video"; quoteUsd: number } | undefined>;
+  saveJob(
+    projectDir: string,
+    job: {
+      renderKey: string;
+      provider: string;
+      remoteId: string;
+      holdId: string;
+      kind: "image" | "video";
+      quoteUsd: number;
+    },
+  ): Promise<void>;
+  clearJob(projectDir: string, renderKey: string): Promise<void>;
+}
+
+export async function readMotionJob(
+  projectDir: string,
+  renderKey: string,
+): Promise<{ remoteId: string } | undefined> {
+  const jobs = await loadAssets<JobModule>("src/imagine-jobs.ts");
+  const saved = await jobs.readJob(projectDir, renderKey);
+  if (saved === undefined) return undefined;
+  return { remoteId: saved.remoteId };
+}
+
+export async function saveMotionJob(
+  projectDir: string,
+  job: {
+    renderKey: string;
+    provider: string;
+    remoteId: string;
+    holdId: string;
+    kind: "video";
+    quoteUsd: number;
+  },
+): Promise<void> {
+  const jobs = await loadAssets<JobModule>("src/imagine-jobs.ts");
+  await jobs.saveJob(projectDir, job);
+}
+
+export async function clearMotionJob(projectDir: string, renderKey: string): Promise<void> {
+  const jobs = await loadAssets<JobModule>("src/imagine-jobs.ts");
+  await jobs.clearJob(projectDir, renderKey);
 }
 
 export async function motionVideoBytes(
@@ -356,11 +442,17 @@ function wrapApiClient(
 ): MotionImagineClient {
   return {
     async startVideo(req, http) {
-      const referenceImages: string[] = [];
-      for (const source of req.referenceImages) {
-        referenceImages.push(await referenceToUri(projectDir, source, toDataUri));
+      const next: MotionVideoRequest = { ...req, generateAudio: false };
+      if (req.image !== undefined) next.image = await referenceToUri(projectDir, req.image, toDataUri);
+      if (req.lastFrame !== undefined) next.lastFrame = await referenceToUri(projectDir, req.lastFrame, toDataUri);
+      if (req.referenceImages !== undefined) {
+        const referenceImages: string[] = [];
+        for (const source of req.referenceImages) {
+          referenceImages.push(await referenceToUri(projectDir, source, toDataUri));
+        }
+        next.referenceImages = referenceImages;
       }
-      return client.startVideo({ ...req, referenceImages, generateAudio: false }, http);
+      return client.startVideo(next, http);
     },
     pollVideo(id, http) {
       return client.pollVideo(id, http);

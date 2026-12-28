@@ -23,6 +23,7 @@ import {
   redact,
   chooseShortlist,
   dealRound,
+  draftComps,
   draftThread,
   emptyWalk,
   guideThinkFromScript,
@@ -112,10 +113,31 @@ import {
   approveRender,
   compsWaiting,
   isCompView,
+  moreCompOptions,
+  setCompExplore,
+  setCompReferenceRoute,
+  quoteMotionMode,
   redrawCompView,
   requestCompChange,
+  resolveCompRedrawSelection,
   saveReferenceUpload,
   saveRenderUpload,
+  addOwnerReferenceBytes,
+  addSceneCandidateBytes,
+  approveScene,
+  approveTransition,
+  chooseHandoverFallback,
+  drawBlueprintScenes,
+  drawBlueprintTransitions,
+  exportBlueprintSpec,
+  installBlueprintBuildQueue,
+  reportBlueprintCapabilities,
+  isOwnerReferenceRole,
+  moveLineupSection,
+  removeLineupSection,
+  setSeamPrompt,
+  tweakBlueprintScene,
+  upsertLineupSection,
 } from "@hitchhiker/engine";
 import {
   ANSWER_HINT,
@@ -177,6 +199,7 @@ import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } f
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
 import { approveMain, brandBriefMain, dashboardBriefNote, type ApproveStage } from "./brief-page.ts";
 import { deskCompProvider } from "./comp-provider.ts";
+import { deskImagineDeps } from "./desk-imagine.ts";
 import { approveDesignStage, presentDesignStage, renderDesignStagePanel, reviseDesignStage } from "./design-stage-desk.ts";
 import { issueToken, tokensMatch } from "./csrf.ts";
 import { applyProjectChrome, projectChrome, runProjectPost } from "./project-desk.ts";
@@ -223,6 +246,7 @@ import {
   contentLengthExceeds,
   parseMultipart,
   parseMultipartFiles,
+  parseMultipartForm,
   plateExtension,
   readCapped,
   saveAttachParts,
@@ -1052,6 +1076,10 @@ async function handlePost(
   }
   if (pathname === "/api/comp-upload") {
     await handleCompUpload(req, res, token, projectDir);
+    return;
+  }
+  if (pathname === "/api/blueprint-upload") {
+    await handleBlueprintUpload(req, res, token, projectDir);
     return;
   }
   const header = req.headers["x-hh-csrf"];
@@ -1891,6 +1919,57 @@ async function handleCompUpload(
   res.end();
 }
 
+async function handleBlueprintUpload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  token: string,
+  projectDir: string,
+): Promise<void> {
+  const csrf = queryValue(req.url ?? "", "csrf");
+  if (csrf === null || !tokensMatch(token, csrf)) {
+    sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
+    return;
+  }
+  const body = await readUploadBody(req, res);
+  if (body === null) return;
+  const type = headerOne(req.headers["content-type"]);
+  const parsed = parseMultipartForm(body, type);
+  if ("error" in parsed) {
+    sendJson(req, res, 400, { error: parsed.error });
+    return;
+  }
+  const part = parsed.files[0];
+  if (part === undefined) {
+    sendJson(req, res, 400, { error: "Upload is missing a file." });
+    return;
+  }
+  const ext = path.extname(part.filename).toLowerCase();
+  if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg" && ext !== ".webp") {
+    sendJson(req, res, 415, { error: "Upload a png, jpg, or webp image." });
+    return;
+  }
+  if (!(await allowDeskMove(req, res, "application/json", token, projectDir, "design"))) return;
+  try {
+    const kind = queryValue(req.url ?? "", "kind") ?? "";
+    if (kind === "reference") {
+      const role = parsed.fields.role ?? "inspiration";
+      if (!isOwnerReferenceRole(role)) throw new Error("A reference is either inspiration or must appear.");
+      addOwnerReferenceBytes(projectDir, part.filename, part.data, role, parsed.fields.notes ?? "");
+    } else if (kind === "scene") {
+      const section = queryValue(req.url ?? "", "section") ?? "";
+      addSceneCandidateBytes(projectDir, section, part.data, ext);
+    } else {
+      throw new Error("That upload is not a blueprint file.");
+    }
+  } catch (error: unknown) {
+    const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That upload did not save.";
+    sendJson(req, res, 400, { error: message });
+    return;
+  }
+  res.writeHead(303, { location: "/approve" });
+  res.end();
+}
+
 async function readUploadBody(
   req: IncomingMessage,
   res: ServerResponse,
@@ -2027,8 +2106,17 @@ async function handleApproveForm(
   let renderRoute = "";
   let compView = "";
   let candidate = "";
+  let revision = "";
   let changes = "";
   let sectionId = "";
+  let confirmSpend = false;
+  let seamFrom = "";
+  let seamTo = "";
+  let resolution = "";
+  let exploreMore = false;
+  let direction = "";
+  let lineupTitle = "";
+  let lineupPurpose = "";
   let momentIds: string[] = [];
   if (mime === "application/json") {
     try {
@@ -2039,8 +2127,17 @@ async function handleApproveForm(
         if (typeof body.route === "string") renderRoute = body.route;
         if (typeof body.view === "string") compView = body.view;
         if (typeof body.candidate === "string") candidate = body.candidate;
+        if (typeof body.revision === "string") revision = body.revision;
         if (typeof body.changes === "string") changes = body.changes;
         if (typeof body.section === "string") sectionId = body.section;
+        if (typeof body.from === "string") seamFrom = body.from;
+        if (typeof body.to === "string") seamTo = body.to;
+        if (typeof body.resolution === "string") resolution = body.resolution;
+        exploreMore = body.explore === true || body.explore === "yes";
+        if (typeof body.direction === "string") direction = body.direction;
+        if (typeof body.title === "string") lineupTitle = body.title;
+        if (typeof body.purpose === "string") lineupPurpose = body.purpose;
+        confirmSpend = body.confirm === true || body.confirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
         momentIds = momentList(body.moment);
       }
@@ -2055,8 +2152,17 @@ async function handleApproveForm(
     renderRoute = params.get("route") ?? "";
     compView = params.get("view") ?? "";
     candidate = params.get("candidate") ?? "";
+    revision = params.get("revision") ?? "";
     changes = params.get("changes") ?? "";
     sectionId = params.get("section") ?? "";
+    seamFrom = params.get("from") ?? "";
+    seamTo = params.get("to") ?? "";
+    resolution = params.get("resolution") ?? "";
+    exploreMore = params.get("explore") === "yes";
+    direction = params.get("direction") ?? "";
+    lineupTitle = params.get("title") ?? "";
+    lineupPurpose = params.get("purpose") ?? "";
+    confirmSpend = params.get("confirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
     momentIds = params.getAll("moment");
   }
@@ -2175,13 +2281,23 @@ async function handleApproveForm(
       res.end();
       return;
     }
-    if (action === "approve-comp" || action === "comp-change" || action === "approve-motion") {
+    if (
+      action === "approve-comp" ||
+      action === "comp-change" ||
+      action === "approve-motion" ||
+      action === "comp-more" ||
+      action === "comp-explore" ||
+      action === "comp-reference"
+    ) {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
       try {
         if (action === "approve-comp") {
           if (!isCompView(compView)) throw new Error("That sketch is not on the desk.");
           if (candidate.trim() === "") throw new Error("Pick a sketch first.");
           approveComp(projectDir, renderRoute, compView, candidate);
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await draftComps(projectDir, drawDeps);
           if (compsWaiting(projectDir).length === 0) {
             const brief = readBriefDesk(projectDir);
             const markdown = brief.draft !== null ? renderSiteBrief(brief.draft) : (readSiteBrief(projectDir) ?? "");
@@ -2189,15 +2305,183 @@ async function handleApproveForm(
           }
         } else if (action === "comp-change") {
           if (!isCompView(compView)) throw new Error("That sketch is not on the desk.");
+          const selected = resolveCompRedrawSelection(projectDir, renderRoute, compView, candidate, revision);
           requestCompChange(projectDir, renderRoute, compView, changes);
           const provider = deskCompProvider(projectDir);
-          await redrawCompView(projectDir, renderRoute, compView, provider === undefined ? {} : { provider });
+          const drawDeps =
+            provider === undefined
+              ? { ...(await deskImagineDeps(projectDir)), selectedCandidate: selected, revision }
+              : { provider, selectedCandidate: selected, revision };
+          await redrawCompView(projectDir, renderRoute, compView, drawDeps);
+        } else if (action === "comp-more") {
+          if (!isCompView(compView)) throw new Error("That sketch is not on the desk.");
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await moreCompOptions(projectDir, renderRoute, compView, drawDeps);
+        } else if (action === "comp-explore") {
+          await setCompExplore(projectDir, direction === "on");
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await draftComps(projectDir, drawDeps);
+        } else if (action === "comp-reference") {
+          await setCompReferenceRoute(projectDir, renderRoute);
+          const provider = deskCompProvider(projectDir);
+          const drawDeps = provider === undefined ? await deskImagineDeps(projectDir) : { provider };
+          await draftComps(projectDir, drawDeps);
         } else {
           if (sectionId.trim() === "") throw new Error("That motion is not on the desk.");
           approveMotionRef(projectDir, renderRoute, sectionId);
         }
       } catch (error: unknown) {
         const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That sketch did not save.";
+        const brief = readBriefDesk(projectDir);
+        if (mime === "application/json") {
+          sendJson(req, res, 400, { error: message });
+          return;
+        }
+        await deliverHtml(req, res, 400, renderApproveBrief(token, null, brief, message, projectDir), projectDir, token, false);
+        return;
+      }
+      res.writeHead(303, { location: "/approve" });
+      res.end();
+      return;
+    }
+    if (action === "motion-mode-quote" || action === "motion-mode") {
+      if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
+      try {
+        if (direction !== "animate" && direction !== "guide" && direction !== "loop") {
+          throw new Error("Pick a motion mode.");
+        }
+        const quote = await quoteMotionMode(projectDir, direction);
+        const quoteFile = path.join(projectDir, ".hitchhiker", "motion-mode-quote.json");
+        if (action === "motion-mode-quote") {
+          await mkdir(path.dirname(quoteFile), { recursive: true });
+          await writeFile(
+            quoteFile,
+            `${JSON.stringify({ mode: direction, usd: quote.usd, line: quote.line, model: quote.model, resolution: quote.resolution })}\n`,
+          );
+        } else {
+          if (!confirmSpend) throw new Error("Confirm the motion quote before switching models.");
+          const pending = JSON.parse(await readFile(quoteFile, "utf8")) as { mode?: string; usd?: number };
+          if (pending.mode !== direction) throw new Error("Show the quote for this motion mode first.");
+          const current = loadConfig(projectDir);
+          await saveConfig(projectDir, {
+            ...current,
+            design: {
+              ...current.design,
+              motionRefs: {
+                ...current.design.motionRefs,
+                mode: direction,
+                model: quote.model,
+                resolution: quote.resolution,
+              },
+            },
+          });
+          await unlink(quoteFile).catch(() => undefined);
+        }
+      } catch (error: unknown) {
+        const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That motion mode did not save.";
+        const brief = readBriefDesk(projectDir);
+        if (mime === "application/json") {
+          sendJson(req, res, 400, { error: message });
+          return;
+        }
+        await deliverHtml(req, res, 400, renderApproveBrief(token, null, brief, message, projectDir), projectDir, token, false);
+        return;
+      }
+      res.writeHead(303, { location: "/approve" });
+      res.end();
+      return;
+    }
+    if (
+      action === "lineup-move" ||
+      action === "lineup-add" ||
+      action === "lineup-update" ||
+      action === "lineup-remove" ||
+      action === "scenes-generate" ||
+      action === "scene-approve" ||
+      action === "scene-tweak" ||
+      action === "transitions-generate" ||
+      action === "transition-approve" ||
+      action === "transition-prompt" ||
+      action === "transition-fallback" ||
+      action === "blueprint-export" ||
+      action === "blueprint-build"
+    ) {
+      if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
+      try {
+        if (action === "lineup-move") {
+          if (direction !== "up" && direction !== "down") throw new Error("Move the section up or down.");
+          moveLineupSection(projectDir, sectionId, direction);
+        } else if (action === "lineup-add") {
+          if (sectionId.trim() === "") throw new Error("Name the new section.");
+          upsertLineupSection(projectDir, {
+            id: sectionId,
+            title: lineupTitle.trim() === "" ? sectionId : lineupTitle,
+            purpose: lineupPurpose,
+          });
+        } else if (action === "lineup-update") {
+          if (sectionId.trim() === "") throw new Error("That section is not on the desk.");
+          upsertLineupSection(projectDir, {
+            id: sectionId,
+            title: lineupTitle.trim() === "" ? sectionId : lineupTitle,
+            purpose: lineupPurpose,
+          });
+        } else if (action === "lineup-remove") {
+          if (sectionId.trim() === "") throw new Error("That section is not on the desk.");
+          removeLineupSection(projectDir, sectionId);
+        } else if (action === "scenes-generate") {
+          if (!confirmSpend) throw new Error("Confirm the scene spend before Imagine draws.");
+          const imagine = await deskImagineDeps(projectDir);
+          await drawBlueprintScenes(projectDir, {
+            confirmed: true,
+            explore: exploreMore,
+            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+            ...(imagine.env === undefined ? {} : { env: imagine.env }),
+            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+            ...(sectionId.trim() === "" ? {} : { sectionId }),
+          });
+        } else if (action === "scene-approve") {
+          if (candidate.trim() === "") throw new Error("Pick a scene first.");
+          approveScene(projectDir, sectionId, candidate);
+        } else if (action === "scene-tweak") {
+          if (!confirmSpend) throw new Error("Confirm the tweak spend before Imagine draws.");
+          const imagine = await deskImagineDeps(projectDir);
+          await tweakBlueprintScene(projectDir, sectionId, candidate, changes, {
+            confirmed: true,
+            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+            ...(imagine.env === undefined ? {} : { env: imagine.env }),
+            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+          });
+        } else if (action === "transitions-generate") {
+          if (!confirmSpend) throw new Error("Confirm the transition spend before Imagine draws.");
+          const imagine = await deskImagineDeps(projectDir);
+          await drawBlueprintTransitions(projectDir, {
+            confirmed: true,
+            explore: exploreMore,
+            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+            ...(imagine.env === undefined ? {} : { env: imagine.env }),
+            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+            ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
+            ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
+          });
+        } else if (action === "transition-approve") {
+          if (candidate.trim() === "") throw new Error("Pick a transition first.");
+          approveTransition(projectDir, seamFrom, seamTo, candidate);
+        } else if (action === "transition-prompt") {
+          setSeamPrompt(projectDir, seamFrom, seamTo, changes);
+        } else if (action === "transition-fallback") {
+          chooseHandoverFallback(projectDir, seamFrom, seamTo);
+        } else if (action === "blueprint-export") {
+          exportBlueprintSpec(projectDir);
+          installBlueprintBuildQueue(projectDir);
+        } else {
+          exportBlueprintSpec(projectDir);
+          installBlueprintBuildQueue(projectDir);
+          await startSiteBuild(projectDir);
+        }
+      } catch (error: unknown) {
+        const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That blueprint step did not save.";
         const brief = readBriefDesk(projectDir);
         if (mime === "application/json") {
           sendJson(req, res, 400, { error: message });
@@ -2708,6 +2992,16 @@ async function handleGet(
   }
   if (pathname === "/api/session") {
     sendJson(req, res, 200, view());
+    return;
+  }
+  if (pathname === "/api/blueprint-capabilities") {
+    const imagine = await deskImagineDeps(projectDir);
+    const caps = await reportBlueprintCapabilities(projectDir, {
+      ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+      ...(imagine.env === undefined ? {} : { env: imagine.env }),
+      ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+    });
+    sendJson(req, res, 200, caps);
     return;
   }
   if (pathname.startsWith("/api/guide-job/")) {
@@ -4922,9 +5216,16 @@ async function sketchBytes(
 ): Promise<{ type: string; bytes: Buffer } | null> {
   if (fileParam.includes("\0") || fileParam.includes("\\") || fileParam.includes("..")) return null;
   const rel = fileParam.replace(/^\/+/, "");
-  if (!rel.startsWith("reference/") || rel.includes("//")) return null;
   const type = SKETCH_TYPES[path.extname(rel).toLowerCase()];
   if (type === undefined) return null;
+  if (rel.startsWith("references/") && !rel.includes("//")) {
+    const rest = rel.slice("references/".length);
+    if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest) || rest.includes("/")) return null;
+    const bytes = await readInside(path.join(projectDir, "references"), rest);
+    if (bytes === null) return null;
+    return { type, bytes };
+  }
+  if (!rel.startsWith("reference/") || rel.includes("//")) return null;
   const rest = rel.slice("reference/".length);
   if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest)) return null;
   const bytes = await readInside(path.join(projectDir, "reference"), rest);
