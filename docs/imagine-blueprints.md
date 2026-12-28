@@ -12,7 +12,8 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 4. Pick one option, tweak one with feedback, redraw the section, or upload your own. Nothing is approved until you say so. Approving the hero writes `.hitchhiker/visual-identity.json`.
 5. When every scene is locked, ask for a transition quote. Confirm the spend. Each seam gets 1 clip in Quick and 3 clips in Studio or Cinematic from `grok-imagine-video-1.5`, about 6 seconds. The request pins the first scene as `image` and the next scene as `last_frame`, then polls until the clip is saved.
 6. Pick one clip, change the motion words and redraw, swap a scene, or lock a designed handover.
-7. Export `spec/`. Grok Build reads `SPEC.md`, `DESIGN.md`, `STACK.md`, and the numbered prompts. Each prompt names the exact locked files and the visual identity. A miss is a redo of that prompt. Unchanged inputs skip a second export.
+7. Optional: open Production layers on an approved scene to turn on glass, a shader with a CSS fallback, an ambient clip, or a GLB. Blueprint pictures stay visual truth.
+8. Export `spec/`. Grok Build reads `SPEC.md`, `DESIGN.md`, `STACK.md`, `LAYERS.md`, and the numbered prompts. Each prompt names the exact locked files, the visual identity, and the layer split. A miss is a redo of that prompt. Unchanged inputs skip a second export.
 
 ## Files
 
@@ -23,11 +24,15 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 | `.hitchhiker/blueprints.json` | Candidates, notes, approvals, and the saved mode. |
 | `.hitchhiker/visual-identity.json` | Palette, lighting, materials, camera, motion, texture, and contrast from the locked hero. |
 | `.hitchhiker/blueprint-cache.json` | Content hashes for scenes, seams, motion clips, and the export. |
+| `.hitchhiker/blueprint-layers.json` | Per-section production layers and per-seam motion plans. |
 | `reference/scenes/<section>/` | Scene options and the locked scene. |
 | `reference/transitions/<from>-<to>/` | Transition options, the locked clip, or a handover note. |
+| `assets/production/` | Optional ambient clips and GLB models. Never a copy of a blueprint. |
 | `spec/SPEC.md` | Locked handoff. |
 | `spec/DESIGN.md` | Copy of the locked style. |
 | `spec/STACK.md` | GSAP, ScrollTrigger, Lenis, optional Three.js, 60fps, Core Web Vitals, mobile, reduced motion. |
+| `spec/LAYERS.json` | Machine-readable production layer manifest. |
+| `spec/LAYERS.md` | Layer separation checklist for Grok Build. |
 | `spec/prompts/` | Numbered section and seam prompts for `grok-4.7` at `xhigh`. |
 
 ## Cost and keys

@@ -12,7 +12,7 @@ import { sha256File } from "./reference-shots.ts";
 import { visualIdentityHash } from "./visual-identity.ts";
 
 export const BLUEPRINT_CACHE_REL = ".hitchhiker/blueprint-cache.json";
-export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v2";
+export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v3";
 export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v2";
 
 export interface BlueprintCacheFile {
@@ -138,6 +138,8 @@ export function exportCacheHolds(projectDir: string, inputHash: string): boolean
   if (!fileReady(projectDir, "spec/SPEC.md")) return false;
   if (!fileReady(projectDir, "spec/DESIGN.md")) return false;
   if (!fileReady(projectDir, "spec/STACK.md")) return false;
+  if (!fileReady(projectDir, "spec/LAYERS.json")) return false;
+  if (!fileReady(projectDir, "spec/LAYERS.md")) return false;
   return exportedPromptReady(projectDir);
 }
 
@@ -212,12 +214,40 @@ export function motionClipInputHash(input: {
   ]);
 }
 
+export function ambientInputHash(input: {
+  projectDir: string;
+  sectionId: string;
+  prompt: string;
+  sourceFile: string;
+  sourceSha: string;
+  model: string;
+  seconds: number;
+  resolution: string;
+  mode: string;
+}): string {
+  return hashBlueprintInput([
+    MOTION_PROMPT_TEMPLATE_VERSION,
+    "ambient",
+    input.mode,
+    input.model,
+    input.sectionId,
+    input.prompt,
+    input.sourceFile,
+    input.sourceSha,
+    String(input.seconds),
+    input.resolution,
+    visualIdentityHash(input.projectDir),
+    providerSettingsKey(input.projectDir),
+  ]);
+}
+
 export function exportInputHash(input: {
   projectDir: string;
   mode: string;
   designSha: string;
   scenes: readonly { id: string; sha256: string }[];
   seams: readonly { from: string; to: string; sha256: string; kind: string; prompt?: string }[];
+  layersHash?: string;
 }): string {
   return hashBlueprintInput([
     PROMPT_TEMPLATE_VERSION,
@@ -225,6 +255,7 @@ export function exportInputHash(input: {
     input.designSha,
     visualIdentityHash(input.projectDir),
     providerSettingsKey(input.projectDir),
+    input.layersHash ?? "",
     ...input.scenes.map((scene) => `${scene.id}:${scene.sha256}`),
     ...input.seams.map((seam) => `${seam.from}>${seam.to}:${seam.kind}:${seam.sha256}:${seam.prompt ?? ""}`),
   ]);

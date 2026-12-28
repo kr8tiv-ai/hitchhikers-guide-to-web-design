@@ -20,6 +20,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 - Approving the hero writes `.hitchhiker/visual-identity.json`. Later scene, seam, motion, and export prompts carry that identity.
 - The blueprint desk picks a scene thumbnail and a written change, then shows the original and the tweak side by side. A single section or seam redraw leaves the other approved work in place. Paid API quotes on a seam or section form match that redraw, including Explore more.
 - The Grok Build handoff replaces only its own block, lists the exported prompts, and the export cache checks `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, and at least one `spec/prompts/*.md`. A seam motion note is part of that cache key.
+- Locked scenes export a production layer manifest at `.hitchhiker/blueprint-layers.json`, `spec/LAYERS.json`, and `spec/LAYERS.md`. Words stay live HTML. Optional glass, ambient clips, GLB models, and shaders keep fallbacks. Blueprint pictures and clips stay visual truth, not page assets.
 
 ## 0.1.0
 

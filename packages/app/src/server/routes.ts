@@ -130,7 +130,11 @@ import {
   drawBlueprintScenes,
   drawBlueprintTransitions,
   exportBlueprintSpec,
+  generateBlueprintAmbient,
+  importBlueprintGlb,
   installBlueprintBuildQueue,
+  readBlueprintLayers,
+  updateSceneLayers,
   reportBlueprintCapabilities,
   isBlueprintMode,
   isOwnerReferenceRole,
@@ -1946,13 +1950,18 @@ async function handleBlueprintUpload(
     return;
   }
   const ext = path.extname(part.filename).toLowerCase();
-  if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg" && ext !== ".webp") {
+  const kind = queryValue(req.url ?? "", "kind") ?? "";
+  if (kind === "glb") {
+    if (ext !== ".glb") {
+      sendJson(req, res, 415, { error: "Upload a .glb model." });
+      return;
+    }
+  } else if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg" && ext !== ".webp") {
     sendJson(req, res, 415, { error: "Upload a png, jpg, or webp image." });
     return;
   }
   if (!(await allowDeskMove(req, res, "application/json", token, projectDir, "design"))) return;
   try {
-    const kind = queryValue(req.url ?? "", "kind") ?? "";
     if (kind === "reference") {
       const role = parsed.fields.role ?? "inspiration";
       if (!isOwnerReferenceRole(role)) throw new Error("A reference is either inspiration or must appear.");
@@ -1960,6 +1969,14 @@ async function handleBlueprintUpload(
     } else if (kind === "scene") {
       const section = queryValue(req.url ?? "", "section") ?? "";
       addSceneCandidateBytes(projectDir, section, part.data, ext);
+    } else if (kind === "glb") {
+      const section = queryValue(req.url ?? "", "section") ?? "";
+      if (section.trim() === "") throw new Error("Name the section for this GLB.");
+      const uploadDir = path.join(projectDir, ".hitchhiker", "uploads");
+      await mkdir(uploadDir, { recursive: true });
+      const source = path.join(uploadDir, `${section}.glb`);
+      await writeFile(source, part.data);
+      await importBlueprintGlb(projectDir, section, source);
     } else {
       throw new Error("That upload is not a blueprint file.");
     }
@@ -2117,6 +2134,9 @@ async function handleApproveForm(
   let resolution = "";
   let exploreMore = false;
   let blueprintMode = "";
+  let layerGlass = false;
+  let layerShader = false;
+  let layerAmbient = false;
   let direction = "";
   let lineupTitle = "";
   let lineupPurpose = "";
@@ -2138,6 +2158,9 @@ async function handleApproveForm(
         if (typeof body.resolution === "string") resolution = body.resolution;
         exploreMore = body.explore === true || body.explore === "yes";
         if (typeof body.mode === "string") blueprintMode = body.mode;
+        layerGlass = body.glass === true || body.glass === "yes";
+        layerShader = body.shader === true || body.shader === "yes";
+        layerAmbient = body.ambient === true || body.ambient === "yes";
         if (typeof body.direction === "string") direction = body.direction;
         if (typeof body.title === "string") lineupTitle = body.title;
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
@@ -2164,6 +2187,9 @@ async function handleApproveForm(
     resolution = params.get("resolution") ?? "";
     exploreMore = params.get("explore") === "yes";
     blueprintMode = params.get("mode") ?? "";
+    layerGlass = params.get("glass") === "yes";
+    layerShader = params.get("shader") === "yes";
+    layerAmbient = params.get("ambient") === "yes";
     direction = params.get("direction") ?? "";
     lineupTitle = params.get("title") ?? "";
     lineupPurpose = params.get("purpose") ?? "";
@@ -2411,6 +2437,7 @@ async function handleApproveForm(
       action === "transition-approve" ||
       action === "transition-prompt" ||
       action === "transition-fallback" ||
+      action === "blueprint-layers" ||
       action === "blueprint-export" ||
       action === "blueprint-build"
     ) {
@@ -2482,6 +2509,25 @@ async function handleApproveForm(
           setSeamPrompt(projectDir, seamFrom, seamTo, changes);
         } else if (action === "transition-fallback") {
           chooseHandoverFallback(projectDir, seamFrom, seamTo);
+        } else if (action === "blueprint-layers") {
+          if (sectionId.trim() === "") throw new Error("Name the section for these layers.");
+          const current = readBlueprintLayers(projectDir).sections.find((item) => item.sectionId === sectionId);
+          const ambientFile = current?.ambientVideo.file ?? "";
+          updateSceneLayers(projectDir, sectionId, {
+            glassPanels: { enabled: layerGlass },
+            shader: { enabled: layerShader },
+            ambientVideo: { enabled: layerAmbient && ambientFile !== "" },
+          });
+          if (layerAmbient && ambientFile === "") {
+            if (!confirmSpend) throw new Error("Confirm the ambient spend before Imagine draws.");
+            const imagine = await deskImagineDeps(projectDir);
+            await generateBlueprintAmbient(projectDir, sectionId, {
+              confirmed: true,
+              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+              ...(imagine.env === undefined ? {} : { env: imagine.env }),
+              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+            });
+          }
         } else if (action === "blueprint-export") {
           exportBlueprintSpec(projectDir);
           installBlueprintBuildQueue(projectDir);

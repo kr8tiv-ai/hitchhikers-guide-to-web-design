@@ -9,6 +9,7 @@ import path from "node:path";
 import {
   blueprintsReadyForExport,
   designLockMatches,
+  ensureBlueprintLayers,
   ensureSectionLineup,
   estimatePreflightCost,
   estimateSceneBatch,
@@ -273,7 +274,45 @@ function renderSceneSection(
         </label>
         <button class="hh-btn hh-btn--secondary" type="submit">Upload scene</button>
       </form>
+      ${approved ? renderProductionLayers(projectDir, csrf, token, section.id) : ""}
     </article>`;
+}
+
+function renderProductionLayers(projectDir: string, csrf: string, token: string, sectionId: string): string {
+  const layers = ensureBlueprintLayers(projectDir);
+  const plan = layers.sections.find((section) => section.sectionId === sectionId);
+  const glass = plan?.glassPanels.enabled === true;
+  const shader = plan?.shader.enabled === true;
+  const ambient = plan?.ambientVideo.enabled === true;
+  const glb = plan?.threeD.glbFile ?? "";
+  const ambientFile = plan?.ambientVideo.file ?? "";
+  const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=glb&section=${encodeURIComponent(sectionId)}`;
+  const cost = paidApiOptedIn(projectDir)
+    ? "Estimated API cost applies if the signed-in CLI cannot draw."
+    : "$0 API cost (Grok subscription)";
+  return `<details class="hh-production-layers" data-production-layers="${escapeHtml(sectionId)}">
+        <summary>Production layers</summary>
+        <p>Optional. Defaults keep live HTML, CSS, and GSAP. Blueprint pictures stay visual truth, not page assets.</p>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${csrf}" />
+          <input type="hidden" name="action" value="blueprint-layers" />
+          <input type="hidden" name="section" value="${escapeHtml(sectionId)}" />
+          <label><input type="checkbox" name="glass" value="yes"${glass ? " checked" : ""} /> Glass panels</label>
+          <label><input type="checkbox" name="shader" value="yes"${shader ? " checked" : ""} /> Shader with CSS fallback</label>
+          <label><input type="checkbox" name="ambient" value="yes"${ambient ? " checked" : ""} /> Ambient video</label>
+          <p>${escapeHtml(cost)}</p>
+          <label><input type="checkbox" name="confirm" value="yes" /> I confirm this ambient spend</label>
+          <button class="hh-btn hh-btn--secondary" type="submit">Save layers</button>
+        </form>
+        ${ambientFile === "" ? "" : `<p data-ambient-file="${escapeHtml(ambientFile)}">Ambient clip: ${escapeHtml(ambientFile)}</p>`}
+        ${glb === "" ? "" : `<p data-glb-file="${escapeHtml(glb)}">GLB: ${escapeHtml(glb)}</p>`}
+        <form method="post" action="${escapeHtml(upload)}" enctype="multipart/form-data">
+          <label>Upload a GLB model
+            <input type="file" name="file" accept=".glb,model/gltf-binary" />
+          </label>
+          <button class="hh-btn hh-btn--secondary" type="submit">Upload GLB</button>
+        </form>
+      </details>`;
 }
 
 function renderSceneTweak(
