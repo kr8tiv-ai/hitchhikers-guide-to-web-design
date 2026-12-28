@@ -55,6 +55,8 @@ The key is `XAI_API_KEY`, then the OS keychain. It travels only in the Authoriza
 
 `hh imagine mode --project <dir> --mode quick|studio|cinematic` saves the Imagine mode.
 
-`hh imagine scenes generate --project <dir>` prints the quote and exits 2. Add `--yes` to spend. Pass `--explore` to expand that draw.
+`hh imagine next quote --project <dir>` prints the typed next action, the output count, and the operation list. `hh imagine next generate --project <dir>` draws only that named section or seam. Add `--yes` to spend.
+
+`hh imagine scenes generate --project <dir>` prints the quote and exits 2. Add `--yes` to spend. Pass `--explore` to expand that draw. With no `--section`, that command is the explicit remaining-section batch.
 
 The same confirm applies to tweaks and transition draws.

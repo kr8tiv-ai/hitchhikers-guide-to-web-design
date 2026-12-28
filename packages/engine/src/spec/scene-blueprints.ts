@@ -28,7 +28,7 @@ import {
   type TransitionMotionStyle,
 } from "./blueprint-motion.ts";
 import { persistVisualIdentity, readVisualIdentity, visualIdentityHolds } from "./visual-identity.ts";
-import { readSiteBuildView } from "./build-revision.ts";
+import { approvedRevisionDigest, readSiteBuildView } from "./build-revision.ts";
 import { siteOutputReady } from "./site-output.ts";
 
 export const BLUEPRINTS_REL = ".hitchhiker/blueprints.json";
@@ -135,10 +135,40 @@ export interface BlueprintFile {
 
 export type BlueprintStage = "describe" | "imagine" | "approve" | "build" | "preview";
 
+export type BlueprintDrawTarget =
+  | { kind: "scene"; sectionId: string }
+  | { kind: "transition"; from: string; to: string };
+
+export type BlueprintTypedAction =
+  | {
+      kind: "scene";
+      sectionId: string;
+      mode: BlueprintMode;
+      variants: number;
+      resolution: TransitionResolution;
+    }
+  | {
+      kind: "transition";
+      from: string;
+      to: string;
+      mode: BlueprintMode;
+      variants: number;
+      resolution: TransitionResolution;
+    }
+  | {
+      kind: "batch";
+      targets: BlueprintDrawTarget[];
+      mode: BlueprintMode;
+      variants: number;
+      resolution: TransitionResolution;
+    };
+
 export interface BlueprintNextAction {
   stage: BlueprintStage;
   label: string;
   detail: string;
+  revision: string;
+  action?: BlueprintTypedAction;
 }
 
 export class BlueprintError extends Error {
@@ -465,53 +495,90 @@ export function setSeamMotionOverride(
 }
 
 export function blueprintNextAction(projectDir: string): BlueprintNextAction {
+  const revision = approvedRevisionDigest(projectDir);
   const lineup = readSectionLineup(projectDir);
   if (lineup.length === 0) {
     return {
       stage: "describe",
       label: "Describe the sections",
       detail: "Write the ordered section lineup before Imagine draws.",
+      revision,
     };
   }
   const doc = syncBlueprintLineup(projectDir);
   const hero = doc.sections[0];
   if (hero !== undefined && !sceneApprovalHolds(projectDir, hero) && hero.candidates.length === 0) {
+    const action: BlueprintTypedAction = {
+      kind: "scene",
+      sectionId: hero.id,
+      mode: doc.mode,
+      variants: sceneDrawCount(projectDir, hero.id),
+      resolution: doc.transitionResolution,
+    };
     return {
       stage: "imagine",
       label: "Draw hero options",
       detail: "Imagine draws the hero first. Later sections wait until that picture is locked.",
+      revision,
+      action,
     };
   }
   const waitingScene = doc.sections.find((section) => !sceneApprovalHolds(projectDir, section));
   if (waitingScene !== undefined) {
     if (waitingScene.candidates.length === 0 || waitingScene.candidatesStale) {
+      const variants = sceneDrawCount(projectDir, waitingScene.id);
+      const verb = waitingScene.stale || waitingScene.candidatesStale ? "Redraw" : "Draw";
+      const noun = variants === 1 ? "option" : "options";
+      const action: BlueprintTypedAction = {
+        kind: "scene",
+        sectionId: waitingScene.id,
+        mode: doc.mode,
+        variants,
+        resolution: doc.transitionResolution,
+      };
       return {
         stage: "imagine",
-        label: waitingScene.stale || waitingScene.candidatesStale ? `Redraw ${waitingScene.title}` : `Draw ${waitingScene.title}`,
+        label: `${verb} ${waitingScene.title}, ${variants} ${noun}`,
         detail: waitingScene.stale
           ? "The hero changed. Rebuild this dependent section so the visual identity stays in sync."
           : "Draw the remaining scene options, then pick one.",
+        revision,
+        action,
       };
     }
     return {
       stage: "approve",
       label: `Approve ${waitingScene.title}`,
       detail: "Pick one scene. Nothing is approved until you say so.",
+      revision,
     };
   }
   const waitingSeam = doc.seams.find((seam) => !seamApprovalHolds(projectDir, seam));
   if (waitingSeam !== undefined) {
     if (waitingSeam.candidates.length === 0 || waitingSeam.candidatesStale) {
+      const variants = transitionDrawCount(projectDir);
+      const noun = variants === 1 ? "clip" : "clips";
+      const action: BlueprintTypedAction = {
+        kind: "transition",
+        from: waitingSeam.from,
+        to: waitingSeam.to,
+        mode: doc.mode,
+        variants,
+        resolution: doc.transitionResolution,
+      };
       return {
         stage: "imagine",
-        label: `Draw ${waitingSeam.from} to ${waitingSeam.to}`,
+        label: `Draw ${waitingSeam.from} -> ${waitingSeam.to}, ${variants} ${noun}`,
         detail: "Draw the transition between the two locked scenes.",
+        revision,
+        action,
       };
     }
     return {
       stage: "approve",
       label: `Approve ${waitingSeam.from} to ${waitingSeam.to}`,
       detail: "Pick one transition clip, or lock a designed handover.",
+      revision,
     };
   }
   const view = readSiteBuildView(projectDir);
@@ -520,6 +587,7 @@ export function blueprintNextAction(projectDir: string): BlueprintNextAction {
       stage: "build",
       label: "Build",
       detail: view.missingApprovals[0] ?? "Approve the remaining design steps before the build.",
+      revision,
     };
   }
   if (!siteOutputReady(projectDir)) {
@@ -527,6 +595,7 @@ export function blueprintNextAction(projectDir: string): BlueprintNextAction {
       stage: "build",
       label: "Build",
       detail: "Every scene and seam is locked. Start the build when you are ready.",
+      revision,
     };
   }
   if (view.olderRevision || view.nextLabel === "Rebuild") {
@@ -534,12 +603,14 @@ export function blueprintNextAction(projectDir: string): BlueprintNextAction {
       stage: "build",
       label: "Rebuild",
       detail: "Approvals changed since the last build. The current preview is an older revision.",
+      revision,
     };
   }
   return {
     stage: "preview",
     label: "Open live preview",
     detail: view.previewLabel === "" ? "The built site matches the approved revision." : view.previewLabel,
+    revision,
   };
 }
 
@@ -931,7 +1002,7 @@ export function estimateSceneBatch(
   for (const section of sections) {
     const count = sceneDrawCount(projectDir, section.id, explore);
     const sources = sceneSourcesFor(projectDir, section.id).length;
-    const part = count * 20_000 + sources * 2_000;
+    const part = sources === 0 ? count * 20_000 : count * (20_000 + sources * 2_000);
     micros += part;
     lines.push(`${section.id}: ${count} options, ${sources} inputs, $${(part / 1_000_000).toFixed(3)}`);
   }
@@ -980,7 +1051,7 @@ export function estimatePreflightCost(
     if (sceneApprovalHolds(projectDir, section)) continue;
     const count = hero !== undefined && section.id === hero.id ? counts.hero : counts.scene;
     const sources = sceneSourcesFor(projectDir, section.id).length;
-    const part = count * 20_000 + sources * 2_000;
+    const part = sources === 0 ? count * 20_000 : count * (20_000 + sources * 2_000);
     micros += part;
     lines.push(`${section.id}: ${count} options, ${sources} inputs, $${(part / 1_000_000).toFixed(3)}`);
   }

@@ -7,7 +7,8 @@
 import { pathToFileURL } from "node:url";
 import { packagedModule } from "../packaged-dir.ts";
 import type { SpawnLike } from "../ai/grok-cli.ts";
-import type { BlueprintMode, TransitionResolution } from "./scene-blueprints.ts";
+import type { BlueprintMode, BlueprintTypedAction, TransitionResolution } from "./scene-blueprints.ts";
+import type { BlueprintOperationPlan } from "./generation-plan-types.ts";
 
 export interface BlueprintDrawDeps {
   key?: string;
@@ -65,6 +66,11 @@ interface DrawModule {
     sectionId: string,
     deps?: BlueprintDrawDeps,
   ): Promise<{ file: string; sha256: string }>;
+  planBlueprintGeneration(
+    projectDir: string,
+    action: BlueprintTypedAction,
+    options?: { explore?: boolean; sceneOptions?: number },
+  ): BlueprintOperationPlan;
   importSceneGlbAsset(
     projectDir: string,
     sectionId: string,
@@ -95,6 +101,15 @@ export async function quoteBlueprintTweak(
 ): Promise<BlueprintQuoteView> {
   const draw = await loadDraw();
   return draw.quoteSceneTweak(projectDir, sectionId, candidateFile);
+}
+
+export async function planBlueprintGeneration(
+  projectDir: string,
+  action: BlueprintTypedAction,
+  options: { explore?: boolean; sceneOptions?: number } = {},
+): Promise<BlueprintOperationPlan> {
+  const draw = await loadDraw();
+  return draw.planBlueprintGeneration(projectDir, action, options);
 }
 
 export async function drawBlueprintScenes(projectDir: string, deps: BlueprintDrawDeps = {}): Promise<unknown> {
@@ -163,7 +178,8 @@ async function loadDraw(): Promise<DrawModule> {
     typeof mod.generateTransitionBatch !== "function" ||
     typeof mod.tweakSceneOption !== "function" ||
     typeof mod.generateAmbientAsset !== "function" ||
-    typeof mod.importSceneGlbAsset !== "function"
+    typeof mod.importSceneGlbAsset !== "function" ||
+    typeof mod.planBlueprintGeneration !== "function"
   ) {
     throw new Error("The Imagine blueprint modules did not load.");
   }

@@ -114,7 +114,7 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
     expect(existsSync(path.join(projectDir, ".hitchhiker", "visual-identity.json"))).toBe(true);
     await expect(page.locator("[data-visual-identity-hash]")).toBeVisible();
 
-    await drawBatch(page, "Draw Quick scenes");
+    await drawBatch(page, "Draw all remaining sections (2)");
     await expect(page.locator('[data-scene-section="story"] [data-scene-option]')).toHaveCount(1);
     await expect(page.locator('[data-scene-section="offer"] [data-scene-option]')).toHaveCount(1);
     const imagineLog = readFileSync(path.join(projectDir, ".hitchhiker", IMAGINE_LOG), "utf8");
@@ -144,8 +144,8 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
     // 5. The signed-in CLI cannot pin both ends of a video seam. Refuse the
     // unpinned draw, then lock designed handovers so the $0 build can continue.
     const seams = page.locator("[data-blueprint-seams]");
-    await seams.locator("form").filter({ has: page.getByRole("button", { name: "Draw Quick transitions" }) }).locator('input[name="confirm"]').check();
-    await seams.getByRole("button", { name: "Draw Quick transitions" }).click();
+    await seams.locator("form").filter({ has: page.getByRole("button", { name: "Draw all remaining transitions (2)" }) }).locator('input[name="confirm"]').check();
+    await seams.getByRole("button", { name: "Draw all remaining transitions (2)" }).click();
     await expect(page.locator("body")).toContainText("cannot pin both ends of a video transition");
     await expect(page.locator("body")).toContainText("designed handover");
     await expect(page.locator("body")).toContainText("bring your own transition clip");
