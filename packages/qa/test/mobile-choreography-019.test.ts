@@ -13,8 +13,9 @@ import {
   inspectAlignmentFlipHtml,
   inspectMobileFixtureHtml,
   measureAwkwardLayout,
+  measureMobileChoreography,
 } from "../src/mobile-checks.ts";
-import { inspectReducedMotionHtml } from "../src/reduced-motion.ts";
+import { evaluateReducedMotionHandover, inspectReducedMotionHtml } from "../src/reduced-motion.ts";
 import {
   CSS_BUDGET_BYTES,
   INITIAL_TRANSFER_BUDGET_BYTES,
@@ -150,10 +151,67 @@ test("awkward layout flags broken overflow and awkward wrapped, sticky, orphan, 
       assert.ok(ids.includes("heading-fills-viewport"), ids.join(","));
       assert.ok(ids.includes("upscaled-image"), ids.join(","));
       assert.ok(awkward.awkward.every((fault) => fault.severity === "awkward"));
+
+      await page.setContent(`<!doctype html>
+<html><body style="margin:0;font:16px/20px sans-serif">
+  <button id="tap" style="min-width:44px;min-height:44px;padding:12px 16px;line-height:20px">Book</button>
+</body></html>`, { waitUntil: "load" });
+      const padded = evaluateAwkwardLayout(await measureAwkwardLayout(page));
+      assert.equal(
+        padded.awkward.some((fault) => fault.id === "wrapped-label"),
+        false,
+        padded.awkward.map((fault) => fault.message).join("\n"),
+      );
     } finally {
       await page.close();
     }
   });
+});
+
+test("SVG class names do not throw during mobile or reduced-motion measurement", { timeout: 120_000 }, async () => {
+  await withChromium(async (browser) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.setContent(`<!doctype html>
+<html><body style="margin:0">
+  <svg class="mark" width="24" height="24"><circle cx="12" cy="12" r="10"></circle></svg>
+  <button style="min-width:44px;min-height:44px">Go</button>
+</body></html>`, { waitUntil: "load" });
+      const sample = await measureMobileChoreography(page);
+      assert.equal(sample.taps.some((tap) => tap.selector.includes("button")), true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  const svgMotion = await inspectReducedMotionHtml(`<!doctype html>
+<html><head><style>
+  @keyframes spin { to { transform: rotate(1turn); } }
+  svg.mark { animation: spin 1s linear infinite; }
+</style></head>
+<body>
+  <section id="hero"><h1>Still water</h1><svg class="mark" width="24" height="24"><circle cx="12" cy="12" r="10"></circle></svg></section>
+</body></html>`);
+  assert.equal(svgMotion.ok, false);
+  assert.match(svgMotion.problems.join("\n"), /svg\.mark|continuous|animation/);
+});
+
+test("comma-separated CSS animations under reduced motion fail when any track stays infinite", () => {
+  const report = evaluateReducedMotionHandover({
+    prefersReducedMotion: true,
+    animations: [
+      {
+        selector: ".stack",
+        playState: "paused, running",
+        iterationCount: "1, infinite",
+        scrollLinked: false,
+      },
+    ],
+    clips: [],
+    sections: [{ selector: "#hero", visible: true, text: "Still water" }],
+  });
+  assert.equal(report.ok, false);
+  assert.match(report.problems.join("\n"), /continuous|\.stack/);
 });
 
 test("an alignment flip between adjacent widths is flagged as awkward", { timeout: 120_000 }, async () => {
@@ -193,6 +251,18 @@ test("reduced-motion handover passes a still fixture and fails infinite animatio
 </body></html>`);
   assert.equal(moving.ok, false);
   assert.match(moving.problems.join("\n"), /continuous|animation|spin/);
+
+  const stacked = await inspectReducedMotionHtml(`<!doctype html>
+<html><head><style>
+  @keyframes fade { to { opacity: 0.4; } }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  .stack { animation: fade 1s linear 1, spin 1s linear infinite; }
+</style></head>
+<body>
+  <section id="hero"><h1>Still water</h1><p class="stack">Walk the quiet path.</p></section>
+</body></html>`);
+  assert.equal(stacked.ok, false);
+  assert.match(stacked.problems.join("\n"), /continuous|animation|stack/);
 });
 
 test("oversized built assets fail the weight gate and name the file", () => {

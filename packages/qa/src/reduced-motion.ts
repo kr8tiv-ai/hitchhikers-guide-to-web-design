@@ -294,12 +294,20 @@ export function evaluateReducedMotionHandover(sample: ReducedMotionHandoverSampl
     problems.push("The sample is not under prefers-reduced-motion: reduce.");
   }
   for (const animation of sample.animations) {
-    const infinite = animation.iterationCount === "infinite" || Number(animation.iterationCount) > 1;
-    const running = animation.playState === "running";
-    if (running && (infinite || animation.scrollLinked)) {
-      problems.push(
-        `${animation.selector} keeps a ${animation.scrollLinked ? "scroll-linked" : "continuous"} animation under prefers-reduced-motion: reduce.`,
-      );
+    const states = splitCssList(animation.playState);
+    const iterations = splitCssList(animation.iterationCount);
+    const count = Math.max(states.length, iterations.length, 1);
+    for (let index = 0; index < count; index += 1) {
+      const playState = cssListValue(states, index);
+      const iterationCount = cssListValue(iterations, index);
+      const infinite = iterationCount === "infinite" || Number(iterationCount) > 1;
+      const running = playState === "running";
+      if (running && (infinite || animation.scrollLinked)) {
+        problems.push(
+          `${animation.selector} keeps a ${animation.scrollLinked ? "scroll-linked" : "continuous"} animation under prefers-reduced-motion: reduce.`,
+        );
+        break;
+      }
     }
   }
   for (const clip of sample.clips) {
@@ -324,6 +332,15 @@ export function evaluateReducedMotionHandover(sample: ReducedMotionHandoverSampl
   return { ok: problems.length === 0, problems };
 }
 
+function splitCssList(value: string): string[] {
+  return value.split(",").map((part) => part.trim()).filter((part) => part !== "");
+}
+
+function cssListValue(list: readonly string[], index: number): string {
+  if (list.length === 0) return "";
+  return list[index % list.length] ?? "";
+}
+
 export async function measureReducedMotionHandover(page: Page): Promise<ReducedMotionHandoverSample> {
   return page.evaluate(() => {
     const view = globalThis as unknown as ReducedView;
@@ -334,20 +351,26 @@ export async function measureReducedMotionHandover(page: Page): Promise<ReducedM
       const el = nodes[i];
       if (el === undefined) continue;
       const style = view.getComputedStyle(el);
-      const iteration = style.animationIterationCount;
-      const name = style.animationName;
-      const playState = style.animationPlayState;
-      const scrollLinked =
-        el.getAttribute("data-scroll-linked") === "true" ||
-        style.animationTimeline.includes("scroll") ||
-        style.animationTimeline.includes("view");
-      if ((name !== "none" && name !== "") || scrollLinked) {
-        animations.push({
-          selector: cssPath(el),
-          playState,
-          iterationCount: iteration,
-          scrollLinked,
-        });
+      const names = splitCssList(style.animationName);
+      const states = splitCssList(style.animationPlayState);
+      const iterations = splitCssList(style.animationIterationCount);
+      const timelines = splitCssList(style.animationTimeline);
+      const marked = el.getAttribute("data-scroll-linked") === "true";
+      const count = Math.max(names.length, states.length, iterations.length, timelines.length, marked ? 1 : 0);
+      for (let a = 0; a < count; a += 1) {
+        const name = cssListValue(names, a);
+        const playState = cssListValue(states, a);
+        const iteration = cssListValue(iterations, a);
+        const timeline = cssListValue(timelines, a);
+        const scrollLinked = marked || timeline.includes("scroll") || timeline.includes("view");
+        if ((name !== "none" && name !== "") || scrollLinked) {
+          animations.push({
+            selector: cssPath(el),
+            playState,
+            iterationCount: iteration,
+            scrollLinked,
+          });
+        }
       }
     }
     const clips: ReducedMotionClip[] = [];
@@ -389,9 +412,24 @@ export async function measureReducedMotionHandover(page: Page): Promise<ReducedM
 
     function cssPath(el: ReducedEl): string {
       if (el.id) return `#${el.id}`;
-      const cls = el.className.trim().split(/\s+/).filter((part) => part !== "")[0];
-      if (cls !== undefined) return `${el.tagName.toLowerCase()}.${cls}`;
+      const cls = classToken(el);
+      if (cls !== "") return `${el.tagName.toLowerCase()}.${cls}`;
       return el.tagName.toLowerCase();
+    }
+
+    function classToken(el: ReducedEl): string {
+      const attr = el.getAttribute("class");
+      const raw = attr !== null && attr.trim() !== "" ? attr : typeof el.className === "string" ? el.className : "";
+      return raw.trim().split(/\s+/).filter((part) => part !== "")[0] ?? "";
+    }
+
+    function splitCssList(value: string): string[] {
+      return value.split(",").map((part) => part.trim()).filter((part) => part !== "");
+    }
+
+    function cssListValue(list: readonly string[], index: number): string {
+      if (list.length === 0) return "";
+      return list[index % list.length] ?? "";
     }
   });
 }
@@ -413,7 +451,7 @@ export async function inspectReducedMotionHtml(html: string): Promise<ReducedMot
 
 interface ReducedEl {
   id: string;
-  className: string;
+  className: string | { baseVal?: string };
   tagName: string;
   innerText: string;
   paused: boolean;

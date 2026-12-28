@@ -836,9 +836,15 @@ export async function measureMobileChoreography(
 
     function cssPath(el: BrowserEl): string {
       if (el.id) return `#${el.id}`;
-      const cls = el.className.trim().split(/\s+/).filter((part) => part !== "")[0];
-      if (cls !== undefined) return `${el.tagName.toLowerCase()}.${cls}`;
+      const cls = classToken(el);
+      if (cls !== "") return `${el.tagName.toLowerCase()}.${cls}`;
       return el.tagName.toLowerCase();
+    }
+
+    function classToken(el: BrowserEl): string {
+      const attr = el.getAttribute("class");
+      const raw = attr !== null && attr.trim() !== "" ? attr : typeof el.className === "string" ? el.className : "";
+      return raw.trim().split(/\s+/).filter((part) => part !== "")[0] ?? "";
     }
   });
   return { ...measured, plan };
@@ -974,18 +980,38 @@ export async function measureAwkwardLayout(page: Page): Promise<AwkwardLayoutSam
 
     function cssPath(el: BrowserEl): string {
       if (el.id) return `#${el.id}`;
-      const cls = el.className.trim().split(/\s+/).filter((part) => part !== "")[0];
-      if (cls !== undefined) return `${el.tagName.toLowerCase()}.${cls}`;
+      const cls = classToken(el);
+      if (cls !== "") return `${el.tagName.toLowerCase()}.${cls}`;
       return el.tagName.toLowerCase();
     }
 
+    function classToken(el: BrowserEl): string {
+      const attr = el.getAttribute("class");
+      const raw = attr !== null && attr.trim() !== "" ? attr : typeof el.className === "string" ? el.className : "";
+      return raw.trim().split(/\s+/).filter((part) => part !== "")[0] ?? "";
+    }
+
     function lineCount(host: BrowserView, el: BrowserEl): number {
+      const range = host.document.createRange();
+      range.selectNodeContents(el);
+      const rects = range.getClientRects();
+      const tops = new Set<number>();
+      for (let i = 0; i < rects.length; i += 1) {
+        const rect = rects[i];
+        if (rect === undefined || rect.width < 1 || rect.height < 1) continue;
+        tops.add(Math.round(rect.top));
+      }
+      if (tops.size > 0) return tops.size;
       const style = host.getComputedStyle(el);
       const line = parseFloat(style.lineHeight);
       const font = parseFloat(style.fontSize);
       const leading = Number.isFinite(line) && line > 0 ? line : font * 1.2;
       if (!Number.isFinite(leading) || leading <= 0) return 1;
-      return Math.max(1, Math.round(el.getBoundingClientRect().height / leading));
+      const box = el.getBoundingClientRect();
+      const padTop = parseFloat(style.paddingTop);
+      const padBottom = parseFloat(style.paddingBottom);
+      const content = box.height - (Number.isFinite(padTop) ? padTop : 0) - (Number.isFinite(padBottom) ? padBottom : 0);
+      return Math.max(1, Math.round(content / leading));
     }
   });
 }
@@ -1057,11 +1083,12 @@ interface BrowserRect {
 
 interface BrowserEl {
   id: string;
-  className: string;
+  className: string | { baseVal?: string };
   tagName: string;
   innerText: string;
   children: { length: number; [index: number]: BrowserEl | undefined };
   naturalWidth: number;
+  getAttribute: (name: string) => string | null;
   getBoundingClientRect: () => BrowserRect;
 }
 
@@ -1073,6 +1100,10 @@ interface BrowserView {
     body: { scrollWidth: number };
     querySelector: (selector: string) => BrowserEl | null;
     querySelectorAll: (selector: string) => { length: number; [index: number]: BrowserEl | undefined };
+    createRange: () => {
+      selectNodeContents: (el: BrowserEl) => void;
+      getClientRects: () => { length: number; [index: number]: BrowserRect | undefined };
+    };
   };
   getComputedStyle: (el: BrowserEl) => {
     display: string;
@@ -1082,5 +1113,7 @@ interface BrowserView {
     lineHeight: string;
     fontSize: string;
     textAlign: string;
+    paddingTop: string;
+    paddingBottom: string;
   };
 }
