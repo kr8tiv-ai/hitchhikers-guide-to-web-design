@@ -4,14 +4,17 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { writeTextAtomic } from "./slots.ts";
 
 export const GENERATION_STALE_MS = 120_000;
 const LOCK_HEARTBEAT_MS = 30_000;
+const FILE_LOCK_WAIT_MS = 10_000;
 const IN_PROGRESS: readonly GenerationStatus[] = ["queued", "reserved", "submitted", "generating", "downloading"];
+const MAY_HAVE_SENT: readonly GenerationStatus[] = ["submitted", "generating", "downloading"];
 const liveLocks = new Map<string, string>();
+const fileLockTails = new Map<string, Promise<void>>();
 
 export type GenerationStatus =
   | "queued"
@@ -42,6 +45,12 @@ export interface GenerationRecord {
   file: string;
   kind: "image" | "video";
   updatedAt: string;
+  /** One durable id per user intent. Retries reuse it. */
+  submissionId?: string;
+  /** Ordered inputs, prompt, provider, model, type, settings, motion, identity, variant. */
+  fingerprint?: string;
+  /** SHA-256 of the published bytes. */
+  digest?: string;
 }
 
 interface GenerationFile {
@@ -58,10 +67,12 @@ export async function readGeneration(projectDir: string, assetId: string): Promi
 }
 
 export async function saveGeneration(projectDir: string, record: GenerationRecord): Promise<void> {
-  const assets = (await readAll(projectDir)).filter((item) => item.assetId !== record.assetId);
-  assets.push({ ...record, updatedAt: new Date().toISOString() });
-  const body: GenerationFile = { assets };
-  await writeTextAtomic(generationFile(projectDir), `${JSON.stringify(body, null, 2)}\n`);
+  await withGenerationFileLock(projectDir, async () => {
+    const assets = (await readAll(projectDir)).filter((item) => item.assetId !== record.assetId);
+    assets.push(normalizeRecord({ ...record, updatedAt: new Date().toISOString() }));
+    const body: GenerationFile = { assets };
+    await writeTextAtomic(generationFile(projectDir), `${JSON.stringify(body, null, 2)}\n`);
+  });
 }
 
 export async function listGenerations(projectDir: string): Promise<GenerationRecord[]> {
@@ -136,8 +147,9 @@ export async function withDrawLock<T>(projectDir: string, key: string, run: () =
 /**
  * Recover interrupted jobs after a restart.
  * Completed files and approved assets stay put. A stale in-progress
- * record with no request id is marked failed so the next draw can retry.
- * A record with a request id stays resumable.
+ * record with a request id stays resumable. A record that may already
+ * have been sent with no saved id is marked needs-review and is not resent.
+ * Queued or reserved work that never left the machine can retry.
  */
 export async function recoverInterruptedJobs(
   projectDir: string,
@@ -155,13 +167,53 @@ export async function recoverInterruptedJobs(
     }
     const next: GenerationRecord = {
       ...record,
-      status: "failed",
+      status: MAY_HAVE_SENT.includes(record.status) ? "needs-review" : "failed",
       updatedAt: new Date(now).toISOString(),
     };
     await saveGeneration(projectDir, next);
     recovered.push(next);
   }
   return recovered;
+}
+
+export async function withGenerationFileLock<T>(projectDir: string, run: () => Promise<T>): Promise<T> {
+  const key = path.resolve(generationFile(projectDir));
+  const previous = fileLockTails.get(key) ?? Promise.resolve();
+  let releaseWait: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    releaseWait = resolve;
+  });
+  const tail = previous.then(() => gate, () => gate);
+  fileLockTails.set(key, tail);
+  await previous;
+  const lockPath = `${generationFile(projectDir)}.lock`;
+  try {
+    await mkdir(path.dirname(lockPath), { recursive: true });
+    const started = Date.now();
+    for (;;) {
+      try {
+        await mkdir(lockPath);
+        await writeFile(path.join(lockPath, "owner"), `${process.pid}\n`);
+        break;
+      } catch (error) {
+        if (!isExist(error)) throw error;
+        if (generationFileLockIsStale(lockPath)) {
+          await rm(lockPath, { recursive: true, force: true });
+          continue;
+        }
+        if (Date.now() - started > FILE_LOCK_WAIT_MS) throw new Error("generation.json lock timed out.");
+        await sleep(15);
+      }
+    }
+    try {
+      return await run();
+    } finally {
+      await rm(lockPath, { recursive: true, force: true });
+    }
+  } finally {
+    releaseWait();
+    if (fileLockTails.get(key) === tail) fileLockTails.delete(key);
+  }
 }
 
 async function readAll(projectDir: string): Promise<GenerationRecord[]> {
@@ -203,7 +255,25 @@ function parseRecord(value: unknown): GenerationRecord | null {
     file: typeof value.file === "string" ? value.file : "",
     kind: value.kind,
     updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
+    submissionId: typeof value.submissionId === "string" ? value.submissionId : "",
+    fingerprint: typeof value.fingerprint === "string" ? value.fingerprint : "",
+    digest: typeof value.digest === "string" ? value.digest : "",
   };
+}
+
+function normalizeRecord(record: GenerationRecord): GenerationRecord {
+  return {
+    ...record,
+    submissionId: record.submissionId ?? "",
+    fingerprint: record.fingerprint ?? "",
+    digest: record.digest ?? "",
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function isStatus(value: unknown): value is GenerationStatus {
@@ -237,6 +307,21 @@ function drawIsLocked(projectDir: string, assetId: string, now: number): boolean
     const file = drawLockFile(projectDir, key);
     return existsSync(file) && !lockIsStale(file, now);
   });
+}
+
+function generationFileLockIsStale(lockPath: string): boolean {
+  try {
+    const owner = readFileSync(path.join(lockPath, "owner"), "utf8").trim();
+    const pid = Number(owner);
+    if (Number.isInteger(pid) && pid > 0) return !pidIsAlive(pid);
+  } catch {
+    // A lock with no owner pid is stale once the wait window has passed.
+  }
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs >= FILE_LOCK_WAIT_MS;
+  } catch {
+    return true;
+  }
 }
 
 function lockIsStale(file: string, now: number): boolean {

@@ -189,8 +189,8 @@ test("restart recovers a stale in-progress job and keeps an approved file", asyn
       })}\n`,
     );
     const recovered = await recoverInterruptedJobs(dir);
-    assert.equal(recovered[0]?.status, "failed");
-    assert.equal((await readGeneration(dir, "scene:hero:2"))?.status, "failed");
+    assert.equal(recovered[0]?.status, "needs-review");
+    assert.equal((await readGeneration(dir, "scene:hero:2"))?.status, "needs-review");
     assert.deepEqual(readFileSync(path.join(dir, approved)), PNG);
     let posts = 0;
     const fetchImpl: typeof fetch = async (input) => {
@@ -201,8 +201,11 @@ test("restart recovers a stale in-progress job and keeps an approved file", asyn
       }
       throw new Error(`unexpected ${url}`);
     };
-    await generateSceneBatch(dir, { key: KEY, fetchImpl, confirmed: true, sectionId: "hero" });
-    assert.equal(posts, 4);
+    await assert.rejects(
+      () => generateSceneBatch(dir, { key: KEY, fetchImpl, confirmed: true, sectionId: "hero" }),
+      /needs review/,
+    );
+    assert.equal(posts, 0);
     assert.equal(existsSync(path.join(dir, approved)), true);
     assert.equal(readBlueprints(dir).sections[0]?.candidates.some((item) => item.file === approved), true);
   } finally {

@@ -220,7 +220,7 @@ test("draft calls resolveDeskProvider with default settings and never the api pr
     assert.match(source, /resolveDeskProvider\(projectDir,/);
     assert.equal(source.includes("@hitchhiker/crawler"), false);
     const note = readFileSync(path.join(dir, "reference", "renders", "README.md"), "utf8");
-    assert.match(note, /Grok CLI media generation failed/);
+    assert.match(note, /Grok CLI media generation/);
   } finally {
     removeTempDir(dir);
   }

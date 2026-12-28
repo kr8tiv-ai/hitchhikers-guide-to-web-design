@@ -5,8 +5,8 @@
  * Each asset has its own durable record so a restart resumes unfinished work.
  */
 
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   BlueprintError,
@@ -67,12 +67,15 @@ import {
 import { importDiyFiles } from "./diy-import.ts";
 import { inspectGlb, optimizeGlb } from "./three-d/optimize.ts";
 import {
+  ImageJobError,
   ImagineHttpError,
+  VideoJobError,
   fetchBytes,
   type GeneratedImage,
 } from "./imagine-http.ts";
 import {
   GenerationLockError,
+  listGenerations,
   readGeneration,
   recoverInterruptedJobs,
   saveGeneration,
@@ -88,8 +91,8 @@ import {
   type ImagineProviderDeps,
 } from "./imagine-provider.ts";
 import { quote, quoteEdit, stillImageUsd, videoPerSecondUsd } from "./prices.ts";
-import { guardPaidSubmission } from "./paid-guard.ts";
-import { markPaidUnknown, settlePaid } from "./spend-reserve.ts";
+import { guardPaidSubmission, PaidGuardError } from "./paid-guard.ts";
+import { markPaidUnknown, readPaidLedger, settlePaid } from "./spend-reserve.ts";
 
 export const SCENE_MODEL = "grok-imagine-image";
 export const TRANSITION_MODEL = "grok-imagine-video-1.5";
@@ -316,7 +319,8 @@ export async function tweakSceneOption(
     const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
     const caps = await provider.capabilities();
     const paid = paidOperation(deps, caps.paid);
-    const images = await paidOrFree(projectDir, paid, `blueprint:tweak:${sectionId}`, quote.usd, () =>
+    const holdId = `blueprint:tweak:${sectionId}:${randomUUID()}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+    const images = await paidOrFree(projectDir, paid, holdId, quote.usd, () =>
       provider.editImage({ model: SCENE_MODEL, prompt, sources: sourceFiles, n: 1, aspect: "16:9" }),
     );
     const first = images[0];
@@ -398,6 +402,7 @@ export async function generateAmbientAsset(
 ): Promise<{ file: string; sha256: string }> {
   const quote = quoteAmbientAsset(projectDir, sectionId);
   requireConfirm(deps.confirmed, quote);
+  await recoverInterruptedJobs(projectDir);
   const scene = requireApprovedScene(projectDir, sectionId);
   ensureBlueprintLayers(projectDir);
   const prompt = ambientPrompt(projectDir, sectionId);
@@ -414,26 +419,31 @@ export async function generateAmbientAsset(
     mode: readBlueprints(projectDir).mode,
   });
   const cacheKey = `ambient:${sectionId}`;
-  if (motionCacheHit(projectDir, cacheKey, inputHash, rel)) {
-    const sha256 = sha256Hex(absFromRel(projectDir, rel));
-    attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
-    return { file: rel, sha256 };
-  }
   const provider = await resolveImagineProvider(projectDir, deps);
   const caps = await provider.capabilities();
   const paid = paidOperation(deps, caps.paid);
   const assetId = `ambient:${sectionId}`;
-  const holdId = `${assetId}:${inputHash}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+  const fingerprint = generationFingerprint(inputHash, caps.provider, "video");
   const saved = await readGeneration(projectDir, assetId);
-  if (completedAsset(projectDir, saved, rel, inputHash)) {
+  assertReviewClear(saved, fingerprint, caps.provider, "video");
+  const cacheOk =
+    motionCacheHit(projectDir, cacheKey, inputHash, rel) && cacheRecordAllowsReuse(saved, fingerprint, caps.provider);
+  if (canReuseSlot(projectDir, saved, rel, inputHash, fingerprint, caps.provider, "video", cacheOk)) {
     const sha256 = sha256Hex(absFromRel(projectDir, rel));
     rememberMotionCache(projectDir, cacheKey, inputHash);
     attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
+    if (paid && saved?.holdId) await settleHold(projectDir, saved.holdId, quote.usd);
     return { file: rel, sha256 };
   }
-  const savedMatches = saved !== undefined && saved.inputHash === inputHash;
-  let requestId = savedMatches ? saved.requestId : "";
-  const settleId = savedMatches && saved.holdId !== "" ? saved.holdId : holdId;
+  const retry = sameIntent(saved, fingerprint, inputHash, caps.provider, "video");
+  const submissionId =
+    retry && (saved?.submissionId ?? "") !== "" ? (saved?.submissionId ?? "") : randomUUID();
+  const holdId =
+    retry && (saved?.holdId ?? "") !== ""
+      ? (saved?.holdId ?? "")
+      : `${assetId}:${submissionId}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+  let requestId = retry && (saved?.requestId ?? "") !== "" ? (saved?.requestId ?? "") : "";
+  const settleId = retry && saved?.holdId !== undefined && saved.holdId !== "" ? saved.holdId : holdId;
   await saveGeneration(projectDir, {
     assetId,
     status: "queued",
@@ -444,6 +454,9 @@ export async function generateAmbientAsset(
     inputHash,
     file: rel,
     kind: "video",
+    submissionId,
+    fingerprint,
+    digest: "",
     updatedAt: new Date().toISOString(),
   });
   try {
@@ -460,7 +473,7 @@ export async function generateAmbientAsset(
       }
     } else {
       if (paid) {
-        await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd: quote.usd });
+        await ensurePaidHold(projectDir, holdId, quote.usd, retry);
         await saveGeneration(projectDir, {
           assetId,
           status: "reserved",
@@ -471,6 +484,9 @@ export async function generateAmbientAsset(
           inputHash,
           file: rel,
           kind: "video",
+          submissionId,
+          fingerprint,
+          digest: "",
           updatedAt: new Date().toISOString(),
         });
       }
@@ -483,9 +499,41 @@ export async function generateAmbientAsset(
         aspect: "16:9" as const,
         generateAudio: false,
       };
+      if (paid) {
+        await saveGeneration(projectDir, {
+          assetId,
+          status: "submitted",
+          provider: caps.provider,
+          requestId: "",
+          holdId: paid ? settleId : holdId,
+          quoteUsd: quote.usd,
+          inputHash,
+          file: rel,
+          kind: "video",
+          submissionId,
+          fingerprint,
+          digest: "",
+          updatedAt: new Date().toISOString(),
+        });
+      }
       if (paid && provider.startVideoJob !== undefined) {
         const started = await provider.startVideoJob(request);
         requestId = started.id;
+        await saveGeneration(projectDir, {
+          assetId,
+          status: "generating",
+          provider: caps.provider,
+          requestId,
+          holdId: settleId,
+          quoteUsd: quote.usd,
+          inputHash,
+          file: rel,
+          kind: "video",
+          submissionId,
+          fingerprint,
+          digest: "",
+          updatedAt: new Date().toISOString(),
+        });
         const resumed = await provider.resumeJob(requestId);
         bytes = resumed.video?.bytes;
         if (bytes === undefined && resumed.video?.url !== undefined) {
@@ -512,8 +560,7 @@ export async function generateAmbientAsset(
       throw new BlueprintError(`Imagine ambient download missed ${sectionId}.`);
     }
     const abs = absFromRel(projectDir, rel);
-    mkdirSync(path.dirname(abs), { recursive: true });
-    writeFileSync(abs, bytes);
+    await publishGeneratedBytes(projectDir, assetId, submissionId, abs, bytes, "video");
     const sha256 = sha256Hex(abs);
     if (paid) await settleHold(projectDir, settleId, quote.usd);
     await saveGeneration(projectDir, {
@@ -526,15 +573,19 @@ export async function generateAmbientAsset(
       inputHash,
       file: rel,
       kind: "video",
+      submissionId,
+      fingerprint,
+      digest: sha256,
       updatedAt: new Date().toISOString(),
     });
     rememberMotionCache(projectDir, cacheKey, inputHash);
     attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
     return { file: rel, sha256 };
   } catch (error) {
+    const outcome = failureStatus(error, requestId, paid);
     await saveGeneration(projectDir, {
       assetId,
-      status: "failed",
+      status: outcome,
       provider: caps.provider,
       requestId,
       holdId: paid ? settleId : holdId,
@@ -542,9 +593,12 @@ export async function generateAmbientAsset(
       inputHash,
       file: rel,
       kind: "video",
+      submissionId,
+      fingerprint,
+      digest: "",
       updatedAt: new Date().toISOString(),
     });
-    if (paid) await markPaidUnknown(projectDir, settleId);
+    if (paid && outcome !== "generating") await markPaidUnknown(projectDir, settleId);
     throw error;
   }
 }
@@ -661,6 +715,7 @@ async function drawSection(
         }).usd;
   const candidates: BlueprintCandidate[] = existingSceneCandidates(projectDir, sectionId);
   const motionKey = transitionMotionKey(readBlueprints(projectDir).transitionMotion);
+  await assertSlotGroupReviewClear(projectDir, `scene:${sectionId}:`);
   for (let index = 1; index <= count; index += 1) {
     const cachedRel = sceneCacheRel(projectDir, sectionId, index);
     const existingRel = cachedRel !== "" && existsSync(absFromRel(projectDir, cachedRel))
@@ -678,29 +733,35 @@ async function drawSection(
       motionKey,
     });
     const saved = await readGeneration(projectDir, assetId);
+    const fingerprint = generationFingerprint(inputHash, caps.provider, "image");
+    assertReviewClear(saved, fingerprint, caps.provider, "image");
     const completedRel = saved?.status === "completed" && saved.file !== "" ? saved.file : rel;
-    if (sceneCacheHit(projectDir, sectionId, index, inputHash, rel) || completedAsset(projectDir, saved, completedRel, inputHash)) {
-      const hitRel = sceneCacheRel(projectDir, sectionId, index) || completedRel;
+    const hitRel = sceneCacheRel(projectDir, sectionId, index) || completedRel;
+    const cacheOk =
+      sceneCacheHit(projectDir, sectionId, index, inputHash, rel) && cacheRecordAllowsReuse(saved, fingerprint, caps.provider);
+    if (canReuseSlot(projectDir, saved, hitRel, inputHash, fingerprint, caps.provider, "image", cacheOk)) {
       rememberCandidate(candidates, { file: hitRel, sha256: sha256Hex(absFromRel(projectDir, hitRel)), prompt });
       rememberSceneCache(projectDir, sectionId, index, inputHash, hitRel);
+      if (paid && saved?.holdId) await settleHold(projectDir, saved.holdId, unitUsd);
       continue;
     }
-    const bytes = await drawOneImage(projectDir, provider, paid, caps.provider, {
+    const drawn = await drawOneImage(projectDir, provider, paid, caps.provider, {
       assetId,
       rel,
       prompt,
       sources,
       quoteUsd: paid ? unitUsd : 0,
       inputHash,
+      fingerprint,
       saved,
       deps,
     });
+    const bytes = drawn.bytes;
     const ext = sniffImageExtension(bytes);
     if (ext === null) throw new BlueprintError("Imagine image bytes are not a png, jpeg, or webp.");
     const savedRel = sceneCandidateRel(sectionId, index, ext);
     const abs = absFromRel(projectDir, savedRel);
-    mkdirSync(path.dirname(abs), { recursive: true });
-    writeFileSync(abs, bytes);
+    await publishGeneratedBytes(projectDir, assetId, drawn.submissionId, abs, bytes, "image");
     clearOtherSceneOptionFormats(projectDir, sectionId, index, savedRel);
     rememberCandidate(candidates, { file: savedRel, sha256: sha256Hex(abs), prompt });
     recordSceneCandidates(projectDir, sectionId, candidates);
@@ -710,11 +771,14 @@ async function drawSection(
       status: "completed",
       provider: caps.provider,
       requestId: finished?.requestId ?? saved?.requestId ?? "",
-      holdId: finished?.holdId || saved?.holdId || assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120),
+      holdId: finished?.holdId || saved?.holdId || drawn.holdId,
       quoteUsd: paid ? unitUsd : 0,
       inputHash,
       file: savedRel,
       kind: "image",
+      submissionId: drawn.submissionId,
+      fingerprint,
+      digest: sha256Hex(abs),
       updatedAt: new Date().toISOString(),
     });
     rememberSceneCache(projectDir, sectionId, index, inputHash, savedRel);
@@ -736,29 +800,46 @@ async function drawOneImage(
     sources: readonly string[];
     quoteUsd: number;
     inputHash: string;
+    fingerprint: string;
     saved: GenerationRecord | undefined;
     deps: BlueprintGenerateDeps;
   },
-): Promise<Uint8Array> {
-  const holdId = job.assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
-  let requestId = job.saved?.requestId ?? "";
-  await writeStatus(projectDir, job, providerName, "queued", requestId, holdId);
+): Promise<{ bytes: Uint8Array; submissionId: string; holdId: string }> {
+  const retry = sameIntent(job.saved, job.fingerprint, job.inputHash, providerName, "image");
+  const submissionId =
+    retry && (job.saved?.submissionId ?? "") !== ""
+      ? (job.saved?.submissionId ?? "")
+      : randomUUID();
+  const holdId =
+    retry && (job.saved?.holdId ?? "") !== ""
+      ? (job.saved?.holdId ?? "")
+      : submissionId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+  let requestId = retry && (job.saved?.requestId ?? "") !== "" ? (job.saved?.requestId ?? "") : "";
+  const statusJob = { ...job, submissionId };
+  await writeStatus(projectDir, statusJob, providerName, "queued", requestId, holdId);
   if (requestId !== "") {
-    await writeStatus(projectDir, job, providerName, "generating", requestId, holdId);
-    const resumed = await provider.resumeJob(requestId);
-    const image = resumed.images?.[0];
-    if (image === undefined) throw new BlueprintError(`Imagine resume missed ${job.assetId}.`);
-    await writeStatus(projectDir, job, providerName, "downloading", requestId, holdId);
-    const bytes = await imageBytes(image, job.deps);
-    if (paid && (job.saved?.holdId ?? holdId) !== "") await settleHold(projectDir, job.saved?.holdId || holdId, job.quoteUsd);
-    return bytes;
+    try {
+      await writeStatus(projectDir, statusJob, providerName, "generating", requestId, holdId);
+      const resumed = await provider.resumeJob(requestId);
+      const image = resumed.images?.[0];
+      if (image === undefined) throw new BlueprintError(`Imagine resume missed ${job.assetId}.`);
+      await writeStatus(projectDir, statusJob, providerName, "downloading", requestId, holdId);
+      const bytes = await imageBytes(image, job.deps);
+      if (paid && holdId !== "") await settleHold(projectDir, holdId, job.quoteUsd);
+      return { bytes, submissionId, holdId };
+    } catch (error) {
+      const outcome = failureStatus(error, requestId, paid);
+      await writeStatus(projectDir, statusJob, providerName, outcome, requestId, holdId);
+      if (paid && outcome !== "generating") await markPaidUnknown(projectDir, holdId);
+      throw error;
+    }
   }
   if (paid) {
-    await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd: job.quoteUsd });
-    await writeStatus(projectDir, job, providerName, "reserved", "", holdId);
+    await ensurePaidHold(projectDir, holdId, job.quoteUsd, retry);
+    await writeStatus(projectDir, statusJob, providerName, "reserved", "", holdId);
   }
   try {
-    await writeStatus(projectDir, job, providerName, "submitted", "", holdId);
+    await writeStatus(projectDir, statusJob, providerName, "submitted", "", holdId);
     let images: GeneratedImage[];
     if (paid && job.sources.length === 0 && provider.startImageJob !== undefined) {
       const started = await provider.startImageJob({
@@ -770,7 +851,7 @@ async function drawOneImage(
       if ("images" in started) images = started.images;
       else {
         requestId = started.id;
-        await writeStatus(projectDir, job, providerName, "generating", requestId, holdId);
+        await writeStatus(projectDir, statusJob, providerName, "generating", requestId, holdId);
         const resumed = await provider.resumeJob(requestId);
         images = resumed.images ?? [];
       }
@@ -785,12 +866,12 @@ async function drawOneImage(
       if ("images" in started) images = started.images;
       else {
         requestId = started.id;
-        await writeStatus(projectDir, job, providerName, "generating", requestId, holdId);
+        await writeStatus(projectDir, statusJob, providerName, "generating", requestId, holdId);
         const resumed = await provider.resumeJob(requestId);
         images = resumed.images ?? [];
       }
     } else if (job.sources.length === 0) {
-      await writeStatus(projectDir, job, providerName, "generating", "", holdId);
+      await writeStatus(projectDir, statusJob, providerName, "generating", "", holdId);
       images = await provider.generateImage({
         model: SCENE_MODEL,
         prompt: job.prompt,
@@ -798,7 +879,7 @@ async function drawOneImage(
         n: 1,
       });
     } else {
-      await writeStatus(projectDir, job, providerName, "generating", "", holdId);
+      await writeStatus(projectDir, statusJob, providerName, "generating", "", holdId);
       images = await provider.editImage({
         model: SCENE_MODEL,
         prompt: job.prompt,
@@ -809,13 +890,14 @@ async function drawOneImage(
     }
     const first = images[0];
     if (first === undefined) throw new BlueprintError("Imagine returned no scene options.");
-    await writeStatus(projectDir, job, providerName, "downloading", requestId, holdId);
+    await writeStatus(projectDir, statusJob, providerName, "downloading", requestId, holdId);
     const bytes = await imageBytes(first, job.deps);
     if (paid) await settleHold(projectDir, holdId, job.quoteUsd);
-    return bytes;
+    return { bytes, submissionId, holdId };
   } catch (error) {
-    await writeStatus(projectDir, job, providerName, "failed", requestId, holdId);
-    if (paid) await markPaidUnknown(projectDir, holdId);
+    const outcome = failureStatus(error, requestId, paid);
+    await writeStatus(projectDir, statusJob, providerName, outcome, requestId, holdId);
+    if (paid && outcome !== "generating") await markPaidUnknown(projectDir, holdId);
     throw error;
   }
 }
@@ -856,6 +938,7 @@ async function drawSeam(
   }).usd;
   const clips = transitionDrawCount(projectDir, deps.explore === true);
   const candidates: BlueprintCandidate[] = existingSeamCandidates(projectDir, from, to);
+  await assertSlotGroupReviewClear(projectDir, `seam:${from}:${to}:`);
   for (let index = 1; index <= clips; index += 1) {
     const rel = transitionCandidateRel(from, to, index);
     const assetId = `seam:${from}:${to}:${index}`;
@@ -872,22 +955,35 @@ async function drawSeam(
       index,
       motionKey: transitionMotionKey(doc.transitionMotion, seam?.motion),
     });
+    const fingerprint = generationFingerprint(inputHash, caps.provider, "video");
     const saved = await readGeneration(projectDir, assetId);
-    if (seamCacheHit(projectDir, from, to, index, inputHash, rel) || completedAsset(projectDir, saved, rel, inputHash)) {
+    assertReviewClear(saved, fingerprint, caps.provider, "video");
+    const cacheOk =
+      seamCacheHit(projectDir, from, to, index, inputHash, rel) && cacheRecordAllowsReuse(saved, fingerprint, caps.provider);
+    if (canReuseSlot(projectDir, saved, rel, inputHash, fingerprint, caps.provider, "video", cacheOk)) {
       rememberCandidate(candidates, { file: rel, sha256: sha256Hex(absFromRel(projectDir, rel)), prompt });
       rememberSeamCache(projectDir, from, to, index, inputHash);
+      if (paid && saved?.holdId) await settleHold(projectDir, saved.holdId, clipUsd);
       continue;
     }
-    const holdId = assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
-    let requestId = saved?.requestId ?? "";
-    await writeStatus(
-      projectDir,
-      { assetId, rel, quoteUsd: paid ? clipUsd : 0, inputHash },
-      caps.provider,
-      "queued",
-      requestId,
-      holdId,
-    );
+    if (!caps.lastFrame) {
+      const paidOffer = paidApiOptedIn(projectDir)
+        ? " Or choose paid API generation if you have opted in."
+        : "";
+      throw new BlueprintError(
+        `This Imagine connection cannot pin both ends of a video transition. Lock a designed handover, or bring your own transition clip.${paidOffer}`,
+      );
+    }
+    const retry = sameIntent(saved, fingerprint, inputHash, caps.provider, "video");
+    const submissionId =
+      retry && (saved?.submissionId ?? "") !== "" ? (saved?.submissionId ?? "") : randomUUID();
+    const holdId =
+      retry && (saved?.holdId ?? "") !== ""
+        ? (saved?.holdId ?? "")
+        : submissionId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+    let requestId = retry && (saved?.requestId ?? "") !== "" ? (saved?.requestId ?? "") : "";
+    const statusJob = { assetId, rel, quoteUsd: paid ? clipUsd : 0, inputHash, fingerprint, submissionId };
+    await writeStatus(projectDir, statusJob, caps.provider, "queued", requestId, holdId);
     try {
       let bytes: Uint8Array | undefined;
       if (requestId !== "") {
@@ -902,15 +998,8 @@ async function drawSeam(
         }
       } else {
         if (paid) {
-          await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd: clipUsd });
-          await writeStatus(
-            projectDir,
-            { assetId, rel, quoteUsd: clipUsd, inputHash },
-            caps.provider,
-            "reserved",
-            "",
-            holdId,
-          );
+          await ensurePaidHold(projectDir, holdId, clipUsd, retry);
+          await writeStatus(projectDir, statusJob, caps.provider, "reserved", "", holdId);
         }
         const request = {
           model: TRANSITION_MODEL,
@@ -920,19 +1009,13 @@ async function drawSeam(
           resolution,
           aspect: "16:9" as const,
           generateAudio: false,
-          ...(caps.lastFrame ? { lastFrame: right.approved.file } : {}),
+          lastFrame: right.approved.file,
         };
+        await writeStatus(projectDir, statusJob, caps.provider, "submitted", "", holdId);
         if (paid && provider.startVideoJob !== undefined) {
           const started = await provider.startVideoJob(request);
           requestId = started.id;
-          await writeStatus(
-            projectDir,
-            { assetId, rel, quoteUsd: clipUsd, inputHash },
-            caps.provider,
-            "submitted",
-            requestId,
-            holdId,
-          );
+          await writeStatus(projectDir, statusJob, caps.provider, "generating", requestId, holdId);
           const resumed = await provider.resumeJob(requestId);
           bytes = resumed.video?.bytes;
           if (bytes === undefined && resumed.video?.url !== undefined) {
@@ -943,14 +1026,7 @@ async function drawSeam(
             bytes = downloaded.bytes;
           }
         } else {
-          await writeStatus(
-            projectDir,
-            { assetId, rel, quoteUsd: 0, inputHash },
-            caps.provider,
-            "generating",
-            "",
-            holdId,
-          );
+          await writeStatus(projectDir, statusJob, caps.provider, "generating", "", holdId);
           const video = await provider.generateVideo(request);
           requestId = video.id;
           bytes = video.bytes;
@@ -958,10 +1034,9 @@ async function drawSeam(
       }
       if (bytes === undefined) throw new BlueprintError(`Imagine transition download missed ${from} to ${to} option ${index}.`);
       const abs = absFromRel(projectDir, rel);
-      mkdirSync(path.dirname(abs), { recursive: true });
-      writeFileSync(abs, bytes);
+      await publishGeneratedBytes(projectDir, assetId, submissionId, abs, bytes, "video");
       rememberCandidate(candidates, { file: rel, sha256: sha256Hex(abs), prompt });
-      recordSeamCandidates(projectDir, from, to, candidates, prompt);
+      recordSeamCandidates(projectDir, from, to, candidates, lockedPrompt);
       if (paid) await settleHold(projectDir, holdId, clipUsd);
       await saveGeneration(projectDir, {
         assetId,
@@ -973,13 +1048,17 @@ async function drawSeam(
         inputHash,
         file: rel,
         kind: "video",
+        submissionId,
+        fingerprint,
+        digest: sha256Hex(abs),
         updatedAt: new Date().toISOString(),
       });
       rememberSeamCache(projectDir, from, to, index, inputHash);
     } catch (error) {
+      const outcome = failureStatus(error, requestId, paid);
       await saveGeneration(projectDir, {
         assetId,
-        status: "failed",
+        status: outcome,
         provider: caps.provider,
         requestId,
         holdId,
@@ -987,9 +1066,12 @@ async function drawSeam(
         inputHash,
         file: rel,
         kind: "video",
+        submissionId,
+        fingerprint,
+        digest: "",
         updatedAt: new Date().toISOString(),
       });
-      if (paid) await markPaidUnknown(projectDir, holdId);
+      if (paid && outcome !== "generating") await markPaidUnknown(projectDir, holdId);
       throw error;
     }
   }
@@ -1027,16 +1109,178 @@ function optionStem(file: string): string {
   return file.replace(/\.(png|jpe?g|webp)$/i, "");
 }
 
-function completedAsset(
+function generationFingerprint(inputHash: string, provider: string, kind: "image" | "video"): string {
+  return createHash("sha256").update(`${inputHash}\0${provider}\0${kind}`).digest("hex");
+}
+
+function sameIntent(
+  saved: GenerationRecord | undefined,
+  fingerprint: string,
+  inputHash: string,
+  provider: string,
+  kind: "image" | "video",
+): boolean {
+  if (saved === undefined) return false;
+  if (saved.status === "completed" || saved.status === "needs-review") return false;
+  return recordMatches(saved, fingerprint, inputHash, provider, kind);
+}
+
+function recordMatches(
+  saved: GenerationRecord | undefined,
+  fingerprint: string,
+  inputHash: string,
+  provider: string,
+  kind: "image" | "video",
+): boolean {
+  if (saved === undefined) return false;
+  if (saved.kind !== kind) return false;
+  if (saved.provider !== "" && saved.provider !== provider) return false;
+  const savedPrint = (saved.fingerprint ?? "") !== "" ? (saved.fingerprint ?? "") : saved.inputHash;
+  if (savedPrint === "") return false;
+  return savedPrint === fingerprint || ((saved.fingerprint ?? "") === "" && saved.inputHash === inputHash);
+}
+
+function cacheRecordAllowsReuse(
+  saved: GenerationRecord | undefined,
+  fingerprint: string,
+  provider: string,
+): boolean {
+  if (saved === undefined) return true;
+  if (saved.provider !== "" && saved.provider !== provider) return false;
+  if (saved.status === "completed") {
+    const savedPrint = (saved.fingerprint ?? "") !== "" ? (saved.fingerprint ?? "") : saved.inputHash;
+    if (savedPrint === "") return false;
+    if ((saved.fingerprint ?? "") !== "" && saved.fingerprint !== fingerprint) return false;
+  }
+  return true;
+}
+
+function canReuseSlot(
   projectDir: string,
   saved: GenerationRecord | undefined,
   rel: string,
   inputHash: string,
+  fingerprint: string,
+  provider: string,
+  kind: "image" | "video",
+  cacheOk: boolean,
+): boolean {
+  if (verifiedFinished(projectDir, saved, rel, inputHash, fingerprint, provider, kind)) return true;
+  if (saved !== undefined) return false;
+  return cacheOk && verifiedCacheFile(projectDir, rel, kind);
+}
+
+function verifiedCacheFile(projectDir: string, rel: string, kind: "image" | "video"): boolean {
+  const abs = absFromRel(projectDir, rel);
+  if (!existsSync(abs)) return false;
+  const bytes = readFileSync(abs);
+  if (bytes.byteLength === 0) return false;
+  if (kind === "image" && sniffImageExtension(bytes) === null) return false;
+  return true;
+}
+
+function verifiedFinished(
+  projectDir: string,
+  saved: GenerationRecord | undefined,
+  rel: string,
+  inputHash: string,
+  fingerprint: string,
+  provider: string,
+  kind: "image" | "video",
 ): boolean {
   if (saved === undefined || saved.status !== "completed") return false;
-  if (saved.inputHash !== "" && saved.inputHash !== inputHash) return false;
-  const abs = absFromRel(projectDir, rel);
-  return existsSync(abs) && readFileSync(abs).byteLength > 0;
+  if (!recordMatches(saved, fingerprint, inputHash, provider, kind)) return false;
+  const file = saved.file !== "" ? saved.file : rel;
+  const abs = absFromRel(projectDir, file);
+  if (!existsSync(abs)) return false;
+  const bytes = readFileSync(abs);
+  if (bytes.byteLength === 0) return false;
+  if (kind === "image" && sniffImageExtension(bytes) === null) return false;
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  if ((saved.digest ?? "") !== "" && saved.digest !== digest) return false;
+  return true;
+}
+
+async function assertSlotGroupReviewClear(projectDir: string, prefix: string): Promise<void> {
+  const records = await listGenerations(projectDir);
+  if (records.some((item) => item.assetId.startsWith(prefix) && item.status === "needs-review")) {
+    throw new BlueprintError(
+      "This Imagine submission needs review. The request may already have been sent. Nothing was submitted again.",
+    );
+  }
+}
+
+function assertReviewClear(
+  saved: GenerationRecord | undefined,
+  fingerprint: string,
+  provider: string,
+  kind: "image" | "video",
+): void {
+  if (saved?.status !== "needs-review") return;
+  void fingerprint;
+  void provider;
+  void kind;
+  throw new BlueprintError(
+    "This Imagine submission needs review. The request may already have been sent. Nothing was submitted again.",
+  );
+}
+
+function failureStatus(error: unknown, requestId: string, paid: boolean): GenerationStatus {
+  if (requestId !== "" && isTemporaryPollError(error)) return "generating";
+  if (paid && requestId === "" && mayHaveBeenSent(error)) return "needs-review";
+  return "failed";
+}
+
+function isTemporaryPollError(error: unknown): boolean {
+  if (error instanceof ImageJobError || error instanceof VideoJobError) return false;
+  if (error instanceof ImagineHttpError) return error.status === 0 || error.status === 429 || error.status >= 500;
+  if (!(error instanceof Error)) return false;
+  return /poll|timeout|temporar|ECONNRESET|socket|network|failed with status 5|stopped after acceptance/i.test(error.message);
+}
+
+function mayHaveBeenSent(error: unknown): boolean {
+  if (error instanceof ImagineHttpError) return error.acceptanceUnknown || error.status === 0 || error.status >= 500;
+  if (!(error instanceof Error)) return false;
+  return /dropped|accept|unknown|socket|network|ECONNRESET|fetch failed/i.test(error.message);
+}
+
+async function publishGeneratedBytes(
+  projectDir: string,
+  assetId: string,
+  submissionId: string,
+  abs: string,
+  bytes: Uint8Array,
+  kind: "image" | "video",
+): Promise<void> {
+  if (bytes.byteLength === 0) throw new BlueprintError("Imagine returned empty bytes.");
+  if (kind === "image" && sniffImageExtension(bytes) === null) {
+    throw new BlueprintError("Imagine image bytes are not a png, jpeg, or webp.");
+  }
+  const current = await readGeneration(projectDir, assetId);
+  if (current !== undefined && (current.submissionId ?? "") !== "" && current.submissionId !== submissionId) {
+    throw new BlueprintError("A newer Imagine submission is already recorded for this option.");
+  }
+  if (path.basename(abs).startsWith("approved.")) {
+    throw new BlueprintError("A late Imagine result cannot overwrite an approved file.");
+  }
+  mkdirSync(path.dirname(abs), { recursive: true });
+  const temp = `${abs}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temp, bytes);
+  const written = readFileSync(temp);
+  if (written.byteLength !== bytes.byteLength) {
+    rmSync(temp, { force: true });
+    throw new BlueprintError("Imagine bytes failed verification before publish.");
+  }
+  const backup = `${abs}.${process.pid}.${randomUUID()}.bak`;
+  try {
+    if (existsSync(abs)) renameSync(abs, backup);
+    renameSync(temp, abs);
+    if (existsSync(backup)) rmSync(backup, { force: true });
+  } catch (error) {
+    if (!existsSync(abs) && existsSync(backup)) renameSync(backup, abs);
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 async function writeStatus(
@@ -1046,6 +1290,8 @@ async function writeStatus(
     rel: string;
     quoteUsd: number;
     inputHash: string;
+    fingerprint?: string;
+    submissionId?: string;
   },
   provider: string,
   status: GenerationStatus,
@@ -1062,8 +1308,27 @@ async function writeStatus(
     inputHash: job.inputHash,
     file: job.rel,
     kind: job.rel.endsWith(".mp4") ? "video" : "image",
+    fingerprint: job.fingerprint ?? "",
+    submissionId: job.submissionId ?? "",
+    digest: "",
     updatedAt: new Date().toISOString(),
   });
+}
+
+async function ensurePaidHold(projectDir: string, holdId: string, quoteUsd: number, retry: boolean): Promise<void> {
+  if (retry) {
+    const ledger = await readPaidLedger(projectDir);
+    const hold = ledger.holds.find((item) => item.id === holdId);
+    if (hold?.status === "held") return;
+    if (hold !== undefined) {
+      throw new PaidGuardError(
+        hold.status === "settled"
+          ? "That Imagine submission is already settled and the file is missing."
+          : "That Imagine submission already has a paid reservation. Reconcile the Imagine spend before drawing again.",
+      );
+    }
+  }
+  await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd });
 }
 
 async function settleHold(projectDir: string, holdId: string, quoteUsd: number): Promise<void> {

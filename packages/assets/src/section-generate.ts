@@ -7,7 +7,7 @@
  * the project, or an art-directed composition. Never an empty slot.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { BUILD_EFFORT, BUILD_MODEL, type SpawnLike } from "@hitchhiker/engine";
@@ -41,6 +41,8 @@ import {
 export const RESPONSIVE_WIDTHS = DEFAULT_VARIANT_WIDTHS;
 /** One logical still uses one generation attempt. HTTP retries stay inside the client. */
 export const SECTION_ATTEMPTS = 1;
+export const CLI_IMAGE_TIMEOUT_MS = 180_000;
+export const CLI_VIDEO_TIMEOUT_MS = 300_000;
 
 const CONCEPT_LABEL = "Concept image, generated with Grok Imagine";
 const OPEN_QUESTION =
@@ -195,7 +197,7 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
         `Save the image bytes to ${dest}`,
         "Prompt:",
         req.prompt,
-      ]);
+      ], "image");
       const bytes = await readFile(dest);
       return [{ b64: Buffer.from(bytes).toString("base64") }];
     },
@@ -213,7 +215,7 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
       if (req.resolution !== undefined) lines.push(`Resolution: ${req.resolution}`);
       if (req.quality !== undefined) lines.push(`Quality: ${req.quality}`);
       lines.push(`Save the image bytes to ${dest}`, "Prompt:", req.prompt);
-      await runCli(projectDir, run, safeEnv, dest, lines);
+      await runCli(projectDir, run, safeEnv, dest, lines, "image");
       const bytes = await readFile(dest);
       return { images: [{ b64: Buffer.from(bytes).toString("base64") }] };
     },
@@ -245,7 +247,7 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
         lines.push(`Use these reference images as video inputs: ${refs.join(", ")}`);
       }
       lines.push(`Save the video bytes to ${dest}`, "Prompt:", req.prompt);
-      await runCli(projectDir, run, safeEnv, dest, lines);
+      await runCli(projectDir, run, safeEnv, dest, lines, "video");
       await readFile(dest);
       return { id: dest };
     },
@@ -666,10 +668,12 @@ async function runCli(
   env: NodeJS.ProcessEnv,
   dest: string,
   lines: string[],
+  kind: "image" | "video",
 ): Promise<void> {
   await mkdir(path.dirname(dest), { recursive: true });
   const promptFile = dest.replace(/\.(png|mp4)$/i, ".prompt.txt");
   await writeFile(promptFile, lines.join("\n"), "utf8");
+  const timeoutMs = kind === "video" ? CLI_VIDEO_TIMEOUT_MS : CLI_IMAGE_TIMEOUT_MS;
   const result = await run({
     command: "grok",
     args: [
@@ -686,9 +690,33 @@ async function runCli(
     ],
     cwd: projectDir,
     env,
-    timeoutMs: 120_000,
+    timeoutMs,
   });
-  if (result.status !== 0) throw new Error("Grok CLI media generation failed.");
+  const detail = cliFailureDetail(result.stderr);
+  if (result.timedOut) {
+    throw new Error(`Grok CLI media generation timed out after ${timeoutMs}ms.${detail}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`Grok CLI media generation exited with code ${String(result.status)}.${detail}`);
+  }
+  if (!existsSync(dest) || statSync(dest).size === 0) {
+    throw new Error(`Grok CLI media generation wrote no output file.${detail}`);
+  }
+}
+
+function cliFailureDetail(stderr: string): string {
+  const clipped = redactCliText(stderr).replace(/\s+/g, " ").trim().slice(0, 240);
+  return clipped === "" ? "" : ` ${clipped}`;
+}
+
+function redactCliText(text: string): string {
+  return text
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\b(?:XAI_API_KEY|OPENAI_API_KEY|API_KEY|AUTHORIZATION)\s*[=:]\s*\S+/gi, (match) =>
+      match.replace(/\S+$/, "[redacted]"),
+    )
+    .replace(/\b(?:xai|sk)-[A-Za-z0-9._-]+/gi, "[redacted]")
+    .replace(/xai-test-key-[A-Za-z0-9._-]+/gi, "[redacted]");
 }
 
 async function tryVideo(

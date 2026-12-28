@@ -409,7 +409,7 @@ test("signed-in Grok CLI draws scenes and a CLI failure never calls the paid API
           fetchImpl,
           env: {},
         }),
-      /Grok CLI media generation failed/,
+      /Grok CLI media generation/,
     );
     assert.equal(fetches, 0);
   } finally {
@@ -441,7 +441,7 @@ test("a partial scene failure resumes unfinished options and does not redraw com
     const done = await readGeneration(dir, "scene:hero:1");
     assert.equal(done?.status, "completed");
     const failed = await readGeneration(dir, "scene:hero:2");
-    assert.equal(failed?.status, "failed");
+    assert.equal(failed?.status, "needs-review");
 
     let resumePosts = 0;
     const resumeFetch: typeof fetch = async (input) => {
@@ -460,7 +460,7 @@ test("a partial scene failure resumes unfinished options and does not redraw com
           confirmed: true,
           sectionId: "hero",
         }),
-      /already has a paid reservation/,
+      /needs review|already has a paid reservation/,
     );
     assert.equal(resumePosts, 0);
     assert.equal(readFileSync(path.join(dir, "reference", "scenes", "hero", "option-1.png")).equals(first), true);
@@ -472,7 +472,7 @@ test("a partial scene failure resumes unfinished options and does not redraw com
     };
     await assert.rejects(
       () => generateSceneBatch(dir, { key: KEY, fetchImpl: idle, confirmed: true, sectionId: "hero" }),
-      /already has a paid reservation/,
+      /needs review|already has a paid reservation/,
     );
     assert.equal(again, 0);
   } finally {
@@ -545,7 +545,7 @@ test("a deferred image job resumes the same request id and does not post again",
     allowDone = true;
     const failed = await readGeneration(dir, "scene:hero:1");
     assert.equal(failed?.requestId, "job-hero-1");
-    assert.equal(failed?.status, "failed");
+    assert.equal(failed?.status, "generating");
     const drawn = await generateSceneBatch(dir, {
       key: KEY,
       fetchImpl,
