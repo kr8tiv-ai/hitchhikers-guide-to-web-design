@@ -99,14 +99,21 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     await expect.poll(() => existsSync(path.join(sample, "dist", "index.html")), { timeout: 20_000 }).toBe(true);
     await expect(page.locator("[data-guided-preview]")).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-guided-compare="hero"] [data-side-by-side="hero"]')).toBeVisible();
-    await expect(page.locator('[data-guided-compare="hero"] img')).toHaveCount(2);
+    await expect(page.locator("[data-guided-preview]")).toContainText(/Illustrative comparison|Open live preview/);
+    await expect(page.locator("[data-guided-preview]")).toContainText(/simulated/i);
+    await expect(page.locator('[data-guided-compare="hero"] figcaption', { hasText: "Built section" })).toHaveCount(0);
 
     const frame = page.frameLocator("[data-guided-preview-frame]");
     await expect(frame.getByRole("heading", { name: "Mostly Towels" })).toBeVisible();
+    await expect(frame.locator("#shop")).toContainText(/warmer rim light|tweak/i);
     await frame.getByRole("button", { name: "Visit hours" }).click();
     await expect(frame.locator("#visit-panel")).toBeVisible();
     await frame.getByRole("link", { name: "Shop" }).click();
     await expect(frame.locator("#shop")).toBeVisible();
+    await page.keyboard.press("Tab");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(frame.getByRole("heading", { name: "Mostly Towels" })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(`${root}/guided-sample/preview/`);
     await expect(page.getByRole("heading", { name: "Mostly Towels" })).toBeVisible();

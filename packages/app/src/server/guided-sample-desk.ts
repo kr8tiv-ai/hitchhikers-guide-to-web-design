@@ -4,13 +4,17 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { blueprintNextAction, readBlueprints, readVisualIdentity, visualIdentityHolds } from "@hitchhiker/engine";
+import { approvedRevisionDigest, blueprintNextAction, readBlueprints, readBuildRevision, readSiteBuildView, readVisualIdentity, visualIdentityHolds } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
 import {
+  GUIDED_COMPARE_REL,
   GUIDED_SAMPLE_LABEL,
   GUIDED_SAMPLE_MODE,
   GUIDED_SAMPLE_PREVIEW,
+  currentGuidedShot,
   isGuidedSampleProject,
+  quarantineUnmeasuredSampleReports,
+  readGuidedCapture,
   readGuidedSampleState,
 } from "../guided-sample.ts";
 
@@ -34,6 +38,7 @@ export function renderGuidedSampleChrome(projectDir: string, token: string): str
       </form>
     </div>`;
   }
+  quarantineUnmeasuredSampleReports(projectDir);
   const state = readGuidedSampleState(projectDir);
   const stage = guidedStage(projectDir);
   const brief = readBrief(projectDir);
@@ -88,11 +93,30 @@ function renderDescribe(token: string, brief: string): string {
 
 function renderPreview(projectDir: string, token: string): string {
   const doc = readBlueprints(projectDir);
+  const view = readSiteBuildView(projectDir);
+  const state = readGuidedSampleState(projectDir);
+  const built = state?.builtRevision || readBuildRevision(projectDir).built;
+  const current = approvedRevisionDigest(projectDir);
+  const older = view.olderRevision || (built !== "" && current !== "" && built !== current);
+  const capture = readGuidedCapture(projectDir);
+  const measured =
+    !older &&
+    built !== "" &&
+    doc.sections.some((section) => currentGuidedShot(projectDir, section.id) !== "") &&
+    (capture.kind !== "real" || capture.revision === "" || capture.revision === built);
+  const rev = encodeURIComponent((built || current).slice(0, 16));
+  const frameSrc = `${GUIDED_SAMPLE_PREVIEW}?rev=${rev}`;
   const pairs = doc.sections
     .filter((section) => section.approved !== undefined)
     .map((section) => {
       const approved = section.approved?.file ?? "";
-      const shot = findShot(projectDir, section.id);
+      const shot = measured ? currentGuidedShot(projectDir, section.id) : "";
+      const builtFigure =
+        shot === ""
+          ? `<p data-illustrative-comparison>Illustrative comparison</p>
+            <p><a href="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}" target="_blank" rel="noreferrer">Open live preview</a></p>`
+          : `<img src="${sketchSrc(shot)}" alt="${escapeHtml(`${section.title} built section`)}" />
+            <figcaption>Built section</figcaption>`;
       return `<article data-guided-compare="${escapeHtml(section.id)}">
         <h4>${escapeHtml(section.title)}</h4>
         <div class="hh-compare-pair" data-side-by-side="${escapeHtml(section.id)}">
@@ -101,18 +125,39 @@ function renderPreview(projectDir: string, token: string): string {
             <figcaption>Approved blueprint</figcaption>
           </figure>
           <figure>
-            ${shot === "" ? "<p>No built screenshot yet.</p>" : `<img src="${sketchSrc(shot)}" alt="${escapeHtml(`${section.title} built section`)}" />`}
-            <figcaption>Built section</figcaption>
+            ${builtFigure}
+            ${shot === "" ? "<figcaption>Illustrative comparison</figcaption>" : ""}
           </figure>
         </div>
       </article>`;
     })
     .join("");
+  const simulated = measured
+    ? ""
+    : `<p data-guided-simulated>These sample checks are simulated. Capture is off, so no dimension is marked as a measured pass.</p>
+      <ul data-guided-simulated-checks>
+        <li>composition simulated</li>
+        <li>spacing simulated</li>
+        <li>typography simulated</li>
+        <li>lighting simulated</li>
+        <li>color simulated</li>
+        <li>motion simulated</li>
+        <li>responsiveness simulated</li>
+      </ul>`;
+  const olderNote = older
+    ? `<p data-older-revision>Showing an older revision until the new build finishes. Rebuild to refresh the live preview.</p>`
+    : built === ""
+      ? ""
+      : `<p data-preview-revision>Previewing sample revision ${escapeHtml(built.slice(0, 12))}. Sample readiness is separate from verified production output.</p>`;
+  const compareNote = readCompareNote(projectDir);
   return `<div class="hh-guided__preview" data-guided-preview>
       <h3>Preview</h3>
-      <p>Side-by-side blueprint and built section, then the live Mostly Towels site.</p>
+      <p>The live Mostly Towels site follows the approved choices. Side-by-side pictures stay honest about what was captured.</p>
+      ${olderNote}
+      ${compareNote}
+      ${simulated}
       ${pairs}
-      <iframe class="hh-guided__frame" data-guided-preview-frame title="Mostly Towels preview" src="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}"></iframe>
+      <iframe class="hh-guided__frame" data-guided-preview-frame title="Mostly Towels preview" src="${escapeHtml(frameSrc)}"></iframe>
       <p><a class="hh-btn hh-btn--secondary" href="${escapeHtml(GUIDED_SAMPLE_PREVIEW)}" target="_blank" rel="noreferrer">Open the live preview</a></p>
       <form method="post" action="/api/project/guided-sample-exit">
         <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
@@ -142,14 +187,13 @@ function readBrief(projectDir: string): string {
   }
 }
 
-function findShot(projectDir: string, sectionId: string): string {
-  const root = path.join(projectDir, "qa", "compare");
-  if (!existsSync(root)) return "";
-  for (const folder of ["002", "003", "004", "005"]) {
-    const rel = `qa/compare/${folder}/${sectionId}-desktop-shot.png`;
-    if (existsSync(path.join(projectDir, rel))) return rel;
+function readCompareNote(projectDir: string): string {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(projectDir, GUIDED_COMPARE_REL), "utf8")) as { note?: unknown };
+    return typeof raw.note === "string" && raw.note.trim() !== "" ? `<p data-guided-compare-note>${escapeHtml(raw.note)}</p>` : "";
+  } catch {
+    return "";
   }
-  return "";
 }
 
 function sketchSrc(rel: string): string {
