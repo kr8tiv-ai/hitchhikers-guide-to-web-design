@@ -4,17 +4,21 @@
  * and a production layer manifest. Draws and builds stay local and spend $0.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  TRANSITION_PRESETS,
   addOwnerReferenceBytes,
   addSceneCandidateBytes,
   approveRequiredSketches,
+  approvedRevisionDigest,
   ensureBlueprintLayers,
   featureRequirementId,
   pageRequirementId,
   planFromBrief,
+  readBlueprints,
+  readBuildRevision,
   recordSceneCandidates,
   recordSeamCandidates,
   renderSiteBrief,
@@ -23,6 +27,7 @@ import {
   setProjectBuildRunner,
   setCompGateDeps,
   shippedRepoFile,
+  sitePreviewMime,
   syncBlueprintLineup,
   transitionCandidateRel,
   transitionDrawCount,
@@ -31,6 +36,8 @@ import {
   writeDesignLock,
   writeSectionLineup,
   type BuildSpawn,
+  type SceneSectionState,
+  type SeamState,
   type SiteBrief,
 } from "@hitchhiker/engine";
 import { towelStill } from "./guided-sample-png.ts";
@@ -41,6 +48,8 @@ export const GUIDED_SAMPLE_LABEL = "Try the Guided Sample (Mostly Towels)";
 export const GUIDED_SAMPLE_MODE = "Guided Sample Mode ($0, no credentials required)";
 export const GUIDED_SAMPLE_MARKER = ".hitchhiker/guided-sample.json";
 export const GUIDED_SAMPLE_PREVIEW = "/guided-sample/preview/";
+export const GUIDED_CAPTURE_REL = ".hitchhiker/guided-capture.json";
+export const GUIDED_COMPARE_REL = ".hitchhiker/guided-sample-compare.json";
 
 export const GUIDED_SECTIONS = [
   { id: "hero", title: "Hero", purpose: "Open the towel shop with cream cloth and live type." },
@@ -48,16 +57,73 @@ export const GUIDED_SECTIONS = [
   { id: "visit", title: "Visit", purpose: "Invite the visitor to pick a towel and stay dry." },
 ] as const;
 
+const PRESET_EDIT_PHRASES = [
+  "warmer rim light and cleaner headline space",
+  "warmer rim light",
+  "cleaner headline space",
+] as const;
+
+const HERO_LAYOUTS = [
+  { layout: "stack", crop: "left", tone: "cream", kicker: "Cotton towels" },
+  { layout: "split", crop: "right", tone: "ink", kicker: "Folded and ready" },
+  { layout: "center", crop: "top", tone: "warm", kicker: "A quiet cloth" },
+  { layout: "wide", crop: "bottom", tone: "paper", kicker: "Stay dry" },
+] as const;
+
 export interface GuidedSampleState {
   kind: typeof GUIDED_SAMPLE_KIND;
   version: 1;
   describeDone: boolean;
   previewReady: boolean;
+  builtRevision: string;
 }
 
 export interface GuidedSampleReturn {
   holding: boolean;
   dir: string;
+}
+
+export interface GuidedSectionView {
+  id: string;
+  title: string;
+  approvedFile: string;
+  digest: string;
+  variant: number;
+  tweak: boolean;
+  editNote: string;
+  editKind: "none" | "preset" | "arbitrary";
+  layout: string;
+  crop: string;
+  tone: string;
+  kicker: string;
+  imageRel: string;
+  heading: string;
+  body: string;
+}
+
+export interface GuidedSeamView {
+  from: string;
+  to: string;
+  kind: "video" | "handover" | "none";
+  preset: string;
+  presetLabel: string;
+  clipRel: string;
+  stillRel: string;
+}
+
+export interface GuidedSampleView {
+  revision: string;
+  builtRevision: string;
+  older: boolean;
+  sections: GuidedSectionView[];
+  seams: GuidedSeamView[];
+  motionPreset: string;
+  motionLabel: string;
+}
+
+export interface GuidedCaptureRecord {
+  revision: string;
+  kind: "real" | "none";
 }
 
 let sampleReturn: GuidedSampleReturn | null = null;
@@ -117,6 +183,7 @@ export function readGuidedSampleState(projectDir: string): GuidedSampleState | n
       version: 1,
       describeDone: raw.describeDone === true,
       previewReady: raw.previewReady === true,
+      builtRevision: typeof raw.builtRevision === "string" ? raw.builtRevision : "",
     };
   } catch {
     return null;
@@ -129,6 +196,7 @@ export function writeGuidedSampleState(projectDir: string, patch: Partial<Guided
     version: 1,
     describeDone: false,
     previewReady: false,
+    builtRevision: "",
   };
   const next: GuidedSampleState = { ...current, ...patch, kind: GUIDED_SAMPLE_KIND, version: 1 };
   mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
@@ -224,7 +292,7 @@ export function seedGuidedSampleWorkspace(target = guidedSampleDir()): string {
   writeFileSync(path.join(dir, ".hitchhiker", "blueprint-layers.json"), `${JSON.stringify(layers, null, 2)}\n`, "utf8");
   updateSceneLayers(dir, "hero", { glassPanels: { enabled: true, backdropBlurPx: 12, surfaceNotes: "Cream glass over the towel field." } });
   writeBundledAssets(dir);
-  writeGuidedSampleState(dir, { describeDone: false, previewReady: false });
+  writeGuidedSampleState(dir, { describeDone: false, previewReady: false, builtRevision: "" });
   return dir;
 }
 
@@ -235,9 +303,7 @@ export function drawGuidedSampleScenes(projectDir: string, sectionId = "", explo
   const targets =
     sectionId.trim() !== ""
       ? doc.sections.filter((section) => section.id === sectionId)
-      : hero !== undefined && !hero.approved
-        ? [hero]
-        : doc.sections.filter((section) => section.approved === undefined);
+      : nextSceneDrawTargets(doc.sections, hero);
   for (const section of targets) {
     if (hero !== undefined && section.id !== hero.id && hero.approved === undefined) continue;
     const count = sceneDrawCount(projectDir, section.id, explore);
@@ -273,9 +339,11 @@ export function drawGuidedSampleTransitions(projectDir: string, from = "", to = 
   const doc = syncBlueprintLineup(projectDir);
   const clip = readFileSync(seamClipPath());
   const count = transitionDrawCount(projectDir, explore);
-  for (const seam of doc.seams) {
-    if (from.trim() !== "" && seam.from !== from) continue;
-    if (to.trim() !== "" && seam.to !== to) continue;
+  const seams =
+    from.trim() !== "" || to.trim() !== ""
+      ? doc.seams.filter((seam) => (from.trim() === "" || seam.from === from) && (to.trim() === "" || seam.to === to))
+      : nextSeamDrawTargets(doc.seams);
+  for (const seam of seams) {
     const candidates = [];
     for (let index = 1; index <= count; index += 1) {
       const rel = transitionCandidateRel(seam.from, seam.to, index);
@@ -294,52 +362,117 @@ export function bindGuidedSampleBuild(projectDir: string): void {
   setCompGateDeps(projectDir, STUB_COMP_GATE);
 }
 
+export function buildGuidedSampleView(projectDir: string): GuidedSampleView {
+  const doc = syncBlueprintLineup(projectDir);
+  const revision = approvedRevisionDigest(projectDir);
+  const state = readGuidedSampleState(projectDir);
+  const builtRevision = state?.builtRevision || readBuildRevision(projectDir).built;
+  const motion = doc.transitionMotion;
+  const named = TRANSITION_PRESETS.find((preset) => preset.id === motion.preset);
+  const sections = doc.sections.map((section) => sectionView(projectDir, section));
+  const seams = doc.seams.map((seam) => seamView(doc.transitionMotion.preset, seam, sections));
+  return {
+    revision,
+    builtRevision,
+    older: builtRevision !== "" && revision !== "" && builtRevision !== revision,
+    sections,
+    seams,
+    motionPreset: motion.preset,
+    motionLabel: named?.label ?? motion.preset,
+  };
+}
+
 export function writeGuidedSampleSite(projectDir: string): void {
+  const view = buildGuidedSampleView(projectDir);
   const dist = path.join(projectDir, "dist");
-  mkdirSync(dist, { recursive: true });
-  writeFileSync(path.join(dist, "index.html"), guidedSiteHtml(), "utf8");
-  writeFileSync(path.join(dist, "site.css"), guidedSiteCss(), "utf8");
+  mkdirSync(path.join(dist, "assets"), { recursive: true });
+  mkdirSync(path.join(dist, "seams"), { recursive: true });
+  writeSiteAssets(projectDir, view);
+  const html = guidedSiteHtml(view);
+  writeFileSync(path.join(dist, "index.html"), html, "utf8");
+  writeFileSync(path.join(dist, "site.css"), guidedSiteCss(view), "utf8");
   writeFileSync(path.join(dist, "site.js"), guidedSiteJs(), "utf8");
-  writeFileSync(path.join(projectDir, "index.html"), guidedSiteHtml(), "utf8");
+  writeFileSync(path.join(projectDir, "index.html"), html, "utf8");
+  clearGuidedCompareShots(projectDir);
+  writeGuidedSampleState(projectDir, { builtRevision: view.revision, previewReady: true });
 }
 
 export function writeGuidedCompareArtifacts(projectDir: string): void {
-  const doc = syncBlueprintLineup(projectDir);
-  doc.sections.forEach((section, index) => {
-    const promptId = String(index + 2).padStart(3, "0");
-    const shotRel = `qa/compare/${promptId}/${section.id}-desktop-shot.png`;
-    const source = builtStill(section.id);
-    mkdirSync(path.join(projectDir, "qa", "compare", promptId), { recursive: true });
-    writeFileSync(path.join(projectDir, shotRel), source);
-    mkdirSync(path.join(projectDir, ".hitchhiker", "qa"), { recursive: true });
-    writeFileSync(
-      path.join(projectDir, ".hitchhiker", "qa", `blueprint-compare-${promptId}.json`),
-      `${JSON.stringify(
-        {
-          promptId,
-          clean: true,
-          repairRounds: 0,
-          dimensions: {
-            composition: "pass",
-            spacing: "pass",
-            typography: "pass",
-            lighting: "pass",
-            color: "pass",
-            motion: "pass",
-            responsiveness: "pass",
-          },
-          faults: [],
-          composites: [],
-          identity: null,
-          ownerReview: "The built sections match the locked blueprints.",
+  const view = buildGuidedSampleView(projectDir);
+  const capture = detectRealCapture(projectDir, view.builtRevision || view.revision);
+  writeFileSync(path.join(projectDir, GUIDED_CAPTURE_REL), `${JSON.stringify(capture, null, 2)}\n`, "utf8");
+  writeFileSync(
+    path.join(projectDir, GUIDED_COMPARE_REL),
+    `${JSON.stringify(
+      {
+        revision: view.revision,
+        capture: capture.kind,
+        simulated: capture.kind !== "real",
+        dimensions: {
+          composition: "simulated",
+          spacing: "simulated",
+          typography: "simulated",
+          lighting: "simulated",
+          color: "simulated",
+          motion: "simulated",
+          responsiveness: "simulated",
         },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-  });
+        note:
+          capture.kind === "real"
+            ? "A matching capture of this revision is available."
+            : "Capture is off. These checks are simulated. Open the live preview to inspect the built page.",
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  quarantineUnmeasuredSampleReports(projectDir);
   writeGuidedSampleState(projectDir, { previewReady: true });
+}
+
+export function quarantineUnmeasuredSampleReports(projectDir: string): void {
+  if (!isGuidedSampleProject(projectDir)) return;
+  const qa = path.join(projectDir, ".hitchhiker", "qa");
+  if (!existsSync(qa)) return;
+  const built = readGuidedSampleState(projectDir)?.builtRevision || readBuildRevision(projectDir).built;
+  const capture = readGuidedCapture(projectDir);
+  const measured = capture.kind === "real" && capture.revision !== "" && capture.revision === built && hasRealShot(projectDir);
+  if (measured) return;
+  const hold = path.join(projectDir, ".hitchhiker", "guided-sample-qa");
+  mkdirSync(hold, { recursive: true });
+  for (const name of readdirSafe(qa)) {
+    if (!/^blueprint-compare-.+\.json$/.test(name)) continue;
+    const from = path.join(qa, name);
+    const to = path.join(hold, name);
+    try {
+      writeFileSync(to, readFileSync(from));
+      rmSync(from, { force: true });
+    } catch {
+      // A later desk render can try again.
+    }
+  }
+}
+
+export function readGuidedCapture(projectDir: string): GuidedCaptureRecord {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(projectDir, GUIDED_CAPTURE_REL), "utf8")) as Partial<GuidedCaptureRecord>;
+    return {
+      revision: typeof raw.revision === "string" ? raw.revision : "",
+      kind: raw.kind === "real" ? "real" : "none",
+    };
+  } catch {
+    return { revision: "", kind: "none" };
+  }
+}
+
+export function currentGuidedShot(projectDir: string, sectionId: string): string {
+  const built = readGuidedSampleState(projectDir)?.builtRevision || readBuildRevision(projectDir).built;
+  const current = approvedRevisionDigest(projectDir);
+  if (built === "" || current === "" || built !== current) return "";
+  const capture = readGuidedCapture(projectDir);
+  if (capture.kind === "real" && capture.revision !== "" && capture.revision !== built) return "";
+  return findRealShot(projectDir, sectionId);
 }
 
 export function guidedBrief(): SiteBrief {
@@ -429,7 +562,12 @@ export function guidedDesignMarkdown(): string {
   ].join("\n");
 }
 
-export function guidedSiteHtml(): string {
+export function guidedSiteHtml(view: GuidedSampleView = defaultView()): string {
+  const hero = view.sections.find((section) => section.id === "hero") ?? defaultSection("hero");
+  const shop = view.sections.find((section) => section.id === "shop") ?? defaultSection("shop");
+  const visit = view.sections.find((section) => section.id === "visit") ?? defaultSection("visit");
+  const heroShop = view.seams.find((seam) => seam.from === "hero" && seam.to === "shop") ?? defaultSeam("hero", "shop");
+  const shopVisit = view.seams.find((seam) => seam.from === "shop" && seam.to === "visit") ?? defaultSeam("shop", "visit");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -439,7 +577,7 @@ export function guidedSiteHtml(): string {
   <meta name="description" content="Mostly Towels sells towels to hitchhikers who want to stay dry.">
   <link rel="stylesheet" href="./site.css">
 </head>
-<body>
+<body data-revision="${escapeHtml(view.builtRevision || view.revision)}" data-motion="${escapeHtml(view.motionPreset)}">
   <a class="skip" href="#hero">Skip to the towels</a>
   <header>
     <nav aria-label="Towel sections">
@@ -451,25 +589,11 @@ export function guidedSiteHtml(): string {
     <p id="visit-panel" hidden>The towel shelf stays open from morning until the last dry hour.</p>
   </header>
   <main>
-    <section id="hero" data-section="hero">
-      <div class="glass">
-        <p>Cotton towels</p>
-        <h1>Mostly Towels</h1>
-        <p>Towels for hitchhikers who want to stay dry, folded and ready.</p>
-      </div>
-    </section>
-    <section id="shop" data-section="shop">
-      <div class="glass">
-        <h2>The shelf keeps the same cloth</h2>
-        <p>Pick a cream towel. The words stay in the page, not in a picture.</p>
-      </div>
-    </section>
-    <section id="visit" data-section="visit">
-      <div class="glass">
-        <h2>Take a towel and stay dry</h2>
-        <p>Choose one quiet cloth. No phone number is invented here.</p>
-      </div>
-    </section>
+    ${sectionMarkup(hero, true)}
+    ${seamMarkup(heroShop)}
+    ${sectionMarkup(shop, false)}
+    ${seamMarkup(shopVisit)}
+    ${sectionMarkup(visit, false)}
   </main>
   <script src="./site.js"></script>
 </body>
@@ -477,7 +601,8 @@ export function guidedSiteHtml(): string {
 `;
 }
 
-export function guidedSiteCss(): string {
+export function guidedSiteCss(view: GuidedSampleView = defaultView()): string {
+  const hero = view.sections.find((section) => section.id === "hero") ?? defaultSection("hero");
   return `html, body { margin: 0; background: #f4ecdc; color: #2a2018; font-family: Georgia, serif; font-size: 16px; }
 .skip { position: absolute; left: 8px; top: 8px; transform: translateY(-150%); min-width: 44px; min-height: 44px; padding: 0 12px; background: #f4ecdc; color: #2a2018; }
 .skip:focus { transform: none; }
@@ -485,15 +610,41 @@ header { padding: 12px 16px; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; }
 nav a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
 section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
-#hero, #shop, #visit { background: #a87a4e; color: #f4ecdc; }
+#hero, #shop, #visit { color: #f4ecdc; }
+#hero { background: ${heroTone(hero.tone)}; }
+#shop { background: #a87a4e; }
+#shop.shop-tweak { background: #bc8450; }
+#visit { background: #8d6844; }
+.hero-layout { display: grid; gap: 20px; align-items: center; }
+.hero-layout[data-hero-layout="stack"] { grid-template-columns: 1fr; }
+.hero-layout[data-hero-layout="split"] { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); }
+.hero-layout[data-hero-layout="center"] { justify-items: center; text-align: center; }
+.hero-layout[data-hero-layout="wide"] { grid-template-columns: 1fr; }
+.hero-layout img, .section-still { width: min(100%, 28rem); height: auto; display: block; }
+.hero-layout[data-hero-crop="left"] img { object-fit: cover; object-position: left center; max-height: 16rem; }
+.hero-layout[data-hero-crop="right"] img { object-fit: cover; object-position: right center; max-height: 18rem; }
+.hero-layout[data-hero-crop="top"] img { object-fit: cover; object-position: center top; max-height: 14rem; }
+.hero-layout[data-hero-crop="bottom"] img { object-fit: cover; object-position: center bottom; max-height: 20rem; width: 100%; }
 .glass { max-width: 36rem; padding: 24px; border: 1px solid rgba(244, 236, 220, 0.45); background: rgba(244, 236, 220, 0.16); backdrop-filter: blur(12px); }
+.sample-note { font-size: 0.95rem; }
+.seam { min-height: 12rem; display: grid; place-items: center; background: #2a2018; color: #f4ecdc; padding: 16px; }
+.seam video, .seam img { width: min(100%, 36rem); height: auto; }
+.seam[data-motion-preset="cinematic-dolly"] { letter-spacing: 0.02em; }
+.seam[data-motion-preset="refractive-glass"] { background: linear-gradient(90deg, #2a2018, #a87a4e, #2a2018); }
+.seam[data-motion-preset="perspective-morph"] { transform: perspective(800px) rotateX(2deg); }
+.seam[data-motion-preset="kinetic-mask"] { clip-path: inset(8% 6% 8% 6%); }
+.seam[data-motion-preset="spatial-orbit"] { border-radius: 40% 12px; }
 h1, h2 { margin: 0 0 12px; line-height: 1.2; }
+h1 { font-size: ${hero.layout === "wide" ? "3rem" : "2.4rem"}; }
 p { margin: 0 0 12px; max-width: 38rem; line-height: 1.5; }
 @media (max-width: 767px) {
   section { min-height: 70vh; }
+  .hero-layout[data-hero-layout="split"] { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .seam video { display: none; }
+  .seam img[data-still-fallback] { display: block; }
 }
 `;
 }
@@ -514,19 +665,47 @@ if (toggle && panel) {
     }
   });
 }
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+for (const video of document.querySelectorAll("video[data-seam-clip]")) {
+  const still = video.parentElement ? video.parentElement.querySelector("[data-still-fallback]") : null;
+  const showStill = () => {
+    video.pause();
+    video.removeAttribute("autoplay");
+    if (still) still.hidden = false;
+  };
+  if (reducedMotion) {
+    showStill();
+    continue;
+  }
+  const play = video.play();
+  if (play && typeof play.catch === "function") play.catch(showStill);
+}
 `;
 }
 
 export function guidedPreviewFile(projectDir: string, rel: string): { type: string; body: Buffer } | null {
-  const safe = rel.replace(/^\/+/, "") || "index.html";
-  if (safe.includes("..") || path.isAbsolute(safe)) return null;
-  const dist = path.join(projectDir, "dist");
+  let decoded = rel;
+  try {
+    decoded = decodeURIComponent(rel);
+  } catch {
+    return null;
+  }
+  const safe = decoded.replace(/^\/+/, "") || "index.html";
+  if (safe.includes("\0") || safe.includes("\\") || safe.split("/").some((part) => part === ".." || part === "")) return null;
+  if (path.isAbsolute(safe)) return null;
+  const dist = path.resolve(projectDir, "dist");
   const file = path.resolve(dist, safe);
-  if (!file.startsWith(dist) || !existsSync(file)) return null;
-  const ext = path.extname(file);
-  const type =
-    ext === ".css" ? "text/css; charset=utf-8" : ext === ".js" ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8";
-  return { type, body: readFileSync(file) };
+  const relative = path.relative(dist, file);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  if (existsSync(file)) {
+    try {
+      if (!statSync(file).isFile()) return null;
+    } catch {
+      return null;
+    }
+    return { type: sitePreviewMime(file), body: readFileSync(file) };
+  }
+  return missingAssetFallback(safe);
 }
 
 function guidedBuildSpawn(projectDir: string): BuildSpawn {
@@ -564,6 +743,10 @@ function writeCoveragePrompts(projectDir: string, brief: string): void {
         "## Task",
         "",
         `Requirements: ${pageRequirementId("home")}`,
+        // Route makes each section prompt hash every approved scene. The build
+        // handoff names the hero file first, so a shop or visit change would
+        // otherwise leave the recorded task hashes unchanged.
+        "Route: /",
         `Scene blueprint: reference/scenes/${section.id}/approved.png sha256:pending`,
         "",
         `Build the ${section.id} section as live HTML.`,
@@ -592,13 +775,6 @@ function stillForSection(sectionId: string, variant: number, tweak = false): Buf
   return towelStill(tweak ? "hero-tweak" : "hero", variant);
 }
 
-/** Page-like still of the built sample section. Distinct from the locked blueprint. */
-function builtStill(sectionId: string): Buffer {
-  if (sectionId === "shop") return towelStill("shop-built");
-  if (sectionId === "visit") return towelStill("visit-built");
-  return towelStill("hero-built");
-}
-
 function seamClipPath(): string {
   return shippedRepoFile("samples/mostly-towels/seam.mp4");
 }
@@ -612,5 +788,301 @@ function isEmptyDir(dir: string): boolean {
     return readdirSync(dir).length === 0;
   } catch {
     return false;
+  }
+}
+
+function nextSceneDrawTargets(sections: SceneSectionState[], hero: SceneSectionState | undefined): SceneSectionState[] {
+  if (hero !== undefined && hero.approved === undefined) return [hero];
+  const waiting = sections.find((section) => {
+    if (section.approved !== undefined) return false;
+    return section.candidates.length === 0 || section.candidatesStale || section.stale;
+  });
+  return waiting === undefined ? [] : [waiting];
+}
+
+function nextSeamDrawTargets(seams: SeamState[]): SeamState[] {
+  const waiting = seams.find((seam) => {
+    if (seam.approved !== undefined) return false;
+    return seam.candidates.length === 0 || seam.candidatesStale || seam.stale;
+  });
+  return waiting === undefined ? [] : [waiting];
+}
+
+function sectionView(projectDir: string, section: SceneSectionState): GuidedSectionView {
+  const approvedFile = section.approved?.file ?? "";
+  const candidate = section.candidates.find((item) => item.file === approvedFile || item.file === section.approved?.from);
+  const parent = candidate?.parentFile
+    ? section.candidates.find((item) => item.file === candidate.parentFile)
+    : undefined;
+  const source = parent ?? candidate;
+  const variant = optionVariant(source?.file ?? approvedFile);
+  const tweak = candidate?.parentFile !== undefined || (candidate?.editNote ?? "") !== "" || approvedFile.includes("/upload-");
+  const editNote = candidate?.editNote ?? "";
+  const layout = section.id === "hero" ? HERO_LAYOUTS[(Math.max(variant, 1) - 1) % HERO_LAYOUTS.length] : null;
+  return {
+    id: section.id,
+    title: section.title,
+    approvedFile,
+    digest: section.approved?.sha256 ?? "",
+    variant,
+    tweak,
+    editNote,
+    editKind: editKind(editNote),
+    layout: layout?.layout ?? (tweak ? "tweak" : "stack"),
+    crop: layout?.crop ?? (tweak ? "right" : "left"),
+    tone: layout?.tone ?? "cream",
+    kicker: layout?.kicker ?? section.title,
+    imageRel: `assets/${section.id}.png`,
+    heading: section.id === "hero" ? "Mostly Towels" : section.id === "shop" ? shopHeading(tweak) : "Take a towel and stay dry",
+    body: sectionBody(section.id, tweak, editNote),
+  };
+}
+
+function seamView(preset: string, seam: SeamState, sections: GuidedSectionView[]): GuidedSeamView {
+  const named = TRANSITION_PRESETS.find((item) => item.id === (seam.motion?.preset ?? preset));
+  const kind = seam.approved?.kind === "handover" ? "handover" : seam.approved?.kind === "video" ? "video" : "none";
+  const still = sections.find((section) => section.id === seam.from)?.imageRel ?? "assets/hero.png";
+  return {
+    from: seam.from,
+    to: seam.to,
+    kind,
+    preset: named?.id ?? preset,
+    presetLabel: named?.label ?? preset,
+    clipRel: `seams/${seam.from}-${seam.to}.mp4`,
+    stillRel: still,
+  };
+}
+
+function writeSiteAssets(projectDir: string, view: GuidedSampleView): void {
+  const dist = path.join(projectDir, "dist");
+  writeFileSync(path.join(dist, "assets", "fallback.png"), towelStill("reference"));
+  for (const section of view.sections) {
+    const dest = path.join(dist, section.imageRel);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    writeFileSync(dest, approvedStill(projectDir, section));
+  }
+  const clip = readFileSync(seamClipPath());
+  for (const seam of view.seams) {
+    if (seam.kind !== "video") continue;
+    const dest = path.join(dist, seam.clipRel);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    const source = approvedSeamClip(projectDir, seam);
+    writeFileSync(dest, source ?? clip);
+  }
+}
+
+function approvedStill(projectDir: string, section: GuidedSectionView): Buffer {
+  if (section.approvedFile !== "") {
+    const abs = path.join(projectDir, section.approvedFile);
+    if (existsSync(abs)) return readFileSync(abs);
+  }
+  return stillForSection(section.id, section.variant || 1, section.tweak);
+}
+
+function approvedSeamClip(projectDir: string, seam: GuidedSeamView): Buffer | null {
+  const doc = readBlueprints(projectDir);
+  const found = doc.seams.find((item) => item.from === seam.from && item.to === seam.to);
+  const rel = found?.approved?.file ?? "";
+  if (rel === "" || !rel.endsWith(".mp4")) return null;
+  const abs = path.join(projectDir, rel);
+  if (!existsSync(abs)) return null;
+  return readFileSync(abs);
+}
+
+function sectionMarkup(section: GuidedSectionView, hero: boolean): string {
+  const tweakClass = section.tweak ? ` ${section.id}-tweak` : "";
+  const note = editNoteMarkup(section);
+  const image = `<img src="./${escapeHtml(section.imageRel)}" alt="${escapeHtml(`${section.title} towel still`)}" data-asset="${escapeHtml(section.id)}" onerror="this.onerror=null;this.src='./assets/fallback.png';">`;
+  if (hero) {
+    return `<section id="hero" data-section="hero" data-hero-variant="${section.variant}" data-hero-digest="${escapeHtml(section.digest)}" class="hero-${escapeHtml(section.layout)}${tweakClass}">
+      <div class="hero-layout" data-hero-layout="${escapeHtml(section.layout)}" data-hero-crop="${escapeHtml(section.crop)}" data-hero-tone="${escapeHtml(section.tone)}">
+        ${image}
+        <div class="glass">
+          <p>${escapeHtml(section.kicker)}</p>
+          <h1>${escapeHtml(section.heading)}</h1>
+          <p>${escapeHtml(section.body)}</p>
+          ${note}
+        </div>
+      </div>
+    </section>`;
+  }
+  return `<section id="${escapeHtml(section.id)}" data-section="${escapeHtml(section.id)}" data-variant="${section.variant}" data-digest="${escapeHtml(section.digest)}" class="${escapeHtml(section.id)}-${escapeHtml(section.layout)}${tweakClass}">
+      ${image}
+      <div class="glass">
+        <h2>${escapeHtml(section.heading)}</h2>
+        <p>${escapeHtml(section.body)}</p>
+        ${note}
+      </div>
+    </section>`;
+}
+
+function seamMarkup(seam: GuidedSeamView): string {
+  if (seam.kind === "none") return "";
+  const still = `<img src="./${escapeHtml(seam.stillRel)}" alt="" data-still-fallback hidden>`;
+  if (seam.kind === "handover") {
+    return `<div class="seam" data-seam="${escapeHtml(`${seam.from}-${seam.to}`)}" data-seam-kind="handover" data-motion-preset="${escapeHtml(seam.preset)}">
+      <p>Designed handover from ${escapeHtml(seam.from)} to ${escapeHtml(seam.to)}. ${escapeHtml(seam.presetLabel)}.</p>
+      ${still.replace(" hidden", "")}
+    </div>`;
+  }
+  return `<div class="seam" data-seam="${escapeHtml(`${seam.from}-${seam.to}`)}" data-seam-kind="video" data-motion-preset="${escapeHtml(seam.preset)}">
+      <p>${escapeHtml(seam.presetLabel)}</p>
+      <video data-seam-clip="${escapeHtml(`${seam.from}-${seam.to}`)}" muted playsinline autoplay loop poster="./${escapeHtml(seam.stillRel)}">
+        <source src="./${escapeHtml(seam.clipRel)}" type="video/mp4">
+      </video>
+      ${still}
+    </div>`;
+}
+
+function editNoteMarkup(section: GuidedSectionView): string {
+  if (section.editNote.trim() === "") return "";
+  const honest =
+    section.editKind === "preset"
+      ? `Preset tweak recorded: ${section.editNote}. The bundled tweak still is shown. Live type stays in the page.`
+      : `Owner note: ${section.editNote}`;
+  return `<p class="sample-note" data-edit-note="${escapeHtml(section.id)}">${escapeHtml(honest)}</p>`;
+}
+
+function sectionBody(sectionId: string, tweak: boolean, editNote: string): string {
+  if (sectionId === "hero") {
+    return tweak
+      ? "Towels for hitchhikers who want to stay dry, with the approved hero tweak kept as a note."
+      : "Towels for hitchhikers who want to stay dry, folded and ready.";
+  }
+  if (sectionId === "shop") {
+    if (tweak && editNote !== "") return "Pick a cream towel. The approved shop tweak is on this shelf. The words stay in the page, not in a picture.";
+    return "Pick a cream towel. The words stay in the page, not in a picture.";
+  }
+  return "Choose one quiet cloth. No phone number is invented here.";
+}
+
+function shopHeading(tweak: boolean): string {
+  return tweak ? "The shelf shows the approved tweak" : "The shelf keeps the same cloth";
+}
+
+function optionVariant(file: string): number {
+  const matched = /option-(\d+)/.exec(file);
+  if (matched?.[1] !== undefined) return Number(matched[1]);
+  return 1;
+}
+
+function editKind(note: string): "none" | "preset" | "arbitrary" {
+  const trimmed = note.trim().toLowerCase();
+  if (trimmed === "") return "none";
+  if (PRESET_EDIT_PHRASES.some((phrase) => trimmed === phrase || trimmed.includes(phrase))) return "preset";
+  return "arbitrary";
+}
+
+function detectRealCapture(projectDir: string, revision: string): GuidedCaptureRecord {
+  if (revision !== "" && hasRealShot(projectDir)) return { revision, kind: "real" };
+  return { revision, kind: "none" };
+}
+
+function clearGuidedCompareShots(projectDir: string): void {
+  rmSync(path.join(projectDir, "qa", "compare"), { recursive: true, force: true });
+}
+
+function hasRealShot(projectDir: string): boolean {
+  return GUIDED_SECTIONS.some((section) => findRealShot(projectDir, section.id) !== "");
+}
+
+function findRealShot(projectDir: string, sectionId: string): string {
+  const root = path.join(projectDir, "qa", "compare");
+  if (!existsSync(root)) return "";
+  for (const folder of readdirSafe(root)) {
+    const rel = `qa/compare/${folder}/${sectionId}-desktop-shot.png`;
+    const abs = path.join(projectDir, rel);
+    if (!existsSync(abs)) continue;
+    try {
+      const bytes = readFileSync(abs);
+      if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return rel;
+    } catch {
+      // Keep looking.
+    }
+  }
+  return "";
+}
+
+function missingAssetFallback(safe: string): { type: string; body: Buffer } | null {
+  const ext = path.extname(safe).toLowerCase();
+  if (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp" || ext === ".gif") {
+    return { type: "image/png", body: towelStill("reference") };
+  }
+  if (ext === ".mp4" || ext === ".webm") {
+    try {
+      return { type: "video/mp4", body: readFileSync(seamClipPath()) };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function defaultView(): GuidedSampleView {
+  return {
+    revision: "",
+    builtRevision: "",
+    older: false,
+    sections: [defaultSection("hero"), defaultSection("shop"), defaultSection("visit")],
+    seams: [defaultSeam("hero", "shop"), defaultSeam("shop", "visit")],
+    motionPreset: "cinematic-dolly",
+    motionLabel: "Cinematic Camera Dolly & Depth Pull",
+  };
+}
+
+function defaultSection(id: string): GuidedSectionView {
+  const layout = id === "hero" ? HERO_LAYOUTS[0] : null;
+  return {
+    id,
+    title: id === "hero" ? "Hero" : id === "shop" ? "Shop" : "Visit",
+    approvedFile: "",
+    digest: "",
+    variant: 1,
+    tweak: false,
+    editNote: "",
+    editKind: "none",
+    layout: layout?.layout ?? "stack",
+    crop: layout?.crop ?? "left",
+    tone: layout?.tone ?? "cream",
+    kicker: layout?.kicker ?? id,
+    imageRel: `assets/${id}.png`,
+    heading: id === "hero" ? "Mostly Towels" : id === "shop" ? "The shelf keeps the same cloth" : "Take a towel and stay dry",
+    body: sectionBody(id, false, ""),
+  };
+}
+
+function defaultSeam(from: string, to: string): GuidedSeamView {
+  return {
+    from,
+    to,
+    kind: "none",
+    preset: "cinematic-dolly",
+    presetLabel: "Cinematic Camera Dolly & Depth Pull",
+    clipRel: `seams/${from}-${to}.mp4`,
+    stillRel: `assets/${from}.png`,
+  };
+}
+
+function heroTone(tone: string): string {
+  if (tone === "ink") return "#2a2018";
+  if (tone === "warm") return "#bc8450";
+  if (tone === "paper") return "#c4a07a";
+  return "#a87a4e";
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function readdirSafe(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
   }
 }

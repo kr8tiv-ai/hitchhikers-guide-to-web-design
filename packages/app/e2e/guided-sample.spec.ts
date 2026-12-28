@@ -62,7 +62,7 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     const shop = page.locator('[data-scene-section="shop"]');
     await expect(shop.locator("[data-scene-option]")).toHaveCount(1);
     const visit = page.locator('[data-scene-section="visit"]');
-    await expect(visit.locator("[data-scene-option]")).toHaveCount(1);
+    await expect(visit.locator("[data-scene-option]")).toHaveCount(0);
     await shop.locator('[data-tweak-option] input[name="candidate"]').first().check();
     await shop.locator('textarea[name="changes"]').fill("warmer rim light and cleaner headline space");
     await shop.getByRole("button", { name: "Tweak this option" }).click();
@@ -74,6 +74,8 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     await tweak.getByRole("button", { name: "Use this scene" }).click();
     await expect(page.locator('[data-scene-section="shop"] [data-scene-status]')).toHaveText("Approved");
 
+    await page.locator("[data-blueprint-next]").getByRole("button", { name: "Draw Visit" }).click();
+    await expect(visit.locator("[data-scene-option]")).toHaveCount(1);
     await visit.locator('[data-scene-option] input[name="candidate"]').first().check();
     await visit.getByRole("button", { name: "Use this scene" }).click();
     await expect(page.locator('[data-scene-section="visit"] [data-scene-status]')).toHaveText("Approved");
@@ -82,10 +84,12 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     const firstSeam = page.locator('[data-seam="hero-shop"]');
     await expect(firstSeam.locator("[data-transition-option]")).toHaveCount(1);
     const secondSeam = page.locator('[data-seam="shop-visit"]');
-    await expect(secondSeam.locator("[data-transition-option]")).toHaveCount(1);
+    await expect(secondSeam.locator("[data-transition-option]")).toHaveCount(0);
     await firstSeam.locator('[data-transition-option] input[name="candidate"]').first().check();
     await firstSeam.getByRole("button", { name: "Use this transition" }).click();
     await expect(page.locator('[data-seam="hero-shop"] [data-seam-status]')).toHaveText("Approved");
+    await page.locator("[data-blueprint-next]").getByRole("button", { name: "Draw shop to visit" }).click();
+    await expect(secondSeam.locator("[data-transition-option]")).toHaveCount(1);
     await secondSeam.locator('[data-transition-option] input[name="candidate"]').first().check();
     await secondSeam.getByRole("button", { name: "Use this transition" }).click();
     await expect(page.locator('[data-seam="shop-visit"] [data-seam-status]')).toHaveText("Approved");
@@ -95,14 +99,21 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     await expect.poll(() => existsSync(path.join(sample, "dist", "index.html")), { timeout: 20_000 }).toBe(true);
     await expect(page.locator("[data-guided-preview]")).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-guided-compare="hero"] [data-side-by-side="hero"]')).toBeVisible();
-    await expect(page.locator('[data-guided-compare="hero"] img')).toHaveCount(2);
+    await expect(page.locator("[data-guided-preview]")).toContainText(/Illustrative comparison|Open live preview/);
+    await expect(page.locator("[data-guided-preview]")).toContainText(/simulated/i);
+    await expect(page.locator('[data-guided-compare="hero"] figcaption', { hasText: "Built section" })).toHaveCount(0);
 
     const frame = page.frameLocator("[data-guided-preview-frame]");
     await expect(frame.getByRole("heading", { name: "Mostly Towels" })).toBeVisible();
+    await expect(frame.locator("#shop")).toContainText(/warmer rim light|tweak/i);
     await frame.getByRole("button", { name: "Visit hours" }).click();
     await expect(frame.locator("#visit-panel")).toBeVisible();
     await frame.getByRole("link", { name: "Shop" }).click();
     await expect(frame.locator("#shop")).toBeVisible();
+    await page.keyboard.press("Tab");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(frame.getByRole("heading", { name: "Mostly Towels" })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(`${root}/guided-sample/preview/`);
     await expect(page.getByRole("heading", { name: "Mostly Towels" })).toBeVisible();
