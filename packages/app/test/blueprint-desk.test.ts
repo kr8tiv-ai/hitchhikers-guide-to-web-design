@@ -45,6 +45,9 @@ test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   assert.match(html, /Total outputs: 6/);
   assert.match(html, /\$0 API cost \(Grok subscription\)/);
   assert.match(html, /data-blueprint-next/);
+  assert.match(html, /hh-blueprint-next/);
+  assert.match(html, /hh-lineup/);
+  assert.match(html, /hh-preflight/);
   assert.match(html, /Next: Draw hero options/);
   assert.match(html, /Keep consistent animations/);
   assert.match(html, /Use different animations per seam/);
@@ -234,6 +237,7 @@ test("a compare pause shows the owner review, side-by-side pictures, and a targe
   assert.doesNotMatch(html, /The built sections match the locked blueprints/);
   assert.match(html, /qa%2Fcompare%2F004%2Fhero-desktop-shot.png/);
   assert.match(html, /data-side-by-side="hero"/);
+  assert.match(html, /hh-compare-pair/);
   assert.match(html, /Approved blueprint/);
   assert.match(html, /Built section/);
   assert.match(html, /Repair this section/);
