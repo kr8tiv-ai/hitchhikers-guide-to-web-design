@@ -1091,8 +1091,7 @@ textarea {
 
 .hh-scene-options,
 .hh-seam-options,
-.hh-compare-pair,
-.hh-tweak-preview__pair {
+.hh-compare-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);

@@ -103,6 +103,18 @@ test("the blueprint desk picks a scene thumbnail and shows a before and after tw
     await expect(hero.locator("[data-tweak-preview]")).toContainText("Before");
     await expect(hero.locator("[data-tweak-preview]")).toContainText("After");
     await expect(hero.locator("[data-tweak-preview] img")).toHaveCount(2);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktopBefore = await hero.locator("[data-tweak-preview] figure").nth(0).boundingBox();
+    const desktopAfter = await hero.locator("[data-tweak-preview] figure").nth(1).boundingBox();
+    expect(desktopBefore).not.toBeNull();
+    expect(desktopAfter).not.toBeNull();
+    expect(desktopAfter!.x).toBeGreaterThan(desktopBefore!.x + 40);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileBefore = await hero.locator("[data-tweak-preview] figure").nth(0).boundingBox();
+    const mobileAfter = await hero.locator("[data-tweak-preview] figure").nth(1).boundingBox();
+    expect(mobileBefore).not.toBeNull();
+    expect(mobileAfter).not.toBeNull();
+    expect(mobileAfter!.y).toBeGreaterThan(mobileBefore!.y + 40);
     await expect(hero.locator("[data-tweak-note]")).toContainText("warmer rim light and cleaner headline space");
     await expect(hero.getByRole("button", { name: "Use this scene" }).last()).toBeVisible();
     await expect(hero.locator("[data-scene-tweak]")).toContainText("$0 API cost (Grok subscription)");

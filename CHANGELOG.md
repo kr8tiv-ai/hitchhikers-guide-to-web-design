@@ -11,7 +11,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ### Added
 
-- Spec 024 cleaned up the desk UI after a read-only pass over the studio, blueprint, seam, compare, and Mostly Towels screens. The blueprint desk uses the wide board, scene and seam options sit in a comparison grid, compare pairs sit side by side, and the guided sample has a step rail. None of the seven candidate UI libraries were adopted. The subscription-first Grok CLI and Grok Imagine base is unchanged.
+- Spec 024 cleaned up the desk UI after a read-only pass over the studio, blueprint, seam, compare, and Mostly Towels screens. The blueprint desk uses the wide board, scene and seam options sit in a comparison grid, compare pairs sit side by side, and the guided sample has a step rail. A tweak's before-and-after preview keeps its desktop side-by-side layout. None of the seven candidate UI libraries were adopted. The subscription-first Grok CLI and Grok Imagine base is unchanged.
 - Spec 023 inspected [open-gsd/gsd-core](https://github.com/open-gsd/gsd-core) at 1.26.0 and the `next` branch. No orchestration change was imported. The README now describes the finished V1 workflow, including the subscription-first Grok CLI and Grok Imagine base, Quick, Studio, and Cinematic, visual identity, production layers, consistent or per-seam transitions, reversible visual edits, bounded compare, mobile choreography, the Mostly Towels guided sample, and [ATTRIBUTION.md](ATTRIBUTION.md).
 
 
