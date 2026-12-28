@@ -41,6 +41,7 @@ export function readProjectSession(
       return null;
     }
   }
+  if (mime.startsWith("multipart/")) return multipartField(raw, PROJECT_SESSION_FIELD);
   if (mime === "application/x-www-form-urlencoded" || raw.includes("=")) {
     return new URLSearchParams(raw).get(PROJECT_SESSION_FIELD);
   }
@@ -65,15 +66,20 @@ export function stampProjectSession(html: string, session: string): string {
     if (/\bname\s*=\s*(["']?)projectSession\1/i.test(full)) return full;
     return `${full}<input type="hidden" name="projectSession" value="${session}" />`;
   });
-  page = page.replace(
-    /((?:action|href)=["'][^"']*[?&]csrf=[^"'&]*)(["'])/gi,
-    (full, url: string, quote: string) => {
-      if (url.includes("projectSession=")) return full;
-      const join = url.includes("&amp;") || url.includes("?") ? "&amp;" : "&";
-      return `${url}${join}projectSession=${session}${quote}`;
-    },
-  );
+  page = page.replace(/((?:action|href)=["'])([^"']*)(["'])/gi, (full, prefix: string, url: string, quote: string) => {
+    if (!/[?&](?:amp;)?csrf=/.test(url)) return full;
+    if (url.includes("projectSession=")) return full;
+    const join = url.includes("?") ? (url.includes("&amp;") ? "&amp;" : "&") : "?";
+    return `${prefix}${url}${join}projectSession=${session}${quote}`;
+  });
   return page;
+}
+
+function multipartField(raw: string, name: string): string | null {
+  const pattern = new RegExp(`name="${name}"\\r?\\n\\r?\\n([^\\r\\n]*)`);
+  const match = pattern.exec(raw);
+  const value = match?.[1]?.trim() ?? "";
+  return value === "" ? null : value;
 }
 
 function queryValue(rawUrl: string, name: string): string | null {

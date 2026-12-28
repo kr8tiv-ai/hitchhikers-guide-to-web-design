@@ -28,6 +28,7 @@ test("guided sample forms do not carry a hidden spend confirmation", () => {
     assert.match(html, /Draw hero options|Continue to Imagine|Mostly Towels/);
     assert.equal(/<input[^>]*type="hidden"[^>]*name="confirm"/.test(html), false);
     assert.equal(html.includes('name="confirm" value="yes"'), false);
+    assert.equal(html.includes('name="paidConfirm"'), false);
   } finally {
     if (previous === undefined) delete process.env.HH_E2E_PROJECT;
     else process.env.HH_E2E_PROJECT = previous;

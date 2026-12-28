@@ -624,9 +624,10 @@ export async function createDeskApp(opts: {
         return;
       }
       const projectDir = activeDir;
+      const boundSession = projectSession;
       deskSessions.set(req, {
-        session: () => projectSession,
-        dir: () => activeDir,
+        session: () => boundSession,
+        dir: () => projectDir,
       });
       if (method === "POST") {
         if (holding && !pathname.startsWith("/api/project/")) {
@@ -2073,15 +2074,15 @@ async function handleReferenceUpload(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
-  if (!projectSessionOk(req, "", "")) {
+  const body = await readUploadBody(req, res);
+  if (body === null) return;
+  const type = headerOne(req.headers["content-type"]);
+  if (!projectSessionOk(req, body.toString("utf8"), type)) {
     refuseStaleProject(req, res, true);
     return;
   }
   projectDir = liveProjectDir(req, projectDir);
   const kind = queryValue(req.url ?? "", "kind");
-  const body = await readUploadBody(req, res);
-  if (body === null) return;
-  const type = headerOne(req.headers["content-type"]);
   const part = parseMultipart(body, type);
   if ("error" in part) {
     sendJson(req, res, 400, { error: part.error });
@@ -2113,7 +2114,10 @@ async function handleCompUpload(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
-  if (!projectSessionOk(req, "", "")) {
+  const body = await readUploadBody(req, res);
+  if (body === null) return;
+  const type = headerOne(req.headers["content-type"]);
+  if (!projectSessionOk(req, body.toString("utf8"), type)) {
     refuseStaleProject(req, res, true);
     return;
   }
@@ -2124,9 +2128,6 @@ async function handleCompUpload(
     dropRequest(req);
     return;
   }
-  const body = await readUploadBody(req, res);
-  if (body === null) return;
-  const type = headerOne(req.headers["content-type"]);
   const part = parseMultipart(body, type);
   if ("error" in part) {
     sendJson(req, res, 400, { error: part.error });
@@ -2160,14 +2161,14 @@ async function handleBlueprintUpload(
     sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
     return;
   }
-  if (!projectSessionOk(req, "", "")) {
+  const body = await readUploadBody(req, res);
+  if (body === null) return;
+  const type = headerOne(req.headers["content-type"]);
+  if (!projectSessionOk(req, body.toString("utf8"), type)) {
     refuseStaleProject(req, res, true);
     return;
   }
   projectDir = liveProjectDir(req, projectDir);
-  const body = await readUploadBody(req, res);
-  if (body === null) return;
-  const type = headerOne(req.headers["content-type"]);
   const parsed = parseMultipartForm(body, type);
   if ("error" in parsed) {
     sendJson(req, res, 400, { error: parsed.error });

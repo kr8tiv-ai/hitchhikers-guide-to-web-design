@@ -62,7 +62,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
 
 function renderNextAction(projectDir: string, csrf: string, guided = false): string {
   const next = blueprintNextAction(projectDir);
-  const button = nextActionButton(next.stage, csrf, next.label, guided);
+  const button = nextActionButton(projectDir, next.stage, csrf, next.label, guided);
   return `<div class="hh-blueprint-next" data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
       <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
       <p>${escapeHtml(next.detail)}</p>
@@ -70,12 +70,13 @@ function renderNextAction(projectDir: string, csrf: string, guided = false): str
     </div>`;
 }
 
-function nextActionButton(stage: string, csrf: string, label: string, guided = false): string {
+function nextActionButton(projectDir: string, stage: string, csrf: string, label: string, guided = false): string {
   if (stage === "imagine") {
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-next" />
         ${guided ? "" : `<label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>`}
+        ${guided ? "" : paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
       </form>`;
   }
@@ -440,6 +441,7 @@ function renderScenes(
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scenes-generate" />
         ${spendConfirm(projectDir, "I confirm this spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">${batchLabel}</button>
       </form>
       <form method="post" action="/approve">
@@ -447,6 +449,7 @@ function renderScenes(
         <input type="hidden" name="action" value="scenes-generate" />
         <input type="hidden" name="explore" value="yes" />
         ${spendConfirm(projectDir, "I confirm this spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
       ${blocks}
@@ -486,6 +489,7 @@ function renderSceneSection(
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
         <p>${escapeHtml(sceneCostLine(projectDir, quote?.usd ?? 0, quote?.lines ?? []))}</p>
         ${spendConfirm(projectDir, "I confirm this section spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this section</button>
       </form>
       <form method="post" action="/approve">
@@ -495,6 +499,7 @@ function renderSceneSection(
         <input type="hidden" name="explore" value="yes" />
         <p>${escapeHtml(sceneCostLine(projectDir, exploreQuote?.usd ?? 0, exploreQuote?.lines ?? []))}</p>
         ${spendConfirm(projectDir, "I confirm this section spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>`;
   const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=scene&section=${encodeURIComponent(section.id)}`;
@@ -545,7 +550,7 @@ function renderProductionLayers(projectDir: string, csrf: string, token: string,
   const cost = isGuidedSampleProject(projectDir)
     ? "$0, no credentials required"
     : paidApiOptedIn(projectDir)
-      ? "Estimated API cost applies if the signed-in CLI cannot draw."
+      ? "Estimated API cost applies only after you choose paid API generation."
       : "$0 API cost (Grok subscription)";
   return `<details class="hh-production-layers" data-production-layers="${escapeHtml(sectionId)}">
         <summary>Production layers</summary>
@@ -559,6 +564,7 @@ function renderProductionLayers(projectDir: string, csrf: string, token: string,
           <label><input type="checkbox" name="ambient" value="yes"${ambient ? " checked" : ""} /> Ambient video</label>
           <p>${escapeHtml(cost)}</p>
           ${spendConfirm(projectDir, "I confirm this ambient spend")}
+          ${paidConfirmBox(projectDir)}
           <button class="hh-btn hh-btn--secondary" type="submit">Save layers</button>
         </form>
         ${ambientFile === "" ? "" : `<p data-ambient-file="${escapeHtml(ambientFile)}">Ambient clip: ${escapeHtml(ambientFile)}</p>`}
@@ -610,6 +616,7 @@ function renderSceneTweak(
             ? ""
             : `<label><input type="checkbox" name="confirm" value="yes"${empty ? " disabled" : ""} /> I confirm this tweak spend</label>`
         }
+        ${paidConfirmBox(projectDir, empty)}
         <button class="hh-btn hh-btn--secondary" type="submit"${empty ? " disabled" : ""}>Tweak this option</button>
       </form>`;
 }
@@ -661,6 +668,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
           </select>
         </label>
         ${spendConfirm(projectDir, "I confirm this spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Draw ${doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick"} transitions</button>
       </form>
       <form method="post" action="/approve">
@@ -668,6 +676,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
         <input type="hidden" name="action" value="transitions-generate" />
         <input type="hidden" name="explore" value="yes" />
         ${spendConfirm(projectDir, "I confirm this spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more transitions</button>
       </form>
       ${blocks}
@@ -704,6 +713,7 @@ function renderSeam(
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <p>${escapeHtml(seamCostLine(projectDir, seam.from, seam.to))}</p>
         ${spendConfirm(projectDir, "I confirm this seam spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this seam</button>
       </form>
       <form method="post" action="/approve">
@@ -714,6 +724,7 @@ function renderSeam(
         <input type="hidden" name="explore" value="yes" />
         <p>${escapeHtml(seamCostLine(projectDir, seam.from, seam.to, true))}</p>
         ${spendConfirm(projectDir, "I confirm this seam spend")}
+        ${paidConfirmBox(projectDir)}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
       <form method="post" action="/approve">
@@ -834,6 +845,11 @@ function imagineConnectionLine(projectDir: string): string {
 function spendConfirm(projectDir: string, label: string): string {
   if (isGuidedSampleProject(projectDir)) return "";
   return `<label><input type="checkbox" name="confirm" value="yes" /> ${label}</label>`;
+}
+
+function paidConfirmBox(projectDir: string, disabled = false): string {
+  if (isGuidedSampleProject(projectDir) || !paidApiOptedIn(projectDir)) return "";
+  return `<label><input type="checkbox" name="paidConfirm" value="yes"${disabled ? " disabled" : ""} /> I confirm this paid API spend</label>`;
 }
 
 function renderPaidChoice(projectDir: string, csrf: string): string {

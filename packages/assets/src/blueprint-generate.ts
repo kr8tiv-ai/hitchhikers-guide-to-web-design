@@ -1137,7 +1137,8 @@ function paidOperation(deps: BlueprintGenerateDeps, paidProvider: boolean): bool
   if (!paidProvider) return false;
   if (deps.paidConfirmed === true) return true;
   // A paid-only connection treats the existing spend yes as the paid confirmation.
-  return deps.confirmed === true && deps.spawn === undefined && deps.paidConfirmed !== false;
+  if (deps.confirmed === true && deps.spawn === undefined && deps.paidConfirmed !== false) return true;
+  throw new BlueprintError("Confirm paid API generation for this draw. That choice is a new confirmation.");
 }
 
 function readDesign(projectDir: string): string {

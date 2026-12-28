@@ -223,6 +223,30 @@ test("unsupported last-frame, browser hand-back, and CLI success never cross pro
   }
 });
 
+test("declining paid generation does not run the paid provider as a free call", async () => {
+  const dir = tempDir();
+  try {
+    project(dir, 0);
+    const posts = { count: 0 };
+    await assert.rejects(
+      () =>
+        generateSceneBatch(dir, {
+          confirmed: true,
+          paidConfirmed: false,
+          sectionId: "hero",
+          fetchImpl: countingFetch(posts),
+          key: KEY,
+          env: { XAI_API_KEY: KEY },
+        }),
+      /paid API|confirmation/i,
+    );
+    assert.equal(posts.count, 0);
+    await assertIdleLedger(dir);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("a saved key with api off stays unused when the CLI fails", async () => {
   const dir = tempDir();
   try {
