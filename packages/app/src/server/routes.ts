@@ -5329,7 +5329,7 @@ const SKETCH_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
 };
 
-/** Serves one file from the project's reference folder. Anything else is the same 404. */
+/** Serves one file from the project's reference folder or a compare artifact. Anything else is the same 404. */
 async function sendSketch(
   req: IncomingMessage,
   res: ServerResponse,
@@ -5357,6 +5357,13 @@ async function sketchBytes(
     const rest = rel.slice("references/".length);
     if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest) || rest.includes("/")) return null;
     const bytes = await readInside(path.join(projectDir, "references"), rest);
+    if (bytes === null) return null;
+    return { type, bytes };
+  }
+  if (rel.startsWith("qa/compare/") && !rel.includes("//")) {
+    const rest = rel.slice("qa/compare/".length);
+    if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest)) return null;
+    const bytes = await readInside(path.join(projectDir, "qa", "compare"), rest);
     if (bytes === null) return null;
     return { type, bytes };
   }

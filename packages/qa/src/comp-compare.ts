@@ -57,6 +57,8 @@ export interface MotionRecordRequest {
   url: string;
   seconds: number;
   band?: { y: number; height: number };
+  sectionId?: string;
+  toSectionId?: string;
   longHeight: number;
   outDir: string;
   timeoutMs: number;
@@ -475,6 +477,18 @@ const SCROLL_SOURCE = `return (async () => {
     start = Math.min(maxScroll, Math.max(0, arg.band.y * scale));
     end = Math.min(maxScroll, Math.max(start, (arg.band.y + arg.band.height) * scale - view));
   }
+  const findSection = function (id) {
+    if (!id) return null;
+    return document.querySelector("#" + CSS.escape(id) + ", [data-section='" + String(id).replace(/'/g, "") + "'], section[id='" + String(id).replace(/'/g, "") + "']");
+  };
+  const fromEl = findSection(arg.sectionId);
+  const toEl = findSection(arg.toSectionId);
+  if (fromEl) {
+    const fromTop = fromEl.getBoundingClientRect().top + window.scrollY;
+    const toTop = toEl ? toEl.getBoundingClientRect().top + window.scrollY : fromTop + fromEl.offsetHeight;
+    start = Math.min(maxScroll, Math.max(0, fromTop));
+    end = Math.min(maxScroll, Math.max(start, toTop));
+  }
   const seconds = Math.max(1, Math.min(10, arg.seconds || 6));
   const steps = reduce ? 1 : Math.max(8, Math.round(seconds * 12));
   const wait = reduce ? 0 : Math.round((seconds * 1000) / steps);
@@ -747,6 +761,8 @@ export async function shootBuiltView(req: ShootRequest): Promise<{ width: number
 const scroll = new Function("arg", SCROLL_SOURCE) as (arg: {
   seconds: number;
   band: { y: number; height: number } | null;
+  sectionId: string;
+  toSectionId: string;
   longHeight: number;
 }) => Promise<void>;
 
@@ -832,6 +848,8 @@ export async function recordSectionMotion(req: MotionRecordRequest): Promise<{ v
       await page.evaluate(scroll, {
         seconds: req.seconds,
         band: req.band ?? null,
+        sectionId: req.sectionId?.trim() ?? "",
+        toSectionId: req.toSectionId?.trim() ?? "",
         longHeight: req.longHeight,
       });
       const video = page.video();

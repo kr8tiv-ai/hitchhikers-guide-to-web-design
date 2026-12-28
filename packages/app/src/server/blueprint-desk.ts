@@ -4,7 +4,7 @@
  * until the owner picks.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   TRANSITION_PRESETS,
@@ -225,17 +225,20 @@ function renderCompareReview(
   const pause = readQueuePause(projectDir);
   const reports = listCompareReports(projectDir);
   if (pause?.reason !== "comp-mismatch" && reports.length === 0) return "";
-  const latest = reports[0];
+  const pausedId = pause?.reason === "comp-mismatch" ? pausedPromptId(projectDir) : "";
+  const latest =
+    (pausedId === "" ? undefined : reports.find((report) => report.promptId === pausedId)) ?? reports[0];
   const summary =
     pause?.reason === "comp-mismatch"
       ? latest?.ownerReview ?? "The built page does not match the locked blueprint. Review the side-by-side pictures."
       : latest?.ownerReview ?? "";
+  const promptId = latest?.promptId ?? pausedId;
   const pairs = doc.sections
     .filter((section) => sceneApprovalHolds(projectDir, section) && section.approved !== undefined)
     .map((section) => {
       const approved = section.approved?.file ?? "";
-      const shot = findBuiltShot(projectDir, section.id);
-      const composite = findComposite(projectDir, section.id);
+      const shot = findBuiltShot(projectDir, section.id, promptId);
+      const composite = findComposite(projectDir, section.id, promptId);
       return `<article data-compare-section="${escapeHtml(section.id)}">
         <h4>${escapeHtml(section.title)}</h4>
         <div class="hh-compare-pair" data-side-by-side="${escapeHtml(section.id)}">
@@ -315,17 +318,39 @@ function readQueuePause(projectDir: string): { reason?: string } | null {
   }
 }
 
+function pausedPromptId(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "queue.json");
+  if (!existsSync(file)) return "";
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+      items?: Array<{ id?: string; status?: string }>;
+    };
+    const paused = raw.items?.find((item) => item.status === "paused" && typeof item.id === "string");
+    return paused?.id ?? "";
+  } catch {
+    return "";
+  }
+}
+
 function listCompareReports(projectDir: string): Array<NonNullable<ReturnType<typeof readBlueprintCompareReport>>> {
   const dir = path.join(projectDir, ".hitchhiker", "qa");
   if (!existsSync(dir)) return [];
-  const found: Array<NonNullable<ReturnType<typeof readBlueprintCompareReport>>> = [];
+  const found: Array<{ report: NonNullable<ReturnType<typeof readBlueprintCompareReport>>; mtime: number }> = [];
   for (const name of readdirSafe(dir)) {
     const match = /^blueprint-compare-(.+)\.json$/.exec(name);
     if (match?.[1] === undefined) continue;
     const report = readBlueprintCompareReport(projectDir, match[1]);
-    if (report !== null) found.push(report);
+    if (report === null) continue;
+    let mtime = 0;
+    try {
+      mtime = statSync(path.join(dir, name)).mtimeMs;
+    } catch {
+      mtime = 0;
+    }
+    found.push({ report, mtime });
   }
-  return found;
+  found.sort((left, right) => right.mtime - left.mtime || right.report.promptId.localeCompare(left.report.promptId));
+  return found.map((item) => item.report);
 }
 
 function readdirSafe(dir: string): string[] {
@@ -336,21 +361,24 @@ function readdirSafe(dir: string): string[] {
   }
 }
 
-function findBuiltShot(projectDir: string, sectionId: string): string {
-  const root = path.join(projectDir, "qa", "compare");
-  if (!existsSync(root)) return "";
-  for (const promptId of readdirSafe(root)) {
-    const rel = `qa/compare/${promptId}/${sectionId}-desktop-shot.png`;
-    if (existsSync(path.join(projectDir, rel))) return rel;
-  }
-  return "";
+function findBuiltShot(projectDir: string, sectionId: string, promptId = ""): string {
+  return findCompareFile(projectDir, sectionId, promptId, `${sectionId}-desktop-shot.png`);
 }
 
-function findComposite(projectDir: string, sectionId: string): string {
+function findComposite(projectDir: string, sectionId: string, promptId = ""): string {
+  return findCompareFile(projectDir, sectionId, promptId, `${sectionId}-desktop.jpg`);
+}
+
+function findCompareFile(projectDir: string, sectionId: string, promptId: string, fileName: string): string {
+  if (sectionId === "") return "";
+  if (promptId !== "") {
+    const preferred = `qa/compare/${promptId}/${fileName}`;
+    if (existsSync(path.join(projectDir, preferred))) return preferred;
+  }
   const root = path.join(projectDir, "qa", "compare");
   if (!existsSync(root)) return "";
-  for (const promptId of readdirSafe(root)) {
-    const rel = `qa/compare/${promptId}/${sectionId}-desktop.jpg`;
+  for (const folder of readdirSafe(root)) {
+    const rel = `qa/compare/${folder}/${fileName}`;
     if (existsSync(path.join(projectDir, rel))) return rel;
   }
   return "";

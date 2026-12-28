@@ -27,7 +27,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 - A hero swap or revert rewrites `.hitchhiker/visual-identity.json` and marks later sections stale. Each scene and seam keeps an approval history with Revert to previous version.
 - Blueprint Desk shows one next action, a Transition Motion Style selector, and agency seam presets. Export writes motion grammar into `spec/DESIGN.md` and `spec/STACK.md`, checks locked hashes, and rewrites only changed prompts.
 - [ATTRIBUTION.md](ATTRIBUTION.md) credits Hallmark, Impeccable, Taste Skill, Emil Kowalski's Skills, Jakub Krehel's Skills, and Google DESIGN.md.
-- Built sections compare against locked scene and seam blueprints across composition, spacing, typography, lighting, colour, motion, and responsiveness. A miss repairs only the failing section, at most `design.compare.maxRepairRounds` times, then pauses for owner review with the side-by-side composite and `.hitchhiker/qa/blueprint-compare-<promptId>.json`.
+- Built sections compare against locked scene and seam blueprints across composition, spacing, typography, lighting, colour, motion, and responsiveness. A miss repairs only the failing section, at most `design.compare.maxRepairRounds` times, then pauses for owner review with the side-by-side composite and `.hitchhiker/qa/blueprint-compare-<promptId>.json`. Setup prompts skip that compare. Typography reads the rendered section. Seam recordings stay on the named transition. The desk shows the paused prompt's report and serves the compare pictures.
 
 ## 0.1.0
 

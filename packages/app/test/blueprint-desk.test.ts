@@ -13,6 +13,8 @@ import {
   writeSectionLineup,
 } from "@hitchhiker/engine";
 import { renderBlueprintDesk } from "../src/server/blueprint-desk.ts";
+import { startServer, type ServerHandle } from "../src/server/server.ts";
+import { removeTempDir } from "./remove-temp.ts";
 
 test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-"));
@@ -194,32 +196,71 @@ test("a compare pause shows the owner review, side-by-side pictures, and a targe
   approveScene(dir, "hero", uploaded.file, "2026-12-27T12:00:00.000Z");
   writeFileSync(
     path.join(dir, ".hitchhiker", "queue.json"),
-    `${JSON.stringify({ items: [{ id: "003", kind: "build", status: "paused" }], pause: { at: "2026-12-28T12:00:00.000Z", after: "", reason: "comp-mismatch" } }, null, 2)}\n`,
+    `${JSON.stringify({ items: [{ id: "003", kind: "build", status: "passed" }, { id: "004", kind: "build", status: "paused" }], pause: { at: "2026-12-28T12:00:00.000Z", after: "003", reason: "comp-mismatch" } }, null, 2)}\n`,
   );
   writeFileSync(
     path.join(dir, ".hitchhiker", "qa", "blueprint-compare-003.json"),
     `${JSON.stringify({
       promptId: "003",
+      clean: true,
+      repairRounds: 0,
+      dimensions: { composition: "pass", spacing: "pass", typography: "pass", lighting: "pass", color: "pass", motion: "pass", responsiveness: "pass" },
+      faults: [],
+      composites: [],
+      identity: null,
+      ownerReview: "The built sections match the locked blueprints.",
+    }, null, 2)}\n`,
+  );
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "qa", "blueprint-compare-004.json"),
+    `${JSON.stringify({
+      promptId: "004",
       clean: false,
       repairRounds: 2,
       dimensions: { composition: "fail", spacing: "pass", typography: "pass", lighting: "pass", color: "fail", motion: "pass", responsiveness: "fail" },
       faults: [],
-      composites: ["qa/compare/003/hero-desktop.jpg"],
+      composites: ["qa/compare/004/hero-desktop.jpg"],
       identity: null,
       ownerReview: "The built page does not match the locked blueprint. Failing dimensions: color, composition, responsiveness.",
     }, null, 2)}\n`,
   );
-  mkdirSync(path.join(dir, "qa", "compare", "003"), { recursive: true });
-  writeFileSync(path.join(dir, "qa", "compare", "003", "hero-desktop-shot.png"), Buffer.from("shot"));
-  writeFileSync(path.join(dir, "qa", "compare", "003", "hero-desktop.jpg"), Buffer.from("pair"));
+  mkdirSync(path.join(dir, "qa", "compare", "004"), { recursive: true });
+  writeFileSync(path.join(dir, "qa", "compare", "004", "hero-desktop-shot.png"), Buffer.from("shot"));
+  writeFileSync(path.join(dir, "qa", "compare", "004", "hero-desktop.jpg"), Buffer.from("pair"));
   const html = renderBlueprintDesk(dir, "token");
   assert.match(html, /data-blueprint-compare/);
   assert.match(html, /data-comp-mismatch/);
   assert.match(html, /does not match the locked blueprint/);
+  assert.doesNotMatch(html, /The built sections match the locked blueprints/);
+  assert.match(html, /qa%2Fcompare%2F004%2Fhero-desktop-shot.png/);
   assert.match(html, /data-side-by-side="hero"/);
   assert.match(html, /Approved blueprint/);
   assert.match(html, /Built section/);
   assert.match(html, /Repair this section/);
   assert.match(html, /blueprint-section-repair/);
   assert.match(html, /composition/);
+});
+
+test("the desk serves compare screenshots and refuses a path that leaves that folder", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-shot-"));
+  let handle: ServerHandle | undefined;
+  try {
+    mkdirSync(path.join(dir, "qa", "compare", "004"), { recursive: true });
+    writeFileSync(path.join(dir, "qa", "compare", "004", "hero-desktop-shot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    writeFileSync(path.join(dir, "secret.txt"), "TOP-SECRET\n");
+    handle = await startServer({ projectDir: dir, open: false });
+    const ok = await fetch(
+      `http://127.0.0.1:${handle.port}/desk/sketch?file=${encodeURIComponent("qa/compare/004/hero-desktop-shot.png")}`,
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("content-type"), "image/png");
+    const refused = await fetch(
+      `http://127.0.0.1:${handle.port}/desk/sketch?file=${encodeURIComponent("qa/compare/../secret.txt")}`,
+    );
+    assert.equal(refused.status, 404);
+    assert.equal((await refused.text()).includes("TOP-SECRET"), false);
+  } finally {
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
 });

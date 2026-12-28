@@ -10,10 +10,13 @@ import { test } from "node:test";
 import {
   addSceneCandidateBytes,
   approveScene,
+  approveTransition,
   loadQueue,
   readBlueprintCompareReport,
+  recordSeamCandidates,
   runCompGate,
   saveQueue,
+  transitionCandidateRel,
   writeDesignLock,
   writeSectionLineup,
   type CompFixTurn,
@@ -204,6 +207,132 @@ test("a palette, layout, and responsiveness miss repairs on round 1, then pauses
       ownerReview: string;
     };
     assert.match(saved.ownerReview, /owner|Review|blueprint/i);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a setup prompt skips even when locked scenes exist", async () => {
+  const dir = tempDir();
+  lockHero(dir);
+  mkdirSync(path.join(dir, ".hitchhiker", "prompts"), { recursive: true });
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "prompts", "001.md"),
+    ["# Set up the project", "", "## Task", "", "Requirements: REQ-STACK", "", "## Notes", "", "Done.", ""].join("\n"),
+    "utf8",
+  );
+  await queueItem(dir, "001");
+  let shots = 0;
+  try {
+    const gate = await runCompGate(dir, "001", null, {
+      preview: async () => ({ url: "http://127.0.0.1:4311/", port: 4311, close: async () => undefined }),
+      shoot: async (req) => {
+        shots += 1;
+        mkdirSync(path.dirname(req.out), { recursive: true });
+        writeFileSync(req.out, PNG);
+        return { width: req.viewport.width, height: req.viewport.height };
+      },
+      compare: async () => cleanScores(),
+      think: async () => ({ faults: [] }),
+    });
+    assert.equal(gate.status, "skipped");
+    assert.equal(shots, 0);
+    assert.equal(readBlueprintCompareReport(dir, "001"), null);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("rendered live text passes typography when the built shell has no words", async () => {
+  const dir = tempDir();
+  lockHero(dir);
+  writeFileSync(path.join(dir, "dist", "index.html"), `<!doctype html><html><body><div id="root"></div></body></html>`, "utf8");
+  writePrompt(dir, "003", "hero");
+  await queueItem(dir, "003");
+  try {
+    const gate = await runCompGate(dir, "003", null, {
+      now: () => new Date(WHEN),
+      preview: async () => ({ url: "http://127.0.0.1:4311/", port: 4311, close: async () => undefined }),
+      shoot: async (req) => {
+        mkdirSync(path.dirname(req.out), { recursive: true });
+        writeFileSync(req.out, PNG);
+        return { width: req.viewport.width, height: req.viewport.height };
+      },
+      compare: async (req) => {
+        mkdirSync(path.dirname(req.out), { recursive: true });
+        writeFileSync(req.out, Buffer.from("sheet"));
+        return cleanScores();
+      },
+      inspectText: async (req) => {
+        assert.equal(req.sectionId, "hero");
+        return { hasLiveText: true, bakedOnly: false };
+      },
+      think: async () => ({ faults: [] }),
+      heroReview: async () => ({ verdict: "ship", findings: [] }),
+    });
+    assert.equal(gate.status, "clean");
+    assert.equal(readBlueprintCompareReport(dir, "003")?.dimensions.typography, "pass");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a locked seam records only that transition", async () => {
+  const dir = tempDir();
+  lockHero(dir);
+  writeSectionLineup(dir, [
+    { id: "hero", title: "Hero", purpose: "Open" },
+    { id: "path", title: "Path", purpose: "Walk" },
+  ]);
+  const pathScene = addSceneCandidateBytes(dir, "path", PNG, ".png");
+  approveScene(dir, "path", pathScene.file, WHEN);
+  const clip = transitionCandidateRel("hero", "path", 1);
+  mkdirSync(path.join(dir, "reference", "transitions", "hero-path"), { recursive: true });
+  writeFileSync(path.join(dir, clip), Buffer.from("clip"));
+  recordSeamCandidates(dir, "hero", "path", [{ file: clip, sha256: "x", prompt: "move" }], "move");
+  approveTransition(dir, "hero", "path", clip, WHEN);
+  writePrompt(dir, "003", "hero");
+  await queueItem(dir, "003");
+  const recorded: Array<{ sectionId?: string; toSectionId?: string }> = [];
+  try {
+    const gate = await runCompGate(dir, "003", null, {
+      now: () => new Date(WHEN),
+      preview: async () => ({ url: "http://127.0.0.1:4311/", port: 4311, close: async () => undefined }),
+      shoot: async (req) => {
+        mkdirSync(path.dirname(req.out), { recursive: true });
+        writeFileSync(req.out, PNG);
+        return { width: req.viewport.width, height: req.viewport.height };
+      },
+      compare: async (req) => {
+        mkdirSync(path.dirname(req.out), { recursive: true });
+        writeFileSync(req.out, Buffer.from("sheet"));
+        return cleanScores();
+      },
+      think: async () => ({ faults: [] }),
+      heroReview: async () => ({ verdict: "ship", findings: [] }),
+      ffmpeg: async () => true,
+      recordMotion: async (req) => {
+        recorded.push(req);
+        mkdirSync(req.outDir, { recursive: true });
+        const video = path.join(req.outDir, "recorded.webm");
+        writeFileSync(video, Buffer.from("video"));
+        return { video };
+      },
+      extractFrames: async (_video, outDir) => {
+        mkdirSync(outDir, { recursive: true });
+        const frame = path.join(outDir, "frame-01.png");
+        writeFileSync(frame, PNG);
+        return [frame];
+      },
+      contactSheet: async (_frames, out) => {
+        mkdirSync(path.dirname(out), { recursive: true });
+        writeFileSync(out, Buffer.from("sheet"));
+      },
+    });
+    assert.equal(gate.status, "clean");
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0]?.sectionId, "hero");
+    assert.equal(recorded[0]?.toSectionId, "path");
   } finally {
     removeTempDir(dir);
   }

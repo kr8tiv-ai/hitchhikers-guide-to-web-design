@@ -157,6 +157,7 @@ export interface CompMotionRequest {
   url: string;
   route: string;
   sectionId?: string;
+  toSectionId?: string;
   seconds: number;
   band?: { y: number; height: number };
   longHeight: number;
@@ -218,6 +219,10 @@ interface BrowserDeps {
   compare: (req: CompCompareRequest) => Promise<CompCompareResult>;
   preview: (projectDir: string) => Promise<CompPreviewSession>;
   recordMotion: (req: CompMotionRequest) => Promise<{ video: string }>;
+  inspectText: (req: { url: string; timeoutMs: number; sectionId?: string }) => Promise<{
+    hasLiveText: boolean;
+    bakedOnly: boolean;
+  }>;
   ffmpeg: () => Promise<boolean>;
   extractFrames: (video: string, outDir: string, count: number, loop?: boolean) => Promise<string[]>;
   begin?: () => Promise<void>;
@@ -544,6 +549,8 @@ async function importBrowserDeps(): Promise<BrowserDeps> {
       url: string;
       seconds: number;
       band?: { y: number; height: number };
+      sectionId?: string;
+      toSectionId?: string;
       longHeight: number;
       outDir: string;
       timeoutMs: number;
@@ -578,11 +585,19 @@ async function importBrowserDeps(): Promise<BrowserDeps> {
         ...(req.identityPalette === undefined ? {} : { identityPalette: req.identityPalette }),
       }),
     preview: (projectDir) => deploy.openPreview({ projectDir, outputDir: path.join(projectDir, "dist") }),
+    inspectText: (req) =>
+      qa.inspectLiveText({
+        url: req.url,
+        timeoutMs: req.timeoutMs,
+        ...(req.sectionId === undefined ? {} : { sectionId: req.sectionId }),
+      }),
     recordMotion: (req) =>
       qa.recordSectionMotion({
         url: req.url,
         seconds: req.seconds,
         ...(req.band === undefined ? {} : { band: req.band }),
+        ...(req.sectionId === undefined ? {} : { sectionId: req.sectionId }),
+        ...(req.toSectionId === undefined ? {} : { toSectionId: req.toSectionId }),
         longHeight: req.longHeight,
         outDir: req.outDir,
         timeoutMs: req.timeoutMs,
@@ -728,6 +743,38 @@ function lockedSeams(projectDir: string, sectionId?: string): LockedSeamTarget[]
     });
   }
   return rows;
+}
+
+function mergeCompareTarget(
+  pageTarget: { route?: string; sectionId?: string } | null,
+  blueprintTarget: { route?: string; sectionId?: string; seam?: string } | null,
+): { route?: string; sectionId?: string; seam?: string } | null {
+  if (blueprintTarget?.sectionId !== undefined && blueprintTarget.sectionId !== "") {
+    return {
+      route: pageTarget?.route ?? blueprintTarget.route ?? "/",
+      sectionId: blueprintTarget.sectionId,
+      ...(blueprintTarget.seam === undefined ? {} : { seam: blueprintTarget.seam }),
+    };
+  }
+  return pageTarget ?? blueprintTarget;
+}
+
+async function inspectSectionText(
+  projectDir: string,
+  url: string,
+  sectionId: string,
+  deps: CompGateDeps,
+  browser: BrowserDeps,
+): Promise<{ hasLiveText: boolean; bakedOnly: boolean }> {
+  if (deps.inspectText !== undefined) return deps.inspectText({ url, sectionId });
+  if (deps.shoot === undefined) {
+    return withTimeout(
+      browser.inspectText({ url, timeoutMs: SHOOT_MS, sectionId }),
+      SHOOT_MS + 2_000,
+      "The live text check timed out.",
+    );
+  }
+  return liveHtmlText(projectDir, sectionId);
 }
 
 function blueprintPromptTarget(projectDir: string, promptId: string): { route?: string; sectionId?: string; seam?: string } | null {
@@ -940,10 +987,7 @@ async function shootBlueprintRound(
         faults.push({ ...fault, sectionId: scene.sectionId, dimension: fault.dimension ?? inferDimension(fault.view, fault.area) });
       }
     }
-    const live =
-      deps.inspectText === undefined
-        ? liveHtmlText(projectDir, scene.sectionId)
-        : await deps.inspectText({ url, sectionId: scene.sectionId });
+    const live = await inspectSectionText(projectDir, url, scene.sectionId, deps, browser);
     if (!live.hasLiveText || live.bakedOnly) {
       faults.push({
         view: "desktop",
@@ -998,6 +1042,7 @@ async function reviewBlueprintMotion(
         url,
         route,
         sectionId: seam.from,
+        toSectionId: seam.to,
         seconds,
         longHeight: LONG_HEIGHT,
         outDir,
@@ -1135,15 +1180,15 @@ export async function runCompGate(
   const floors = loadConfig(projectDir).design.compare;
   const blueprintTarget = blueprintPromptTarget(projectDir, promptId);
   const pageTarget = resolvePage(projectDir, promptId, page);
-  const target = pageTarget ?? blueprintTarget;
-  const scenes = lockedScenes(projectDir, target?.sectionId);
-  if (scenes.length > 0) {
-    return runBlueprintGate(projectDir, promptId, target, scenes, floors, deps);
-  }
+  const target = mergeCompareTarget(pageTarget, blueprintTarget);
   if (target === null) {
     note(deps, SKIP_NO_PAGE);
     writeReports(projectDir, promptId, "", 0, false, SKIP_NO_PAGE, floors, [], []);
     return { status: "skipped", reason: SKIP_NO_PAGE, roundsUsed: 0, composites: [], faults: [] };
+  }
+  const scenes = lockedScenes(projectDir, target.sectionId);
+  if (scenes.length > 0) {
+    return runBlueprintGate(projectDir, promptId, target, scenes, floors, deps);
   }
   const route = routeForTarget(projectDir, target);
   if (route === null) {
@@ -1444,6 +1489,7 @@ function emptyBrowser(): BrowserDeps {
     compare: missing,
     preview: missing,
     recordMotion: missing,
+    inspectText: missing,
     ffmpeg: async () => false,
     extractFrames: async () => [],
     contactSheet: async () => undefined,
