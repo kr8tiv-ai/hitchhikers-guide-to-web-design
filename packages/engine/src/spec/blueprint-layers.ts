@@ -15,7 +15,37 @@ import {
   syncBlueprintLineup,
   type BlueprintFile,
 } from "./scene-blueprints.ts";
+import {
+  defaultMobilePlan,
+  mobileChecklistLines,
+  mobilePlanProblems,
+  parseMobilePlan,
+  type MobileChoreographyPlan,
+} from "./mobile-budget.ts";
 import { isSafeSectionId } from "./section-lineup.ts";
+
+export type { MobileChoreographyPlan, WebglOnMobile } from "./mobile-budget.ts";
+export {
+  BLUEPRINT_CLS_MAX,
+  BLUEPRINT_CSS_BUDGET_BYTES,
+  BLUEPRINT_GLB_BUDGET_BYTES,
+  BLUEPRINT_INITIAL_TRANSFER_BUDGET_BYTES,
+  BLUEPRINT_INP_MAX_MS,
+  BLUEPRINT_JS_BUDGET_BYTES,
+  BLUEPRINT_LCP_MAX_MS,
+  BLUEPRINT_VIDEO_BUDGET_BYTES,
+  DEFAULT_WEBGL_ON_MOBILE,
+  MOBILE_MIN_TAP_TARGET_PX,
+  MOBILE_REDUCED_MOTION_MODE,
+  MOBILE_SINGLE_TICKER,
+  MOBILE_UNPIN_BELOW_PX,
+  MOBILE_VIEWPORT_HEIGHT,
+  MOBILE_VIEWPORT_WIDTH,
+  defaultMobilePlan,
+  mobileChecklistLines,
+  promptBudgetLines,
+  stackBudgetMarkdown,
+} from "./mobile-budget.ts";
 
 export const BLUEPRINT_LAYERS_REL = ".hitchhiker/blueprint-layers.json";
 export const SPEC_LAYERS_JSON_REL = "spec/LAYERS.json";
@@ -83,6 +113,7 @@ export interface SceneLayerPlan {
   threeD: ThreeDLayer;
   shader: ShaderLayer;
   cameraAndScroll: CameraAndScrollLayer;
+  mobile: MobileChoreographyPlan;
 }
 
 export interface SeamMotionPlan {
@@ -90,6 +121,7 @@ export interface SeamMotionPlan {
   to: string;
   cameraAndScroll: CameraAndScrollLayer;
   handover: string;
+  mobile: MobileChoreographyPlan;
 }
 
 export interface BlueprintLayersFile {
@@ -105,6 +137,7 @@ export interface SceneLayerPatch {
   threeD?: Partial<ThreeDLayer>;
   shader?: Partial<ShaderLayer>;
   cameraAndScroll?: Partial<CameraAndScrollLayer>;
+  mobile?: Partial<MobileChoreographyPlan>;
 }
 
 export function ambientAssetRel(sectionId: string): string {
@@ -134,6 +167,7 @@ export function defaultSceneLayerPlan(sectionId: string): SceneLayerPlan {
       scrub: true,
       reducedMotionFallback: DEFAULT_REDUCED_MOTION,
     },
+    mobile: defaultMobilePlan(),
   };
 }
 
@@ -149,6 +183,7 @@ export function defaultSeamMotionPlan(from: string, to: string): SeamMotionPlan 
       reducedMotionFallback: DEFAULT_REDUCED_MOTION,
     },
     handover: "Use a short scroll-linked crossfade or shared-element move. Keep live HTML.",
+    mobile: defaultMobilePlan(),
   };
 }
 
@@ -257,6 +292,7 @@ export function validateBlueprintLayers(projectDir: string): BlueprintLayersFile
     if (seam.cameraAndScroll.reducedMotionFallback.trim() === "") {
       problems.push(`Seam ${seam.from} to ${seam.to} needs a reduced-motion fallback.`);
     }
+    problems.push(...mobilePlanProblems(`Seam ${seam.from} to ${seam.to}`, seam.mobile));
   }
   if (problems.length > 0) throw new BlueprintError(problems.join(" "));
   return doc;
@@ -279,6 +315,7 @@ export function layerSeparationChecklist(plan: SceneLayerPlan): string[] {
       ? `- Shader: ${plan.shader.kind ?? "css-fallback"}. Fallback: ${plan.shader.fallback}${plan.shader.uniformNotes === undefined || plan.shader.uniformNotes === "" ? "" : ` ${plan.shader.uniformNotes}`}`
       : `- Shader: off. Fallback: ${plan.shader.fallback}`,
     `- Camera and scroll: ${plan.cameraAndScroll.engine}, ${plan.cameraAndScroll.smoothScroll}, pin ${plan.cameraAndScroll.pin ? "on" : "off"}, scrub ${plan.cameraAndScroll.scrub ? "on" : "off"}. ${plan.cameraAndScroll.reducedMotionFallback}`,
+    ...mobileChecklistLines(plan.mobile),
     "The locked scene blueprint is visual truth only. Do not drop it in as a page image or a background video.",
   ];
   return lines;
@@ -290,6 +327,7 @@ export function seamMotionChecklist(plan: SeamMotionPlan): string[] {
     `- Camera and scroll: ${plan.cameraAndScroll.engine}, ${plan.cameraAndScroll.smoothScroll}, pin ${plan.cameraAndScroll.pin ? "on" : "off"}, scrub ${plan.cameraAndScroll.scrub ? "on" : "off"}.`,
     `- Reduced motion: ${plan.cameraAndScroll.reducedMotionFallback}`,
     `- Handover: ${plan.handover}`,
+    ...mobileChecklistLines(plan.mobile),
     "The locked transition clip is a motion blueprint. Do not dump it in as a background video.",
   ];
 }
@@ -373,6 +411,7 @@ function sceneProblems(projectDir: string, section: SceneLayerPlan, blueprints: 
   if (section.cameraAndScroll.reducedMotionFallback.trim() === "") {
     problems.push(`Section ${section.sectionId} needs a reduced-motion fallback.`);
   }
+  problems.push(...mobilePlanProblems(`Section ${section.sectionId}`, section.mobile));
   for (const rel of productionPaths(section)) {
     if (isBlueprintAsset(projectDir, rel, blueprints)) {
       problems.push(
@@ -492,6 +531,8 @@ function applyScenePatch(current: SceneLayerPlan, patch: SceneLayerPatch): Scene
       DEFAULT_REDUCED_MOTION,
   };
 
+  const mobile = mergeMobile(current.mobile, patch.mobile);
+
   return {
     sectionId: current.sectionId,
     typography,
@@ -500,7 +541,16 @@ function applyScenePatch(current: SceneLayerPlan, patch: SceneLayerPatch): Scene
     threeD,
     shader,
     cameraAndScroll,
+    mobile,
   };
+}
+
+function mergeMobile(
+  current: MobileChoreographyPlan,
+  patch: Partial<MobileChoreographyPlan> | undefined,
+): MobileChoreographyPlan {
+  const next = defaultMobilePlan(patch?.webglOnMobile ?? current.webglOnMobile);
+  return next;
 }
 
 function emptyLayers(): BlueprintLayersFile {
@@ -526,6 +576,7 @@ function parseSection(value: unknown): SceneLayerPlan | null {
     threeD: parseThreeD(value.threeD),
     shader: parseShader(value.shader),
     cameraAndScroll: parseCamera(value.cameraAndScroll),
+    mobile: parseMobilePlan(value.mobile),
   });
 }
 
@@ -545,6 +596,7 @@ function parseSeam(value: unknown): SeamMotionPlan | null {
       reducedMotionFallback: camera.reducedMotionFallback?.trim() || fallback.cameraAndScroll.reducedMotionFallback,
     },
     handover: typeof value.handover === "string" && value.handover.trim() !== "" ? value.handover.trim() : fallback.handover,
+    mobile: parseMobilePlan(value.mobile),
   };
 }
 

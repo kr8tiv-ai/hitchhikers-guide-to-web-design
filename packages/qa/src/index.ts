@@ -20,22 +20,34 @@ export type { MotionProbeOptions, MotionProbeReport } from "./motion-probe.ts";
 export { juryWithPatterns, patternPageFailures, scorePatterns } from "./pattern-score.ts";
 export {
   CLS_MAX,
+  CSS_BUDGET_BYTES,
   GLB_BUDGET_BYTES,
+  INITIAL_TRANSFER_BUDGET_BYTES,
   INP_MAX_MS,
+  JS_BUNDLE_BUDGET_BYTES,
   LCP_MAX_MS,
   TBT_PROXY_MS,
   VIDEO_BUDGET_BYTES,
   WEBGL_CONTEXT_MAX,
+  evaluateAssetWeights,
+  evaluateBlueprintPerformance,
   evaluateDevicePerformance,
   evaluatePerformance,
+  evaluateRafLoops,
+  performanceBesideCompare,
+  scanBuiltOutput,
 } from "./performance-gate.ts";
 export type {
+  BlueprintBudgetInput,
+  BlueprintBudgetResult,
+  BuiltAsset,
   DeviceLab,
   DevicePerformanceInput,
   DevicePerformanceResult,
   DeviceRunInput,
   PerformanceInput,
   PerformanceResult,
+  SourceFile,
 } from "./performance-gate.ts";
 export { MOBILE_LH_RUNS, PHONE_CATEGORY_FLOOR, evaluateDeviceLh, evaluateMedianPhone, webglLcpIsPoster } from "./lighthouse-gate.ts";
 export type { DeviceLhResult, DeviceRecord, DeviceSlot, LhViewport } from "./lighthouse-gate.ts";
@@ -83,14 +95,40 @@ export { captureLiveDeviceMatrix } from "./device-run.ts";
 export { stateSweepProjects } from "./device-matrix.ts";
 export { UI_STATES, ZOOM_PERCENT, evaluateStateSweeps, stateFixture } from "./state-sweep.ts";
 export type { StateFixture, SweepReport, UiState, ZoomSample } from "./state-sweep.ts";
-export { TEXT_CHECK_WIDTHS, evaluateMobile, runMobileChecks } from "./mobile-checks.ts";
+export {
+  MOBILE_CHOREOGRAPHY_VIEWPORT,
+  MOBILE_PIN_SPACER_MAX_RATIO,
+  TEXT_CHECK_WIDTHS,
+  evaluateAlignmentFlip,
+  evaluateAwkwardLayout,
+  evaluateMobile,
+  evaluateMobileChoreography,
+  inspectAlignmentFlipHtml,
+  inspectMobileFixtureHtml,
+  measureAwkwardLayout,
+  measureMobileChoreography,
+  runMobileChecks,
+} from "./mobile-checks.ts";
 export { evaluateNavFooter } from "./craft-gate.ts";
 export { PALETTE_TARGETS, PALETTE_TOLERANCE, checkPaletteProportion } from "./palette-proportion.ts";
 export { readHeadings, scoreSelf, selfScoreVerdict } from "./self-score.ts";
 export type { CriterionScore, SelfScoreInput, SelfScoreReport, SweepMeasurement } from "./self-score.ts";
 export type { PaletteProportionInput, PaletteProportionResult, PaletteShare } from "./palette-proportion.ts";
 export type { NavFooterInput, NavFooterResult, NavTarget } from "./craft-gate.ts";
-export type { MenuScript, MobileDocument, MobileReport, MobileRun, TargetBox, TextSample } from "./mobile-checks.ts";
+export type {
+  AwkwardLayoutReport,
+  AwkwardLayoutSample,
+  LayoutFault,
+  LayoutFaultSeverity,
+  MenuScript,
+  MobileChoreographyReport,
+  MobileChoreographySample,
+  MobileDocument,
+  MobileReport,
+  MobileRun,
+  TargetBox,
+  TextSample,
+} from "./mobile-checks.ts";
 export { PRIMARY_TARGET_MIN, jurorMobileEvidence } from "./mobile-checks.ts";
 export { jurorAxeEvidence } from "./a11y-gate.ts";
 export { jurorHeadingEvidence } from "./detail-pass.ts";
@@ -103,7 +141,10 @@ export {
   PHONE_LONG_TASK_MAX_MS,
   classifyMotion,
   evaluateReducedMotion,
+  evaluateReducedMotionHandover,
+  inspectReducedMotionHtml,
   judgePhoneScene,
+  measureReducedMotionHandover,
   posesMatch,
   runReducedMotion,
   stillIsArtDirected,
@@ -113,6 +154,8 @@ export type {
   MotionSection,
   PhoneSceneJudgement,
   PhoneSceneSample,
+  ReducedMotionHandoverReport,
+  ReducedMotionHandoverSample,
   ReducedReport,
   ReducedRun,
   ReducedSample,

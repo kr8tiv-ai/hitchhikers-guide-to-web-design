@@ -12,7 +12,7 @@ import { sha256File } from "./reference-shots.ts";
 import { visualIdentityHash } from "./visual-identity.ts";
 
 export const BLUEPRINT_CACHE_REL = ".hitchhiker/blueprint-cache.json";
-export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v4";
+export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v5";
 export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v3";
 
 export interface SceneCacheEntry {

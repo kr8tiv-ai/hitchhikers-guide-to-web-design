@@ -20,8 +20,10 @@ import {
   SPEC_LAYERS_MD_REL,
   ensureBlueprintLayers,
   layerSeparationChecklist,
+  promptBudgetLines,
   renderLayersMarkdown,
   seamMotionChecklist,
+  stackBudgetMarkdown,
   validateBlueprintLayers,
 } from "./blueprint-layers.ts";
 import { designLockMatches } from "./design-lock.ts";
@@ -297,21 +299,7 @@ function renderStack(style: ReturnType<typeof readBlueprints>["transitionMotion"
     "Three.js and raw WebGL stay optional. Use them only when a locked scene needs a real 3D or shader moment, and keep a text fallback.",
     "One requestAnimationFrame ticker. Prefer gsap.ticker.",
     "",
-    "## Performance",
-    "",
-    "Hold 60fps on a typical laptop and a recent phone.",
-    "Meet Core Web Vitals. Keep LCP, INP, and CLS inside the usual good bands.",
-    "Load only the libraries the chosen effects use.",
-    "",
-    "## Mobile choreography",
-    "",
-    "Rebuild the same story on a narrow screen. Do not merely shrink the desktop timeline.",
-    "Shorten pinned scenes, keep tap targets large, and drop heavy WebGL when the phone budget cannot hold it.",
-    "",
-    "## Reduced motion",
-    "",
-    "Honor prefers-reduced-motion. Replace scroll-linked motion with a still layout and instant state changes.",
-    "A locked transition clip is a motion blueprint. Under reduced motion, use the designed handover instead of playing the clip.",
+    stackBudgetMarkdown(),
     "",
     motionGrammarMarkdown(style).trimEnd(),
     "",
@@ -347,6 +335,7 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
   const plan = layers.sections.find((item) => item.sectionId === sectionId);
   if (plan !== undefined) {
     lines.push(...layerSeparationChecklist(plan), "");
+    lines.push(...promptBudgetLines(plan.mobile), "");
     if (plan.ambientVideo.enabled && plan.ambientVideo.file !== undefined) {
       lines.push(`Production ambient clip: ${plan.ambientVideo.file}`, "");
     }
@@ -373,7 +362,7 @@ function renderSeamPrompt(projectDir: string, from: string, to: string, n: numbe
   const identity = visualIdentityPromptBlock(projectDir);
   const layers = ensureBlueprintLayers(projectDir);
   const plan = layers.seams.find((seam) => seam.from === from && seam.to === to);
-  const checklist = plan === undefined ? [] : seamMotionChecklist(plan);
+  const checklist = plan === undefined ? [] : [...seamMotionChecklist(plan), "", ...promptBudgetLines(plan.mobile)];
   const doc = readBlueprints(projectDir);
   const seam = doc.seams.find((item) => item.from === from && item.to === to);
   const lockedPrompt = seam?.prompt ?? "";
