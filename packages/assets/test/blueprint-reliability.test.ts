@@ -3,13 +3,15 @@
  * quote parity, and generated image formats.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
   approveScene,
+  invalidateBlueprintCache,
   preflightBlueprintPlan,
+  readBlueprintCache,
   readBlueprints,
   recordSceneCandidates,
   sceneCandidateRel,
@@ -28,6 +30,7 @@ import { removeTempDir } from "./remove-temp.ts";
 const KEY = "xai-test-key-reliability-do-not-leak";
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9, 9, 8, 7]);
+const WEBP = Buffer.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2, 3, 4]);
 const WHEN = "2026-12-27T12:00:00.000Z";
 
 function tempDir(): string {
@@ -227,3 +230,51 @@ test("generated jpeg bytes are saved with a jpg extension", async () => {
     removeTempDir(dir);
   }
 });
+
+test("regenerating a png option as webp drops the old png and caches the webp path", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    const spawnBytes = (bytes: Buffer) => async (request: { args: readonly string[] }) => {
+      const promptFlag = request.args.indexOf("--prompt-file");
+      const promptFile = request.args[promptFlag + 1];
+      const text = readFileSync(promptFile ?? "", "utf8");
+      const dest = /Save the image bytes to (.+)/.exec(text)?.[1]?.trim() ?? "";
+      mkdirSync(path.dirname(dest), { recursive: true });
+      writeFileSync(dest, bytes);
+      return { status: 0, stdout: "", stderr: "", timedOut: false, errorCode: null };
+    };
+    await generateSceneBatch(dir, { confirmed: true, sectionId: "hero", spawn: spawnBytes(PNG), env: {} });
+    assert.equal(existsSync(path.join(dir, "reference", "scenes", "hero", "option-1.png")), true);
+    invalidateBlueprintCache(dir, { scenes: ["hero"] });
+    unlinkSync(path.join(dir, ".hitchhiker", "assets", "generation.json"));
+    const drawn = await generateSceneBatch(dir, {
+      confirmed: true,
+      sectionId: "hero",
+      spawn: spawnBytes(WEBP),
+      env: {},
+    });
+    assert.equal(drawn[0]?.files.every((file) => file.endsWith(".webp")), true);
+    assert.equal(existsSync(path.join(dir, "reference", "scenes", "hero", "option-1.png")), false);
+    assert.deepEqual(readFileSync(path.join(dir, "reference", "scenes", "hero", "option-1.webp")), WEBP);
+    const cached = readBlueprintCache(dir).scenes["hero:1"];
+    assert.equal(typeof cached === "object" && cached.file.endsWith("option-1.webp"), true);
+    writeFileSync(path.join(dir, "reference", "scenes", "hero", "option-1.png"), PNG);
+    let draws = 0;
+    const again = await generateSceneBatch(dir, {
+      confirmed: true,
+      sectionId: "hero",
+      spawn: async () => {
+        draws += 1;
+        throw new Error("cache hit must not redraw");
+      },
+      env: {},
+    });
+    assert.equal(draws, 0);
+    assert.equal(again[0]?.files.every((file) => file.endsWith(".webp")), true);
+    assert.deepEqual(readFileSync(path.join(dir, again[0]?.files[0] ?? "")), WEBP);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+

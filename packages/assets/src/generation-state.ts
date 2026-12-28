@@ -3,12 +3,13 @@
  * A restart resumes the unfinished asset and leaves completed files alone.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { writeTextAtomic } from "./slots.ts";
 
 export const GENERATION_STALE_MS = 120_000;
+const LOCK_HEARTBEAT_MS = 30_000;
 const IN_PROGRESS: readonly GenerationStatus[] = ["queued", "reserved", "submitted", "generating", "downloading"];
 const liveLocks = new Map<string, string>();
 
@@ -68,7 +69,8 @@ export async function listGenerations(projectDir: string): Promise<GenerationRec
 }
 
 export function drawLockFile(projectDir: string, key: string): string {
-  const safe = key.replace(/[^A-Za-z0-9:_-]/g, "_").slice(0, 120) || "draw";
+  // Colons are legal in asset ids (`seam:hero:path`) but not in Windows file names.
+  const safe = key.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120) || "draw";
   return path.join(projectDir, ".hitchhiker", "assets", "locks", `${safe}.lock`);
 }
 
@@ -113,9 +115,20 @@ export async function releaseDrawLock(projectDir: string, key: string): Promise<
 
 export async function withDrawLock<T>(projectDir: string, key: string, run: () => Promise<T>): Promise<T> {
   await acquireDrawLock(projectDir, key);
+  const file = drawLockFile(projectDir, key);
+  const beat = setInterval(() => {
+    try {
+      const now = new Date();
+      utimesSync(file, now, now);
+    } catch {
+      // The lock file can disappear if another process recovered a dead owner.
+    }
+  }, LOCK_HEARTBEAT_MS);
+  beat.unref();
   try {
     return await run();
   } finally {
+    clearInterval(beat);
     await releaseDrawLock(projectDir, key);
   }
 }
@@ -228,19 +241,26 @@ function drawIsLocked(projectDir: string, assetId: string, now: number): boolean
 
 function lockIsStale(file: string, now: number): boolean {
   try {
-    const age = now - statSync(file).mtimeMs;
-    if (age >= GENERATION_STALE_MS) return true;
     const token = readFileSync(file, "utf8").trim();
     const pid = Number(token.split(":")[0]);
-    if (!Number.isInteger(pid) || pid <= 0) return true;
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
+    if (Number.isInteger(pid) && pid > 0) {
+      // A live owner keeps the lock even after GENERATION_STALE_MS.
+      // Image and video polls can run for up to ten minutes.
+      return !pidIsAlive(pid);
     }
+    const age = now - statSync(file).mtimeMs;
+    return age >= GENERATION_STALE_MS;
   } catch {
     return true;
+  }
+}
+
+function pidIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
   }
 }
 

@@ -82,6 +82,8 @@ export { describeImagineConnection } from "./imagine-provider.ts";
 export type { Capabilities, ImagineProvider, ImagineProviderDeps, JobResult, VideoJob } from "./imagine-provider.ts";
 export {
   acquireDrawLock,
+  drawLockFile,
+  GENERATION_STALE_MS,
   recoverInterruptedJobs,
   releaseDrawLock,
   withDrawLock,

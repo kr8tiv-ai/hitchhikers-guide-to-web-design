@@ -21,6 +21,7 @@ import {
   attachSceneGlb,
   defaultSeamPrompt,
   designSectionBody,
+  clearOtherSceneOptionFormats,
   ensureBlueprintLayers,
   findSceneCandidateRel,
   isBlueprintMode,
@@ -39,6 +40,7 @@ import {
   rememberSeamCache,
   sceneApprovalHolds,
   sceneCacheHit,
+  sceneCacheRel,
   sceneCandidateRel,
   sceneDrawCount,
   sceneGlbRel,
@@ -661,7 +663,10 @@ async function drawSection(
   const candidates: BlueprintCandidate[] = existingSceneCandidates(projectDir, sectionId);
   const motionKey = transitionMotionKey(readBlueprints(projectDir).transitionMotion);
   for (let index = 1; index <= count; index += 1) {
-    const existingRel = findSceneCandidateRel(projectDir, sectionId, index);
+    const cachedRel = sceneCacheRel(projectDir, sectionId, index);
+    const existingRel = cachedRel !== "" && existsSync(absFromRel(projectDir, cachedRel))
+      ? cachedRel
+      : findSceneCandidateRel(projectDir, sectionId, index);
     const rel = existingRel ?? sceneCandidateRel(sectionId, index);
     const assetId = `scene:${sectionId}:${index}`;
     const inputHash = sceneInputHash({
@@ -674,9 +679,11 @@ async function drawSection(
       motionKey,
     });
     const saved = await readGeneration(projectDir, assetId);
-    if (sceneCacheHit(projectDir, sectionId, index, inputHash, rel) || completedAsset(projectDir, saved, rel, inputHash)) {
-      rememberCandidate(candidates, { file: rel, sha256: sha256Hex(absFromRel(projectDir, rel)), prompt });
-      rememberSceneCache(projectDir, sectionId, index, inputHash);
+    const completedRel = saved?.status === "completed" && saved.file !== "" ? saved.file : rel;
+    if (sceneCacheHit(projectDir, sectionId, index, inputHash, rel) || completedAsset(projectDir, saved, completedRel, inputHash)) {
+      const hitRel = sceneCacheRel(projectDir, sectionId, index) || completedRel;
+      rememberCandidate(candidates, { file: hitRel, sha256: sha256Hex(absFromRel(projectDir, hitRel)), prompt });
+      rememberSceneCache(projectDir, sectionId, index, inputHash, hitRel);
       continue;
     }
     const bytes = await drawOneImage(projectDir, provider, caps.paid, caps.provider, {
@@ -695,6 +702,7 @@ async function drawSection(
     const abs = absFromRel(projectDir, savedRel);
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, bytes);
+    clearOtherSceneOptionFormats(projectDir, sectionId, index, savedRel);
     rememberCandidate(candidates, { file: savedRel, sha256: sha256Hex(abs), prompt });
     recordSceneCandidates(projectDir, sectionId, candidates);
     const finished = await readGeneration(projectDir, assetId);
@@ -710,7 +718,7 @@ async function drawSection(
       kind: "image",
       updatedAt: new Date().toISOString(),
     });
-    rememberSceneCache(projectDir, sectionId, index, inputHash);
+    rememberSceneCache(projectDir, sectionId, index, inputHash, savedRel);
   }
   if (candidates.length === 0) throw new BlueprintError("Imagine returned no scene options.");
   recordSceneCandidates(projectDir, sectionId, candidates);
@@ -1004,18 +1012,25 @@ function seamsForDraw(projectDir: string, from?: string, to?: string) {
 
 function existingSceneCandidates(projectDir: string, sectionId: string): BlueprintCandidate[] {
   const section = readBlueprints(projectDir).sections.find((item) => item.id === sectionId);
-  return section === undefined ? [] : section.candidates.map((item) => ({ ...item }));
+  if (section === undefined || section.candidatesStale) return [];
+  return section.candidates.map((item) => ({ ...item }));
 }
 
 function existingSeamCandidates(projectDir: string, from: string, to: string): BlueprintCandidate[] {
   const seam = readBlueprints(projectDir).seams.find((item) => item.from === from && item.to === to);
-  return seam === undefined ? [] : seam.candidates.map((item) => ({ ...item }));
+  if (seam === undefined || seam.candidatesStale) return [];
+  return seam.candidates.map((item) => ({ ...item }));
 }
 
 function rememberCandidate(candidates: BlueprintCandidate[], next: BlueprintCandidate): void {
-  const index = candidates.findIndex((item) => item.file === next.file);
+  const stem = optionStem(next.file);
+  const index = candidates.findIndex((item) => item.file === next.file || (stem !== "" && optionStem(item.file) === stem));
   if (index >= 0) candidates[index] = next;
   else candidates.push(next);
+}
+
+function optionStem(file: string): string {
+  return file.replace(/\.(png|jpe?g|webp)$/i, "");
 }
 
 function completedAsset(

@@ -15,10 +15,17 @@ export const BLUEPRINT_CACHE_REL = ".hitchhiker/blueprint-cache.json";
 export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v4";
 export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v3";
 
+export interface SceneCacheEntry {
+  hash: string;
+  file: string;
+}
+
+export type SceneCacheValue = string | SceneCacheEntry;
+
 export interface BlueprintCacheFile {
   version: 1;
   exportHash: string;
-  scenes: Record<string, string>;
+  scenes: Record<string, SceneCacheValue>;
   seams: Record<string, string>;
   motion: Record<string, string>;
 }
@@ -83,10 +90,21 @@ export function writeBlueprintCache(projectDir: string, cache: BlueprintCacheFil
   writeFileSync(path.join(projectDir, BLUEPRINT_CACHE_REL), `${JSON.stringify(cache, null, 2)}\n`, "utf8");
 }
 
-export function rememberSceneCache(projectDir: string, sectionId: string, index: number, inputHash: string): void {
+export function rememberSceneCache(
+  projectDir: string,
+  sectionId: string,
+  index: number,
+  inputHash: string,
+  file = "",
+): void {
   const cache = readBlueprintCache(projectDir);
-  cache.scenes[sceneCacheKey(sectionId, index)] = inputHash;
+  cache.scenes[sceneCacheKey(sectionId, index)] = file.trim() === "" ? inputHash : { hash: inputHash, file };
   writeBlueprintCache(projectDir, cache);
+}
+
+export function sceneCacheRel(projectDir: string, sectionId: string, index: number): string {
+  const entry = readBlueprintCache(projectDir).scenes[sceneCacheKey(sectionId, index)];
+  return sceneCacheFile(entry);
 }
 
 export function rememberSeamCache(projectDir: string, from: string, to: string, index: number, inputHash: string): void {
@@ -109,8 +127,10 @@ export function rememberExportCache(projectDir: string, inputHash: string): void
 
 export function sceneCacheHit(projectDir: string, sectionId: string, index: number, inputHash: string, rel: string): boolean {
   const cache = readBlueprintCache(projectDir);
-  if (cache.scenes[sceneCacheKey(sectionId, index)] !== inputHash) return false;
-  return fileReady(projectDir, rel);
+  const entry = cache.scenes[sceneCacheKey(sectionId, index)];
+  if (sceneCacheHash(entry) !== inputHash) return false;
+  const cached = sceneCacheFile(entry);
+  return fileReady(projectDir, cached !== "" ? cached : rel);
 }
 
 export function seamCacheHit(
@@ -384,7 +404,7 @@ function parseCache(raw: unknown): BlueprintCacheFile {
   return {
     version: 1,
     exportHash: typeof raw.exportHash === "string" ? raw.exportHash : "",
-    scenes: stringMap(raw.scenes),
+    scenes: sceneMap(raw.scenes),
     seams: stringMap(raw.seams),
     motion: stringMap(raw.motion),
   };
@@ -397,6 +417,32 @@ function stringMap(value: unknown): Record<string, string> {
     if (typeof item === "string") next[key] = item;
   }
   return next;
+}
+
+function sceneMap(value: unknown): Record<string, SceneCacheValue> {
+  if (!isRecord(value)) return {};
+  const next: Record<string, SceneCacheValue> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "string") {
+      next[key] = item;
+      continue;
+    }
+    if (isRecord(item) && typeof item.hash === "string" && typeof item.file === "string" && item.file.trim() !== "") {
+      next[key] = { hash: item.hash, file: item.file };
+    }
+  }
+  return next;
+}
+
+function sceneCacheHash(entry: SceneCacheValue | undefined): string {
+  if (typeof entry === "string") return entry;
+  if (entry !== undefined) return entry.hash;
+  return "";
+}
+
+function sceneCacheFile(entry: SceneCacheValue | undefined): string {
+  if (entry !== undefined && typeof entry !== "string") return entry.file;
+  return "";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

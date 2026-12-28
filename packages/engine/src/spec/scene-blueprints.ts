@@ -4,7 +4,7 @@
  * every step so a project resumes where it stopped.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { invalidateBlueprintCache, paidApiOptedIn } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
@@ -95,6 +95,7 @@ export interface SceneSectionState {
   approved?: SceneApproval;
   history: SceneApproval[];
   stale: boolean;
+  candidatesStale: boolean;
 }
 
 export interface SeamState {
@@ -106,6 +107,7 @@ export interface SeamState {
   approved?: SeamApproval;
   history: SeamApproval[];
   stale: boolean;
+  candidatesStale: boolean;
   motion?: SeamMotionOverride;
 }
 
@@ -145,11 +147,28 @@ export function sceneCandidateRel(sectionId: string, index: number, ext = ".png"
 export { sniffImageExtension };
 
 export function findSceneCandidateRel(projectDir: string, sectionId: string, index: number): string | null {
+  const recorded = readBlueprints(projectDir)
+    .sections.find((section) => section.id === sectionId)
+    ?.candidates.find((item) => optionIndex(item.file) === index);
+  if (recorded !== undefined && existsSync(absFromRel(projectDir, recorded.file))) return recorded.file;
+  let newest: { rel: string; mtime: number } | null = null;
   for (const ext of [".png", ".jpg", ".jpeg", ".webp"]) {
     const rel = sceneCandidateRel(sectionId, index, ext);
-    if (existsSync(absFromRel(projectDir, rel))) return rel;
+    const abs = absFromRel(projectDir, rel);
+    if (!existsSync(abs)) continue;
+    const mtime = statSync(abs).mtimeMs;
+    if (newest === null || mtime >= newest.mtime) newest = { rel, mtime };
   }
-  return null;
+  return newest?.rel ?? null;
+}
+
+export function clearOtherSceneOptionFormats(projectDir: string, sectionId: string, index: number, keepRel: string): void {
+  for (const ext of [".png", ".jpg", ".jpeg", ".webp"]) {
+    const rel = sceneCandidateRel(sectionId, index, ext);
+    if (rel === keepRel) continue;
+    const abs = absFromRel(projectDir, rel);
+    if (existsSync(abs)) unlinkSync(abs);
+  }
 }
 
 export function sceneUploadRel(sectionId: string, index: number, ext: string): string {
@@ -200,6 +219,7 @@ export function syncBlueprintLineup(projectDir: string): BlueprintFile {
         notes: [],
         history: [],
         stale: false,
+        candidatesStale: false,
       };
     }
     return {
@@ -208,6 +228,7 @@ export function syncBlueprintLineup(projectDir: string): BlueprintFile {
       purpose: section.purpose,
       history: stored.history ?? [],
       stale: stored.stale === true,
+      candidatesStale: stored.candidatesStale === true,
     };
   });
   doc.seams = seamsFor(lineup, doc.seams);
@@ -453,10 +474,10 @@ export function blueprintNextAction(projectDir: string): BlueprintNextAction {
   }
   const waitingScene = doc.sections.find((section) => !sceneApprovalHolds(projectDir, section));
   if (waitingScene !== undefined) {
-    if (waitingScene.candidates.length === 0 || waitingScene.stale) {
+    if (waitingScene.candidates.length === 0 || waitingScene.candidatesStale) {
       return {
         stage: "imagine",
-        label: waitingScene.stale ? `Redraw ${waitingScene.title}` : `Draw ${waitingScene.title}`,
+        label: waitingScene.stale || waitingScene.candidatesStale ? `Redraw ${waitingScene.title}` : `Draw ${waitingScene.title}`,
         detail: waitingScene.stale
           ? "The hero changed. Rebuild this dependent section so the visual identity stays in sync."
           : "Draw the remaining scene options, then pick one.",
@@ -470,7 +491,7 @@ export function blueprintNextAction(projectDir: string): BlueprintNextAction {
   }
   const waitingSeam = doc.seams.find((seam) => !seamApprovalHolds(projectDir, seam));
   if (waitingSeam !== undefined) {
-    if (waitingSeam.candidates.length === 0 || waitingSeam.stale) {
+    if (waitingSeam.candidates.length === 0 || waitingSeam.candidatesStale) {
       return {
         stage: "imagine",
         label: `Draw ${waitingSeam.from} to ${waitingSeam.to}`,
@@ -599,6 +620,7 @@ export function recordSceneCandidates(
   const doc = syncBlueprintLineup(projectDir);
   const section = requireSection(doc, sectionId);
   section.candidates = candidates.map((item) => hashedCandidate(projectDir, item));
+  section.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   return doc;
 }
@@ -631,6 +653,7 @@ export function addSceneCandidateBytes(
   if (parentFile !== "") candidate.parentFile = parentFile;
   if (editNote !== "") candidate.editNote = editNote;
   section.candidates = [...section.candidates, candidate];
+  section.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   return candidate;
 }
@@ -638,6 +661,7 @@ export function addSceneCandidateBytes(
 export function approveScene(projectDir: string, sectionId: string, candidateFile: string, at = new Date().toISOString()): SceneApproval {
   const doc = syncBlueprintLineup(projectDir);
   const section = requireSection(doc, sectionId);
+  if (section.candidatesStale) throw new BlueprintError("Redraw this section before approving a scene.");
   const candidate = section.candidates.find((item) => item.file === candidateFile);
   if (candidate === undefined) throw new BlueprintError("Pick one of the scene options for this section.");
   const source = absFromRel(projectDir, candidate.file);
@@ -645,6 +669,13 @@ export function approveScene(projectDir: string, sectionId: string, candidateFil
   const approvedRel = sceneApprovedRel(sectionId, path.extname(candidate.file));
   const approvedAbs = absFromRel(projectDir, approvedRel);
   mkdirSync(path.dirname(approvedAbs), { recursive: true });
+  const previous = section.approved;
+  if (previous !== undefined) {
+    const archived = archiveSceneApproval(projectDir, sectionId, previous);
+    if (previous.sha256 !== sha256File(source)) {
+      section.history = [...(section.history ?? []), archived];
+    }
+  }
   clearApprovedSceneFiles(projectDir, sectionId, approvedRel);
   copyFileSync(source, approvedAbs);
   const approval: SceneApproval = {
@@ -653,17 +684,14 @@ export function approveScene(projectDir: string, sectionId: string, candidateFil
     from: candidate.file,
     approvedAt: at,
   };
-  const previous = section.approved;
-  if (previous !== undefined && previous.sha256 !== approval.sha256) {
-    section.history = [...(section.history ?? []), previous];
-  }
   section.approved = approval;
   section.stale = false;
+  section.candidatesStale = false;
   const hero = doc.sections[0];
   const heroPictureChanged =
     hero !== undefined && hero.id === sectionId && previous !== undefined && previous.sha256 !== approval.sha256;
   const firstHeroLock = hero !== undefined && hero.id === sectionId && previous === undefined;
-  if (heroPictureChanged) markDownstreamStale(doc, sectionId);
+  if (heroPictureChanged) markDownstreamStale(projectDir, doc, sectionId);
   else if (hero === undefined || hero.id !== sectionId) invalidateSeamsTouching(projectDir, doc, sectionId);
   writeBlueprints(projectDir, doc);
   if (heroPictureChanged || firstHeroLock) {
@@ -692,11 +720,8 @@ export function revertSceneApproval(projectDir: string, sectionId: string, at = 
   const section = requireSection(doc, sectionId);
   const previous = section.history?.at(-1);
   if (previous === undefined) throw new BlueprintError("There is no previous scene version to restore.");
-  const sourceRel = previous.from !== "" && existsSync(absFromRel(projectDir, previous.from)) ? previous.from : previous.file;
+  const sourceRel = restoreSceneSnapshot(projectDir, previous);
   const sourceAbs = absFromRel(projectDir, sourceRel);
-  if (!existsSync(sourceAbs)) {
-    throw new BlueprintError("The previous scene version is missing.");
-  }
   if (!section.candidates.some((item) => item.file === sourceRel)) {
     section.candidates = [
       ...section.candidates,
@@ -704,6 +729,7 @@ export function revertSceneApproval(projectDir: string, sectionId: string, at = 
     ];
   }
   section.history = section.history.slice(0, -1);
+  section.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   return approveScene(projectDir, sectionId, sourceRel, at);
 }
@@ -718,6 +744,7 @@ export function recordSeamCandidates(
   const doc = syncBlueprintLineup(projectDir);
   const seam = requireSeam(doc, from, to);
   seam.candidates = candidates.map((item) => hashedCandidate(projectDir, item));
+  seam.candidatesStale = false;
   if (prompt.trim() !== "") seam.prompt = prompt.trim();
   writeBlueprints(projectDir, doc);
   return doc;
@@ -732,6 +759,7 @@ export function approveTransition(
 ): SeamApproval {
   const doc = syncBlueprintLineup(projectDir);
   const seam = requireSeam(doc, from, to);
+  if (seam.candidatesStale) throw new BlueprintError("Redraw this transition before approving a clip.");
   const candidate = seam.candidates.find((item) => item.file === candidateFile);
   if (candidate === undefined) throw new BlueprintError("Pick one of the transition options for this seam.");
   const source = absFromRel(projectDir, candidate.file);
@@ -739,6 +767,12 @@ export function approveTransition(
   const approvedRel = transitionApprovedRel(from, to);
   const approvedAbs = absFromRel(projectDir, approvedRel);
   mkdirSync(path.dirname(approvedAbs), { recursive: true });
+  if (seam.approved !== undefined) {
+    const archived = archiveSeamApproval(projectDir, from, to, seam.approved);
+    if (seam.approved.sha256 !== sha256File(source)) {
+      seam.history = [...(seam.history ?? []), archived];
+    }
+  }
   copyFileSync(source, approvedAbs);
   const approval: SeamApproval = {
     kind: "video",
@@ -747,11 +781,9 @@ export function approveTransition(
     from: candidate.file,
     approvedAt: at,
   };
-  if (seam.approved !== undefined && seam.approved.sha256 !== approval.sha256) {
-    seam.history = [...(seam.history ?? []), seam.approved];
-  }
   seam.approved = approval;
   seam.stale = false;
+  seam.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   invalidateBlueprintCache(projectDir, { exported: true });
   return approval;
@@ -772,17 +804,15 @@ export function revertSeamApproval(
     writeBlueprints(projectDir, doc);
     return chooseHandoverFallback(projectDir, from, to, at);
   }
-  const sourceRel = previous.from !== "" && existsSync(absFromRel(projectDir, previous.from)) ? previous.from : previous.file;
+  const sourceRel = restoreSeamSnapshot(projectDir, previous);
   const sourceAbs = absFromRel(projectDir, sourceRel);
-  if (!existsSync(sourceAbs)) {
-    throw new BlueprintError("The previous transition version is missing.");
-  }
   if (!seam.candidates.some((item) => item.file === sourceRel)) {
     seam.candidates = [
       ...seam.candidates,
       { file: sourceRel, sha256: sha256File(sourceAbs), prompt: seam.prompt },
     ];
   }
+  seam.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   return approveTransition(projectDir, from, to, sourceRel, at);
 }
@@ -815,10 +845,11 @@ export function chooseHandoverFallback(
     approvedAt: at,
   };
   if (seam.approved !== undefined && seam.approved.sha256 !== approval.sha256) {
-    seam.history = [...(seam.history ?? []), seam.approved];
+    seam.history = [...(seam.history ?? []), archiveSeamApproval(projectDir, from, to, seam.approved)];
   }
   seam.approved = approval;
   seam.stale = false;
+  seam.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   invalidateBlueprintCache(projectDir, { exported: true });
   return approval;
@@ -1049,6 +1080,7 @@ function parseSection(value: unknown): SceneSectionState | null {
     notes: Array.isArray(value.notes) ? value.notes.filter((note) => typeof note === "string") : [],
     history: Array.isArray(value.history) ? value.history.map(parseSceneApproval).filter((row) => row !== null) : [],
     stale: value.stale === true,
+    candidatesStale: value.candidatesStale === true,
   };
   const approved = parseSceneApproval(value.approved);
   if (approved !== null) section.approved = approved;
@@ -1066,6 +1098,7 @@ function parseSeam(value: unknown): SeamState | null {
     notes: Array.isArray(value.notes) ? value.notes.filter((note) => typeof note === "string") : [],
     history: Array.isArray(value.history) ? value.history.map(parseSeamApproval).filter((row) => row !== null) : [],
     stale: value.stale === true,
+    candidatesStale: value.candidatesStale === true,
   };
   const approved = parseSeamApproval(value.approved);
   if (approved !== null) seam.approved = approved;
@@ -1118,7 +1151,12 @@ function seamsFor(lineup: readonly LineupSection[], prior: readonly SeamState[])
     if (from === undefined || to === undefined) continue;
     const stored = prior.find((seam) => seam.from === from.id && seam.to === to.id);
     if (stored !== undefined) {
-      seams.push(stored);
+      seams.push({
+        ...stored,
+        history: stored.history ?? [],
+        stale: stored.stale === true,
+        candidatesStale: stored.candidatesStale === true,
+      });
       continue;
     }
     seams.push({
@@ -1129,6 +1167,7 @@ function seamsFor(lineup: readonly LineupSection[], prior: readonly SeamState[])
       notes: [],
       history: [],
       stale: false,
+      candidatesStale: false,
     });
   }
   return seams;
@@ -1146,26 +1185,128 @@ function requireSeam(doc: BlueprintFile, from: string, to: string): SeamState {
   return seam;
 }
 
-function invalidateSeamsTouching(_projectDir: string, doc: BlueprintFile, sectionId: string): void {
+function invalidateSeamsTouching(projectDir: string, doc: BlueprintFile, sectionId: string): void {
   for (const seam of doc.seams) {
     if (seam.from !== sectionId && seam.to !== sectionId) continue;
-    if (seam.approved !== undefined) seam.history = [...(seam.history ?? []), seam.approved];
+    if (seam.approved !== undefined) {
+      seam.history = [...(seam.history ?? []), archiveSeamApproval(projectDir, seam.from, seam.to, seam.approved)];
+    }
     delete seam.approved;
     seam.candidates = [];
     seam.stale = true;
+    seam.candidatesStale = true;
   }
 }
 
-function markDownstreamStale(doc: BlueprintFile, heroId: string): void {
+function markDownstreamStale(projectDir: string, doc: BlueprintFile, heroId: string): void {
   for (const section of doc.sections) {
     if (section.id === heroId) continue;
-    if (section.approved !== undefined || section.candidates.length > 0) section.stale = true;
+    if (section.approved !== undefined || section.candidates.length > 0) {
+      section.stale = true;
+      section.candidatesStale = true;
+    }
   }
   for (const seam of doc.seams) {
-    if (seam.approved !== undefined) seam.history = [...(seam.history ?? []), seam.approved];
+    if (seam.approved !== undefined) {
+      seam.history = [...(seam.history ?? []), archiveSeamApproval(projectDir, seam.from, seam.to, seam.approved)];
+    }
     delete seam.approved;
+    seam.candidates = [];
     seam.stale = true;
+    seam.candidatesStale = true;
   }
+}
+
+function optionIndex(file: string): number | null {
+  const match = /\/(?:option|upload)-(\d+)\./.exec(file);
+  if (match?.[1] === undefined) return null;
+  const index = Number(match[1]);
+  return Number.isInteger(index) ? index : null;
+}
+
+function archiveSceneApproval(projectDir: string, sectionId: string, approval: SceneApproval): SceneApproval {
+  const sourceRel = snapshotSourceRel(projectDir, approval.file, approval.from, approval.sha256);
+  if (sourceRel === null) return approval;
+  const ext = path.extname(sourceRel) || ".png";
+  const rel = `.hitchhiker/blueprints/history/scenes/${sectionId}/${approval.sha256}${ext === ".jpeg" ? ".jpg" : ext}`;
+  copySnapshot(projectDir, sourceRel, rel, approval.sha256);
+  return { ...approval, file: rel };
+}
+
+function archiveSeamApproval(projectDir: string, from: string, to: string, approval: SeamApproval): SeamApproval {
+  const sourceRel = snapshotSourceRel(projectDir, approval.file, approval.from, approval.sha256);
+  if (sourceRel === null) return approval;
+  const ext = approval.kind === "handover" ? ".md" : path.extname(sourceRel) || ".mp4";
+  const rel = `.hitchhiker/blueprints/history/seams/${from}-${to}/${approval.sha256}${ext}`;
+  copySnapshot(projectDir, sourceRel, rel, approval.sha256);
+  return { ...approval, file: rel };
+}
+
+function snapshotSourceRel(projectDir: string, file: string, from: string, sha256: string): string | null {
+  for (const rel of [file, from]) {
+    if (rel.trim() === "") continue;
+    const abs = absFromRel(projectDir, rel);
+    if (!existsSync(abs)) continue;
+    try {
+      if (sha256File(abs) === sha256) return rel;
+    } catch {
+      // Try the other recorded path.
+    }
+  }
+  return null;
+}
+
+function copySnapshot(projectDir: string, sourceRel: string, destRel: string, sha256: string): void {
+  const destAbs = absFromRel(projectDir, destRel);
+  mkdirSync(path.dirname(destAbs), { recursive: true });
+  if (!existsSync(destAbs) || sha256File(destAbs) !== sha256) {
+    copyFileSync(absFromRel(projectDir, sourceRel), destAbs);
+  }
+  if (sha256File(destAbs) !== sha256) {
+    throw new BlueprintError("The approval history snapshot does not match the locked picture.");
+  }
+}
+
+function restoreSceneSnapshot(projectDir: string, previous: SceneApproval): string {
+  const snapshotRel = verifiedSnapshotRel(projectDir, previous.file, previous.from, previous.sha256);
+  if (previous.from !== "" && previous.from.startsWith("reference/scenes/")) {
+    const fromAbs = absFromRel(projectDir, previous.from);
+    mkdirSync(path.dirname(fromAbs), { recursive: true });
+    copyFileSync(absFromRel(projectDir, snapshotRel), fromAbs);
+    if (sha256File(fromAbs) !== previous.sha256) {
+      throw new BlueprintError("The previous scene version is missing.");
+    }
+    return previous.from;
+  }
+  return snapshotRel;
+}
+
+function restoreSeamSnapshot(projectDir: string, previous: SeamApproval): string {
+  const snapshotRel = verifiedSnapshotRel(projectDir, previous.file, previous.from, previous.sha256);
+  if (previous.from !== "" && previous.from.startsWith("reference/transitions/")) {
+    const fromAbs = absFromRel(projectDir, previous.from);
+    mkdirSync(path.dirname(fromAbs), { recursive: true });
+    copyFileSync(absFromRel(projectDir, snapshotRel), fromAbs);
+    if (sha256File(fromAbs) !== previous.sha256) {
+      throw new BlueprintError("The previous transition version is missing.");
+    }
+    return previous.from;
+  }
+  return snapshotRel;
+}
+
+function verifiedSnapshotRel(projectDir: string, file: string, from: string, sha256: string): string {
+  for (const rel of [file, from]) {
+    if (rel.trim() === "") continue;
+    const abs = absFromRel(projectDir, rel);
+    if (!existsSync(abs)) continue;
+    try {
+      if (sha256File(abs) === sha256) return rel;
+    } catch {
+      // Keep looking for bytes that still match the history hash.
+    }
+  }
+  throw new BlueprintError("The previous version is missing.");
 }
 
 function normalizeImageExt(ext: string): ".png" | ".jpg" | ".webp" {
