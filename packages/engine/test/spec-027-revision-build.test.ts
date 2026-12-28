@@ -38,10 +38,10 @@ import {
   readSiteBuildView,
   recordSceneCandidates,
   resolveSiteOutputDir,
-  revertSceneApproval,
   saveQueue,
   sceneCandidateRel,
   setChromiumProbe,
+  setCompGateDeps,
   setProjectBuildRunner,
   siteBuildSettled,
   siteOutputReady,
@@ -157,10 +157,10 @@ function writeBuiltSite(dir: string, marker: string, output = "dist"): void {
   mkdirSync(root, { recursive: true });
   writeFileSync(
     path.join(root, "index.html"),
-    `<!doctype html><html><body>
-<section id="hero" data-section="hero"><h1>Hero ${marker}</h1></section>
-<section id="story" data-section="story"><h1>Story ${marker}</h1></section>
-<section id="offer" data-section="offer"><h1>Offer ${marker}</h1></section>
+    `<!doctype html><html><head><title>Site ${marker}</title><meta name="description" content="A visitor can book a visit from this page."></head><body>
+<section id="hero" data-section="hero" data-variant="statement" class="hh-hero hh-hero--statement"><h1 data-slot="title">Hero ${marker}</h1><p data-slot="body">Open the visit.</p></section>
+<section id="story" data-section="story"><h1 data-slot="title">Story ${marker}</h1><p data-slot="body">Walk the path.</p></section>
+<section id="offer" data-section="offer"><h1 data-slot="title">Offer ${marker}</h1><p data-slot="body">Book a visit.</p></section>
 </body></html>\n`,
     "utf8",
   );
@@ -174,6 +174,31 @@ function stubRunner(dir: string, seen: string[], marker: { value: string }): Bui
     writeBuiltSite(dir, marker.value);
     return { pid: 27001, done: Promise.resolve({ code: 0, stdout: "built", stderr: "", errorCode: null }) };
   };
+}
+
+function passCompare(dir: string): void {
+  setCompGateDeps(dir, {
+    preview: async () => ({ url: "http://127.0.0.1:4311/", port: 4311, close: async () => undefined }),
+    shoot: async (req) => {
+      mkdirSync(path.dirname(req.out), { recursive: true });
+      writeFileSync(req.out, PNG);
+      return { width: req.viewport.width, height: req.viewport.height };
+    },
+    compare: async () => ({
+      layout: 1,
+      palette: 0,
+      edge: [0, 0, 0, 0, 0, 0],
+      width: 320,
+      height: 68,
+      shotWidth: 1440,
+      leftInk: 40,
+      rightInk: 40,
+    }),
+    think: async () => ({ faults: [] }),
+    inspectText: async () => ({ hasLiveText: true, bakedOnly: false }),
+    heroReview: async () => ({ verdict: "ship", findings: [] }),
+    ffmpeg: async () => false,
+  });
 }
 
 async function waitSettled(dir: string): Promise<void> {
@@ -230,6 +255,7 @@ test("deleting the output entry falls back from preview to Build", async () => {
   const seen: string[] = [];
   const marker = { value: "A" };
   setProjectBuildRunner(dir, stubRunner(dir, seen, marker));
+  passCompare(dir);
   try {
     await readyBlueprintProject(dir);
     await startApprovedBuild(dir);
@@ -241,6 +267,7 @@ test("deleting the output entry falls back from preview to Build", async () => {
     assert.equal(siteOutputReady(dir), false);
     assert.equal(blueprintNextAction(dir).label, "Build");
   } finally {
+    setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     await waitSettled(dir);
     removeTempDir(dir);
@@ -252,6 +279,7 @@ test("a middle-section edit labels revision A older and rebuilds only the depend
   const seen: string[] = [];
   const marker = { value: "A" };
   setProjectBuildRunner(dir, stubRunner(dir, seen, marker));
+  passCompare(dir);
   try {
     await readyBlueprintProject(dir);
     await startApprovedBuild(dir);
@@ -285,6 +313,7 @@ test("a middle-section edit labels revision A older and rebuilds only the depend
     assert.equal(readBuildRevision(dir).built, approvedRevisionDigest(dir));
     assert.equal(readSiteBuildView(dir).olderRevision, false);
   } finally {
+    setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     await waitSettled(dir);
     removeTempDir(dir);
@@ -296,6 +325,7 @@ test("an unchanged rebuild starts zero jobs, and title versus identity invalidat
   const seen: string[] = [];
   const marker = { value: "A" };
   setProjectBuildRunner(dir, stubRunner(dir, seen, marker));
+  passCompare(dir);
   try {
     await readyBlueprintProject(dir);
     await startApprovedBuild(dir);
@@ -310,11 +340,10 @@ test("an unchanged rebuild starts zero jobs, and title versus identity invalidat
     assert.equal(local.length > 0, true);
     const afterTitle = approvedRevisionDigest(dir);
 
-    addOwnerReferenceBytes(dir, PNG, ".png", "inspiration", "Keep the lake edge.");
+    addOwnerReferenceBytes(dir, "lake.png", PNG, "inspiration", "Keep the lake edge.");
     const afterNote = approvedRevisionDigest(dir);
     assert.notEqual(afterNote, afterTitle);
 
-    revertSceneApproval(dir, "hero");
     const hero = addSceneCandidateBytes(dir, "hero", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]), ".png");
     approveScene(dir, "hero", hero.file, WHEN);
     const global = invalidatedBuildTasks(dir);
@@ -323,6 +352,7 @@ test("an unchanged rebuild starts zero jobs, and title versus identity invalidat
     const setupHash = computeTaskInputHash(dir, "001", setup);
     assert.equal(typeof setupHash, "string");
   } finally {
+    setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     await waitSettled(dir);
     removeTempDir(dir);
@@ -350,6 +380,7 @@ test("paused, duplicate, failed, late, and unversioned queues never present B as
     writeBuiltSite(dir, "A");
     return { pid: 27002, done: Promise.resolve({ code: 0, stdout: "built", stderr: "", errorCode: null }) };
   });
+  passCompare(dir);
   try {
     await readyBlueprintProject(dir);
     const first = startApprovedBuild(dir);
@@ -373,6 +404,7 @@ test("paused, duplicate, failed, late, and unversioned queues never present B as
       pid: 27003,
       done: Promise.resolve({ code: 1, stdout: "", stderr: "boom", errorCode: null }),
     }));
+    passCompare(failedDir);
     try {
       await readyBlueprintProject(failedDir);
       await startApprovedBuild(failedDir);
@@ -381,6 +413,7 @@ test("paused, duplicate, failed, late, and unversioned queues never present B as
       assert.equal(failed.status, "failed");
       assert.equal(failed.verified, false);
     } finally {
+      setCompGateDeps(failedDir, null);
       clearProjectBuildRunner(failedDir);
       await waitSettled(failedDir);
       removeTempDir(failedDir);
@@ -390,7 +423,7 @@ test("paused, duplicate, failed, late, and unversioned queues never present B as
     try {
       await readyBlueprintProject(legacy);
       exportBlueprintSpec(legacy);
-      await prepareSiteBuild(legacy, readBriefDesk(legacy).markdown);
+      await prepareSiteBuild(legacy, readFileSync(path.join(legacy, ".hitchhiker", "SITE-BRIEF.md"), "utf8"));
       writeBuiltSite(legacy, "legacy");
       mkdirSync(path.join(legacy, ".hitchhiker"), { recursive: true });
       await saveQueue(legacy, { items: [{ id: "001", kind: "build", status: "passed" }] });
@@ -402,6 +435,7 @@ test("paused, duplicate, failed, late, and unversioned queues never present B as
     }
   } finally {
     release();
+    setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     await waitSettled(dir);
     removeTempDir(dir);
@@ -415,6 +449,8 @@ test("Build my website and Start build export the same revision, handoff, queue,
   const rightSeen: string[] = [];
   setProjectBuildRunner(left, stubRunner(left, leftSeen, { value: "same" }));
   setProjectBuildRunner(right, stubRunner(right, rightSeen, { value: "same" }));
+  passCompare(left);
+  passCompare(right);
   try {
     await readyBlueprintProject(left);
     await readyBlueprintProject(right);
@@ -447,6 +483,8 @@ test("Build my website and Start build export the same revision, handoff, queue,
     assert.equal(readBuildRevision(left).exported, readBuildRevision(right).exported);
     assert.deepEqual(promptTexts(left), promptTexts(right));
   } finally {
+    setCompGateDeps(left, null);
+    setCompGateDeps(right, null);
     clearProjectBuildRunner(left);
     clearProjectBuildRunner(right);
     await waitSettled(left);
@@ -514,7 +552,7 @@ test("exported section prompts and numbered handoffs require id and data-section
   try {
     await readyBlueprintProject(dir);
     const exported = exportBlueprintSpec(dir);
-    await prepareSiteBuild(dir, readBriefDesk(dir).markdown);
+    await prepareSiteBuild(dir, readFileSync(path.join(dir, ".hitchhiker", "SITE-BRIEF.md"), "utf8"));
     installBlueprintBuildQueue(dir);
     for (const rel of exported.prompts) {
       const text = readFileSync(path.join(dir, rel), "utf8");
@@ -540,13 +578,13 @@ test("missing Chromium refuses a visual build with the install command", async (
     calls += 1;
     return { pid: 1, done: Promise.resolve({ code: 0, stdout: "", stderr: "", errorCode: null }) };
   });
-  setChromiumProbe(() => false);
+  setChromiumProbe(() => false, dir);
   try {
     await readyBlueprintProject(dir);
     await assert.rejects(() => startApprovedBuild(dir), new RegExp(CHROMIUM_INSTALL.replace(/[.]/g, "\\.")));
     assert.equal(calls, 0);
   } finally {
-    setChromiumProbe(null);
+    setChromiumProbe(null, dir);
     clearProjectBuildRunner(dir);
     removeTempDir(dir);
   }
@@ -569,6 +607,7 @@ test("candidate QA failure keeps revision A preview.zip and last good output", a
   const seen: string[] = [];
   const marker = { value: "A" };
   setProjectBuildRunner(dir, stubRunner(dir, seen, marker));
+  passCompare(dir);
   try {
     await readyBlueprintProject(dir);
     await startApprovedBuild(dir);
@@ -591,12 +630,12 @@ test("candidate QA failure keeps revision A preview.zip and last good output", a
     const { setCandidateQaHook } = await import("../src/index.ts");
     setCandidateQaHook(() => {
       throw new Error("candidate QA failed");
-    });
+    }, dir);
     await assert.rejects(() => startApprovedBuild(dir).then(() => waitSettled(dir)));
     assert.equal(existsSync(zip), true);
     assert.equal(sha256File(zip), before);
     assert.equal(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), htmlA);
-    setCandidateQaHook(null);
+    setCandidateQaHook(null, dir);
 
     marker.value = "B";
     setProjectBuildRunner(dir, stubRunner(dir, seen, marker));
@@ -606,7 +645,8 @@ test("candidate QA failure keeps revision A preview.zip and last good output", a
     assert.equal(readFileSync(path.join(dir, "dist", "index.html"), "utf8").includes("Story B"), true);
   } finally {
     const { setCandidateQaHook } = await import("../src/index.ts");
-    setCandidateQaHook(null);
+    setCandidateQaHook(null, dir);
+    setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     await waitSettled(dir);
     removeTempDir(dir);
@@ -638,6 +678,7 @@ test("startSiteBuild uses the shared approved build path", async () => {
   const dir = tempDir("hh-027-shared-");
   const seen: string[] = [];
   setProjectBuildRunner(dir, stubRunner(dir, seen, { value: "shared" }));
+  passCompare(dir);
   try {
     await readyBlueprintProject(dir);
     await startSiteBuild(dir);
@@ -646,6 +687,7 @@ test("startSiteBuild uses the shared approved build path", async () => {
     assert.equal(readBuildRevision(dir).exported, approvedRevisionDigest(dir));
     assert.equal(seen.length > 0, true);
   } finally {
+    setCompGateDeps(dir, null);
     clearProjectBuildRunner(dir);
     await waitSettled(dir);
     removeTempDir(dir);

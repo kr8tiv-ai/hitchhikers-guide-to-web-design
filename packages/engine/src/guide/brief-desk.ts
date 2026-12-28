@@ -378,7 +378,9 @@ async function runPlanApprove(projectDir: string): Promise<BriefDeskView> {
 
 async function runStartBuild(projectDir: string): Promise<BriefDeskView> {
   const current = readBriefDesk(projectDir);
-  if (current.buildStarted) return current;
+  const { isBlueprintProject } = await import("../spec/build-revision.ts");
+  const blueprint = isBlueprintProject(projectDir);
+  if (current.buildStarted && !blueprint) return current;
   const file = readPending(projectDir);
   if (file.draft === null || file.planApproved !== true) {
     throw new Error("Approve the plan before the build.");
@@ -387,7 +389,13 @@ async function runStartBuild(projectDir: string): Promise<BriefDeskView> {
   const gate = designReadyForBuild(projectDir, markdown);
   if (!gate.ok) throw new Error(gate.reason);
   try {
-    await startBuild(projectDir);
+    if (blueprint) {
+      const { startApprovedBuild } = await import("./approved-build.ts");
+      assertSiteBuildReady(projectDir);
+      await startApprovedBuild(projectDir, { source: "start-build" });
+    } else {
+      await startBuild(projectDir);
+    }
   } catch (error) {
     if (error instanceof PlanCoverageError || isStartRefusal(error)) {
       writePending(projectDir, {

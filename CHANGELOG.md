@@ -9,6 +9,10 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ## Unreleased
 
+### Added
+
+- Spec 027 records the approved design revision separately from the exported, queued, built, and verified site. Export alone offers Build. After an edit, only the affected tasks rebuild, the last successful site stays on `/site-preview/` with an older-revision label, and Build my website, Start build, Rebuild, and `hh build --resume` share one path. The desk opens a live preview in a new tab. Paid per-call xAI APIs stay opt-in.
+
 ### Fixed
 
 - Spec 026 resumes only matching unfinished Imagine jobs and gives redraws fresh submissions. A finished clip is never relabelled as the output of a changed prompt. `generation.json` updates serialize across workers. Ambiguous paid submissions stay `needs-review` and are not resent. A paid tweak keeps its hold across a dropped response, and ambient draws lock per section before a new hold is allocated. The signed-in Grok CLI refuses an unpinned video seam, CLI timeouts and exit codes surface redacted stderr, and crash-safe writes keep the previous state file if replacement fails.

@@ -38,6 +38,8 @@ export interface PreviewRequest {
   projectDir: string;
   /** Folder of built pages, relative to the project or inside it. */
   outputDir: string;
+  /** When false, serve the pages and leave the handoff zip untouched. */
+  writeZip?: boolean;
 }
 
 export interface PreviewSession {
@@ -412,6 +414,28 @@ async function listenLoop(server: Server): Promise<number> {
  * Serve the built pages on this computer and write the zip handoff.
  * The returned close stops the page. The zip stays until the next preview.
  */
+/** Write the handoff zip after a candidate revision has passed QA. */
+export async function writePreviewZip(request: PreviewRequest): Promise<string> {
+  if (typeof request.projectDir !== "string" || request.projectDir.trim() === "") {
+    throw new Error(OUTSIDE);
+  }
+  if (typeof request.outputDir !== "string" || request.outputDir.trim() === "") {
+    throw new Error(OUTSIDE);
+  }
+  const root = await pageRoot(request.projectDir, request.outputDir);
+  const files = await collectPages(root);
+  const front = files.find((file) => file.name.toLowerCase() === "index.html");
+  if (front === undefined) throw new Error(NO_FRONT);
+  const zipBytes = packPreviewZip(files);
+  const zipPath = previewZipPath(request.projectDir);
+  const tempPath = `${zipPath}.tmp`;
+  await mkdir(path.dirname(zipPath), { recursive: true });
+  await writeFile(tempPath, zipBytes);
+  const { rename } = await import("node:fs/promises");
+  await rename(tempPath, zipPath);
+  return zipPath;
+}
+
 export async function openPreview(request: PreviewRequest): Promise<PreviewSession> {
   if (typeof request.projectDir !== "string" || request.projectDir.trim() === "") {
     throw new Error(OUTSIDE);
@@ -425,8 +449,11 @@ export async function openPreview(request: PreviewRequest): Promise<PreviewSessi
   if (front === undefined) throw new Error(NO_FRONT);
   const zipBytes = packPreviewZip(files);
   const zipPath = previewZipPath(request.projectDir);
-  await mkdir(path.dirname(zipPath), { recursive: true });
-  await writeFile(zipPath, zipBytes);
+  const writeZip = request.writeZip !== false;
+  if (writeZip) {
+    await mkdir(path.dirname(zipPath), { recursive: true });
+    await writeFile(zipPath, zipBytes);
+  }
 
   const server = createServer((req, res) => {
     const bound = server.address();
@@ -443,12 +470,12 @@ export async function openPreview(request: PreviewRequest): Promise<PreviewSessi
   try {
     port = await listenLoop(server);
   } catch (error) {
-    await rm(zipPath, { force: true });
+    if (writeZip) await rm(zipPath, { force: true });
     await shutdown(server).catch(() => undefined);
     throw error;
   }
   if (!previewPortAllowed(port)) {
-    await rm(zipPath, { force: true });
+    if (writeZip) await rm(zipPath, { force: true });
     await shutdown(server);
     throw new Error(COULD_NOT_OPEN);
   }

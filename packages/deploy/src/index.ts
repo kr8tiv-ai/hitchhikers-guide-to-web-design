@@ -39,5 +39,5 @@ export type {
   PreviewHandoff,
   PublishHost,
 } from "./dispatch.ts";
-export { openPreview, previewZipPath } from "./preview.ts";
+export { openPreview, previewZipPath, writePreviewZip } from "./preview.ts";
 export type { PreviewRequest, PreviewSession } from "./preview.ts";

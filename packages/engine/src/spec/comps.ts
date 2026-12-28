@@ -12,7 +12,7 @@ import path from "node:path";
 import { loadConfig, saveConfig, type MotionRefConfig } from "../config.ts";
 import { motionCacheHit, motionClipInputHash, readBlueprintCache, rememberMotionCache } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
-import { readBlueprints } from "./scene-blueprints.ts";
+import { readBlueprints, sceneApprovalHolds } from "./scene-blueprints.ts";
 import { visualIdentityPromptBlock } from "./visual-identity.ts";
 import {
   buildMotionClipPrompt,
@@ -881,10 +881,18 @@ export function requestCompChange(projectDir: string, route: string, view: CompV
   writeDoc(projectDir, doc);
 }
 
+function homeScenesSatisfySketchGate(projectDir: string, route: string): boolean {
+  const normalized = route.trim() === "" ? "/" : route.trim();
+  if (normalized !== "/") return false;
+  const home = readBlueprints(projectDir).sections[0];
+  return home !== undefined && sceneApprovalHolds(projectDir, home);
+}
+
 export function compsWaiting(projectDir: string): CompWaiting[] {
   syncCompApprovals(projectDir);
   const waiting: CompWaiting[] = [];
   for (const page of listPrimaryPages(projectDir)) {
+    if (homeScenesSatisfySketchGate(projectDir, page.route)) continue;
     for (const view of requiredViews(projectDir)) {
       if (isCompApproved(projectDir, page.route, view)) continue;
       waiting.push({

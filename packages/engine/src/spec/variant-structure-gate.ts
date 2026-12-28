@@ -27,6 +27,7 @@ import {
 } from "@hitchhiker/design-system";
 import { distHtmlForOwnedSource } from "./visible-copy.ts";
 import { readVariantRanking, type VariantRecord } from "./variant-rank.ts";
+import { resolveSiteOutputDir } from "./site-output.ts";
 
 export const STRUCTURE_WIDTHS = [375, 1440] as const;
 
@@ -304,6 +305,8 @@ function expectsHero(designMd: string, ranking: readonly VariantRecord[] | null,
 }
 
 function readDistOrSource(projectDir: string, distRel: string, owned: readonly string[]): string | null {
+  const resolved = readCapped(path.join(resolveSiteOutputDir(projectDir).abs, distRel));
+  if (resolved !== null) return resolved;
   const dist = readCapped(path.join(projectDir, "dist", distRel));
   if (dist !== null) return dist;
   const source = owned.find((file) => distTargets(file).includes(distRel) && !file.replace(/\\/g, "/").startsWith("dist/"));

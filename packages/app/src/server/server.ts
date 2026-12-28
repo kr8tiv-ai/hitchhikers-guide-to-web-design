@@ -140,6 +140,13 @@ export async function startServer(opts: StartServerOptions): Promise<ServerHandl
         sendFixed(req, res, 421, { error: "The desk only answers on localhost." });
         return;
       }
+      if ((req.method ?? "GET") === "POST") {
+        const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+        if (origin !== "" && origin !== `http://127.0.0.1:${bound}` && origin !== `http://localhost:${bound}`) {
+          sendFixed(req, res, 403, { error: "The desk only accepts requests from this computer." });
+          return;
+        }
+      }
       await app.handle(req, res);
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : "request failed";

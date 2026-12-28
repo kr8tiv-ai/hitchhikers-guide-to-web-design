@@ -22,9 +22,11 @@ import {
   readBlueprintCompareReport,
   readBlueprints,
   readPendingTasteRule,
+  readSiteBuildView,
   readVisualIdentity,
   sceneApprovalHolds,
   seamApprovalHolds,
+  siteOutputReady,
   syncBlueprintLineup,
   visualIdentityHolds,
 } from "@hitchhiker/engine";
@@ -62,12 +64,30 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
 
 function renderNextAction(projectDir: string, csrf: string, guided = false): string {
   const next = blueprintNextAction(projectDir);
+  const view = readSiteBuildView(projectDir);
   const button = nextActionButton(projectDir, next.stage, csrf, next.label, guided);
+  const missing =
+    view.missingApprovals.length === 0
+      ? ""
+      : `<p data-missing-approval>${escapeHtml(view.missingApprovals[0] ?? "")}</p>`;
+  const preview = renderLivePreview(projectDir, view);
   return `<div class="hh-blueprint-next" data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
       <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
       <p>${escapeHtml(next.detail)}</p>
+      ${missing}
       ${button}
+      ${preview}
     </div>`;
+}
+
+function renderLivePreview(projectDir: string, view: ReturnType<typeof readSiteBuildView>): string {
+  if (!siteOutputReady(projectDir)) return "";
+  const older = view.olderRevision
+    ? `<p data-older-revision>${escapeHtml(view.previewLabel === "" ? "Showing an older revision until the new build finishes." : view.previewLabel)}</p>`
+    : view.previewLabel === ""
+      ? ""
+      : `<p data-preview-revision>${escapeHtml(view.previewLabel)}</p>`;
+  return `${older}<p><a class="hh-btn hh-btn--primary" href="/site-preview/" target="_blank" rel="noopener">Open live preview</a></p>`;
 }
 
 function nextActionButton(projectDir: string, stage: string, csrf: string, label: string, guided = false): string {
@@ -81,11 +101,16 @@ function nextActionButton(projectDir: string, stage: string, csrf: string, label
       </form>`;
   }
   if (stage === "build") {
+    const view = readSiteBuildView(projectDir);
+    const disabled = view.canBuild ? "" : " disabled";
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-build" />
-        <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
+        <button class="hh-btn hh-btn--primary" type="submit"${disabled}>${escapeHtml(label)}</button>
       </form>`;
+  }
+  if (stage === "preview") {
+    return "";
   }
   return `<p data-blueprint-next-cta>${escapeHtml(label)}</p>`;
 }
@@ -790,9 +815,17 @@ function renderSeam(
 function renderExport(projectDir: string, csrf: string): string {
   const ready = blueprintsReadyForExport(projectDir);
   const exported = existsSync(path.join(projectDir, "spec", "SPEC.md"));
+  const view = readSiteBuildView(projectDir);
+  const buildLabel = view.olderRevision || view.nextLabel === "Rebuild" ? "Rebuild" : "Build my website";
+  const canBuild = ready && view.canBuild;
+  const missing =
+    view.missingApprovals.length === 0
+      ? ""
+      : `<p data-missing-approval>${escapeHtml(view.missingApprovals[0] ?? "")}</p>`;
   return `<div class="hh-blueprint-panel" data-blueprint-export>
       <h3>Grok Build package</h3>
       <p>${exported ? "spec/SPEC.md is written." : ready ? "Every scene and seam is locked." : "Lock every scene and seam first."}</p>
+      ${missing}
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-export" />
@@ -801,8 +834,9 @@ function renderExport(projectDir: string, csrf: string): string {
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-build" />
-        <button class="hh-btn hh-btn--primary" type="submit"${ready ? "" : " disabled"}>Build my website</button>
+        <button class="hh-btn hh-btn--primary" type="submit"${canBuild ? "" : " disabled"}>${escapeHtml(buildLabel)}</button>
       </form>
+      ${renderLivePreview(projectDir, view)}
     </div>`;
 }
 

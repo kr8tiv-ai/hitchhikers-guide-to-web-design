@@ -28,6 +28,8 @@ import {
   type TransitionMotionStyle,
 } from "./blueprint-motion.ts";
 import { persistVisualIdentity, readVisualIdentity, visualIdentityHolds } from "./visual-identity.ts";
+import { readSiteBuildView } from "./build-revision.ts";
+import { siteOutputReady } from "./site-output.ts";
 
 export const BLUEPRINTS_REL = ".hitchhiker/blueprints.json";
 export const SCENE_OPTIONS_DEFAULT = 4;
@@ -512,17 +514,32 @@ export function blueprintNextAction(projectDir: string): BlueprintNextAction {
       detail: "Pick one transition clip, or lock a designed handover.",
     };
   }
-  if (!existsSync(path.join(projectDir, "spec", "SPEC.md"))) {
+  const view = readSiteBuildView(projectDir);
+  if (view.missingApprovals.length > 0) {
     return {
       stage: "build",
-      label: "Build my website",
-      detail: "Every scene and seam is locked. Export the package and start the build.",
+      label: "Build",
+      detail: view.missingApprovals[0] ?? "Approve the remaining design steps before the build.",
+    };
+  }
+  if (!siteOutputReady(projectDir)) {
+    return {
+      stage: "build",
+      label: "Build",
+      detail: "Every scene and seam is locked. Start the build when you are ready.",
+    };
+  }
+  if (view.olderRevision || view.nextLabel === "Rebuild") {
+    return {
+      stage: "build",
+      label: "Rebuild",
+      detail: "Approvals changed since the last build. The current preview is an older revision.",
     };
   }
   return {
     stage: "preview",
-    label: "Preview the build",
-    detail: "The build package is written. Preview the site against the locked blueprints.",
+    label: "Open live preview",
+    detail: view.previewLabel === "" ? "The built site matches the approved revision." : view.previewLabel,
   };
 }
 
