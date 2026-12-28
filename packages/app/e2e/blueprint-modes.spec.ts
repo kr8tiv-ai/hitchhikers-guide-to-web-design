@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import {
+  approveScene,
   recordSceneCandidates,
   renderSiteBrief,
   sceneCandidateRel,
@@ -45,6 +46,37 @@ test("the blueprint desk saves Studio and updates the pre-flight summary", async
     await expect(page.locator("[data-preflight-clips]")).toHaveText("Transition clips: 3");
     await expect(page.locator("[data-preflight-total]")).toHaveText("Total outputs: 11");
     await expect(page.locator("[data-visual-identity]")).toContainText("written after the hero scene is approved");
+  } finally {
+    await stopChild(child);
+    await removeTempDir(projectDir);
+  }
+});
+
+test("an approved scene shows a compact production layers drawer", async ({ page }) => {
+  const projectDir = await mkdtemp(path.join(tmpdir(), "hh-blueprint-layers-"));
+  seed(projectDir);
+  const rel = sceneCandidateRel("hero", 1);
+  mkdirSync(path.join(projectDir, "reference", "scenes", "hero"), { recursive: true });
+  writeFileSync(path.join(projectDir, rel), PNG);
+  recordSceneCandidates(projectDir, "hero", [{ file: rel, sha256: "x", prompt: "hero" }]);
+  approveScene(projectDir, "hero", rel);
+  const child = startDesk(projectDir);
+  try {
+    const url = await readUrl(child);
+    await page.goto(`${url.replace(/\/$/, "")}/approve`);
+    const skip = page.getByRole("button", { name: "Skip tour" });
+    if (await skip.count()) await skip.click();
+    const hero = page.locator('[data-scene-section="hero"]');
+    const drawer = hero.locator('[data-production-layers="hero"]');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator("summary")).toHaveText("Production layers");
+    await expect(page.locator('[data-production-layers="path"]')).toHaveCount(0);
+    await drawer.locator("summary").click();
+    await drawer.getByLabel("Glass panels").check();
+    await drawer.getByRole("button", { name: "Save layers" }).click();
+    await expect(page.locator('[data-production-layers="hero"]')).toBeVisible();
+    await page.locator('[data-production-layers="hero"] summary').click();
+    await expect(page.locator('[data-production-layers="hero"]').getByLabel("Glass panels")).toBeChecked();
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

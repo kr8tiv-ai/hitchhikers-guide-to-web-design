@@ -13,20 +13,32 @@ import {
   SCENE_OPTIONS_DEFAULT,
   TRANSITION_SECONDS,
   addSceneCandidateBytes,
+  ambientAssetRel,
+  ambientInputHash,
   assertReadyForSceneGeneration,
   assertReadyForTransitionGeneration,
+  attachAmbientVideo,
+  attachSceneGlb,
   defaultSeamPrompt,
   designSectionBody,
+  ensureBlueprintLayers,
   isBlueprintMode,
+  isSafeSectionId,
   listOwnerReferences,
+  motionCacheHit,
+  paidApiOptedIn,
   readBlueprints,
+  readBlueprintLayers,
   recordSceneCandidates,
   recordSeamCandidates,
+  rememberMotionCache,
   rememberSceneCache,
   rememberSeamCache,
+  sceneApprovalHolds,
   sceneCacheHit,
   sceneCandidateRel,
   sceneDrawCount,
+  sceneGlbRel,
   sceneInputHash,
   sceneSourcesFor,
   seamApprovalHolds,
@@ -44,6 +56,8 @@ import {
   type BlueprintMode,
   type TransitionResolution,
 } from "@hitchhiker/engine";
+import { importDiyFiles } from "./diy-import.ts";
+import { inspectGlb, optimizeGlb } from "./three-d/optimize.ts";
 import {
   ImagineHttpError,
   fetchBytes,
@@ -67,6 +81,8 @@ import { markPaidUnknown, reservePaid, settlePaid } from "./spend-reserve.ts";
 
 export const SCENE_MODEL = "grok-imagine-image";
 export const TRANSITION_MODEL = "grok-imagine-video-1.5";
+export const AMBIENT_SECONDS = 6;
+export const AMBIENT_RESOLUTION = "480p" as const;
 
 const NO_TEXT =
   "No readable text. Use neutral bars where headings and copy will sit. Real text is added in code.";
@@ -294,6 +310,238 @@ export async function generateTransitionBatch(
     drawn.push({ from: seam.from, to: seam.to, files });
   }
   return drawn;
+}
+
+export function quoteAmbientAsset(projectDir: string, sectionId: string): BlueprintQuote {
+  requireApprovedScene(projectDir, sectionId);
+  const usd = paidApiOptedIn(projectDir)
+    ? quote({
+        kind: "video",
+        model: TRANSITION_MODEL,
+        resolution: AMBIENT_RESOLUTION,
+        seconds: AMBIENT_SECONDS,
+        prompt: "ambient",
+        inputs: 1,
+      }).usd
+    : 0;
+  return {
+    usd,
+    lines: [
+      paidApiOptedIn(projectDir)
+        ? `${sectionId} ambient: ${AMBIENT_SECONDS}s at ${AMBIENT_RESOLUTION} = $${usd.toFixed(2)}`
+        : "$0 API cost (Grok subscription)",
+    ],
+    confirm: paidApiOptedIn(projectDir)
+      ? `This ambient clip costs about $${usd.toFixed(2)}. Pass --yes to spend.`
+      : "Pass --yes to draw the ambient clip on the Grok subscription.",
+  };
+}
+
+export async function generateAmbientAsset(
+  projectDir: string,
+  sectionId: string,
+  deps: BlueprintGenerateDeps = {},
+): Promise<{ file: string; sha256: string }> {
+  const quote = quoteAmbientAsset(projectDir, sectionId);
+  requireConfirm(deps.confirmed, quote);
+  const scene = requireApprovedScene(projectDir, sectionId);
+  ensureBlueprintLayers(projectDir);
+  const prompt = ambientPrompt(projectDir, sectionId);
+  const rel = ambientAssetRel(sectionId);
+  const inputHash = ambientInputHash({
+    projectDir,
+    sectionId,
+    prompt,
+    sourceFile: scene.file,
+    sourceSha: scene.sha256,
+    model: TRANSITION_MODEL,
+    seconds: AMBIENT_SECONDS,
+    resolution: AMBIENT_RESOLUTION,
+    mode: readBlueprints(projectDir).mode,
+  });
+  const cacheKey = `ambient:${sectionId}`;
+  if (motionCacheHit(projectDir, cacheKey, inputHash, rel)) {
+    const sha256 = sha256Hex(absFromRel(projectDir, rel));
+    attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
+    return { file: rel, sha256 };
+  }
+  const provider = await resolveImagineProvider(projectDir, deps);
+  const caps = await provider.capabilities();
+  const assetId = `ambient:${sectionId}`;
+  const holdId = `${assetId}:${inputHash}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+  const saved = await readGeneration(projectDir, assetId);
+  if (completedAsset(projectDir, saved, rel, inputHash)) {
+    const sha256 = sha256Hex(absFromRel(projectDir, rel));
+    rememberMotionCache(projectDir, cacheKey, inputHash);
+    attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
+    return { file: rel, sha256 };
+  }
+  const savedMatches = saved !== undefined && saved.inputHash === inputHash;
+  let requestId = savedMatches ? saved.requestId : "";
+  const settleId = savedMatches && saved.holdId !== "" ? saved.holdId : holdId;
+  await saveGeneration(projectDir, {
+    assetId,
+    status: "queued",
+    provider: caps.provider,
+    requestId,
+    holdId: caps.paid ? settleId : holdId,
+    quoteUsd: caps.paid ? quote.usd : 0,
+    inputHash,
+    file: rel,
+    kind: "video",
+    updatedAt: new Date().toISOString(),
+  });
+  try {
+    let bytes: Uint8Array | undefined;
+    if (requestId !== "") {
+      const resumed = await provider.resumeJob(requestId);
+      bytes = resumed.video?.bytes;
+      if (bytes === undefined && resumed.video?.url !== undefined) {
+        const downloaded = await fetchBytes(resumed.video.url, {
+          fetchImpl: deps.fetchImpl ?? fetch,
+          key: deps.key ?? "",
+        });
+        bytes = downloaded.bytes;
+      }
+    } else {
+      if (caps.paid) {
+        const reserved = await reservePaid(projectDir, holdId, quote.usd);
+        if (!reserved.fresh) {
+          throw new BlueprintError(
+            reserved.hold.status === "settled"
+              ? "That ambient clip is already settled and the file is missing."
+              : "That ambient clip already has a paid reservation. Reconcile the Imagine spend before drawing again.",
+          );
+        }
+        await saveGeneration(projectDir, {
+          assetId,
+          status: "reserved",
+          provider: caps.provider,
+          requestId: "",
+          holdId,
+          quoteUsd: quote.usd,
+          inputHash,
+          file: rel,
+          kind: "video",
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      const request = {
+        model: TRANSITION_MODEL,
+        prompt,
+        image: scene.file,
+        seconds: AMBIENT_SECONDS,
+        resolution: AMBIENT_RESOLUTION,
+        aspect: "16:9" as const,
+        generateAudio: false,
+      };
+      if (caps.paid && provider.startVideoJob !== undefined) {
+        const started = await provider.startVideoJob(request);
+        requestId = started.id;
+        const resumed = await provider.resumeJob(requestId);
+        bytes = resumed.video?.bytes;
+        if (bytes === undefined && resumed.video?.url !== undefined) {
+          const downloaded = await fetchBytes(resumed.video.url, {
+            fetchImpl: deps.fetchImpl ?? fetch,
+            key: deps.key ?? "",
+          });
+          bytes = downloaded.bytes;
+        }
+      } else {
+        const video = await provider.generateVideo(request);
+        requestId = video.id;
+        bytes = video.bytes;
+        if (bytes === undefined && video.url !== undefined) {
+          const downloaded = await fetchBytes(video.url, {
+            fetchImpl: deps.fetchImpl ?? fetch,
+            key: deps.key ?? "",
+          });
+          bytes = downloaded.bytes;
+        }
+      }
+    }
+    if (bytes === undefined || bytes.byteLength === 0) {
+      throw new BlueprintError(`Imagine ambient download missed ${sectionId}.`);
+    }
+    const abs = absFromRel(projectDir, rel);
+    mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileSync(abs, bytes);
+    const sha256 = sha256Hex(abs);
+    if (caps.paid) await settleHold(projectDir, settleId, quote.usd);
+    await saveGeneration(projectDir, {
+      assetId,
+      status: "completed",
+      provider: caps.provider,
+      requestId,
+      holdId: caps.paid ? settleId : holdId,
+      quoteUsd: caps.paid ? quote.usd : 0,
+      inputHash,
+      file: rel,
+      kind: "video",
+      updatedAt: new Date().toISOString(),
+    });
+    rememberMotionCache(projectDir, cacheKey, inputHash);
+    attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
+    return { file: rel, sha256 };
+  } catch (error) {
+    await saveGeneration(projectDir, {
+      assetId,
+      status: "failed",
+      provider: caps.provider,
+      requestId,
+      holdId: caps.paid ? settleId : holdId,
+      quoteUsd: caps.paid ? quote.usd : 0,
+      inputHash,
+      file: rel,
+      kind: "video",
+      updatedAt: new Date().toISOString(),
+    });
+    if (caps.paid) await markPaidUnknown(projectDir, settleId);
+    throw error;
+  }
+}
+
+export async function importSceneGlbAsset(
+  projectDir: string,
+  sectionId: string,
+  sourceAbsPath: string,
+): Promise<{ file: string; sha256: string; triangles: number }> {
+  if (!isSafeSectionId(sectionId)) throw new BlueprintError("That section is not in the lineup.");
+  requireApprovedScene(projectDir, sectionId);
+  const ext = path.extname(sourceAbsPath).toLowerCase();
+  if (ext !== ".glb") throw new BlueprintError("Upload a .glb model.");
+  if (!existsSync(sourceAbsPath)) throw new BlueprintError("That GLB file is missing.");
+  const slotId = `glb-${sectionId}`;
+  if (slotId.length > 64) throw new BlueprintError("That section id is too long for a GLB import.");
+  const imported = await importDiyFiles(
+    projectDir,
+    [
+      {
+        id: slotId,
+        kind: "still",
+        model: "diy",
+        prompt: `Scene model for ${sectionId}`,
+        aspect: "1:1",
+        n: 1,
+        subjectIsReal: false,
+        light: "",
+      },
+    ],
+    [sourceAbsPath],
+  );
+  const copied = imported[0]?.file;
+  if (copied === undefined || copied.trim() === "") throw new BlueprintError("The GLB import did not copy the model.");
+  const inspected = await inspectGlb(copied);
+  const rel = sceneGlbRel(sectionId);
+  const output = absFromRel(projectDir, rel);
+  mkdirSync(path.dirname(output), { recursive: true });
+  const optimized = await optimizeGlb(copied, output, { maxTexture: 2048, encoder: "meshopt" });
+  const sha256 = sha256Hex(output);
+  attachSceneGlb(projectDir, sectionId, rel, {
+    sha256,
+    triangles: optimized.triangles || inspected.triangles,
+  });
+  return { file: rel, sha256, triangles: optimized.triangles || inspected.triangles };
 }
 
 export function scenePrompt(projectDir: string, sectionId: string, sourceFiles?: readonly string[]): string {
@@ -830,6 +1078,35 @@ function sectionLine(markdown: string, heading: string): string {
 
 function absFromRel(projectDir: string, rel: string): string {
   return path.join(projectDir, ...rel.split("/"));
+}
+
+function requireApprovedScene(projectDir: string, sectionId: string): { file: string; sha256: string } {
+  assertReadyForSceneGeneration(projectDir);
+  const doc = syncBlueprintLineup(projectDir);
+  const section = doc.sections.find((item) => item.id === sectionId);
+  if (section === undefined) throw new BlueprintError("That section is not in the lineup.");
+  if (!sceneApprovalHolds(projectDir, section) || section.approved === undefined) {
+    throw new BlueprintError("Approve the scene before adding production layers.");
+  }
+  return { file: section.approved.file, sha256: section.approved.sha256 };
+}
+
+function ambientPrompt(projectDir: string, sectionId: string): string {
+  const doc = readBlueprints(projectDir);
+  const section = doc.sections.find((item) => item.id === sectionId);
+  const identity = visualIdentityPromptBlock(projectDir);
+  const layers = readBlueprintLayers(projectDir);
+  const plan = layers.sections.find((item) => item.sectionId === sectionId);
+  return [
+    `Ambient production loop for the ${section?.title ?? sectionId} section.`,
+    "Match the locked scene's light, palette, and materials.",
+    "No readable text. No UI. Muted. Seamless loop.",
+    "This clip is a production ambient layer, not the scene blueprint.",
+    plan?.glassPanels.enabled === true ? "Leave room for live HTML and glass panels." : "",
+    identity,
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
 }
 
 function applyDrawSettings(projectDir: string, deps: BlueprintGenerateDeps): void {

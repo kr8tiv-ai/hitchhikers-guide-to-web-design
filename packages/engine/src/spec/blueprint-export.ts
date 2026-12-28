@@ -7,6 +7,16 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { exportCacheHolds, exportInputHash, fileContentHash, rememberExportCache } from "./blueprint-cache.ts";
+import {
+  BLUEPRINT_LAYERS_REL,
+  SPEC_LAYERS_JSON_REL,
+  SPEC_LAYERS_MD_REL,
+  ensureBlueprintLayers,
+  layerSeparationChecklist,
+  renderLayersMarkdown,
+  seamMotionChecklist,
+  validateBlueprintLayers,
+} from "./blueprint-layers.ts";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences } from "./owner-references.ts";
 import {
@@ -25,6 +35,7 @@ export const SPEC_MD_REL = "spec/SPEC.md";
 export const SPEC_DESIGN_REL = "spec/DESIGN.md";
 export const SPEC_STACK_REL = "spec/STACK.md";
 export const SPEC_PROMPTS_DIR = "spec/prompts";
+export { SPEC_LAYERS_JSON_REL, SPEC_LAYERS_MD_REL };
 export const BUILD_PROMPTS_DIR = ".hitchhiker/prompts";
 const HANDOFF_MARK = "Blueprint handoff";
 const HANDOFF_START = "<!-- hh:blueprint-handoff:start -->";
@@ -51,6 +62,7 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   if (!blueprintsReadyForExport(projectDir)) {
     throw new BlueprintError("Approve every scene and every seam before exporting the build package.");
   }
+  validateBlueprintLayers(projectDir);
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
   const inputHash = currentExportHash(projectDir);
@@ -71,6 +83,9 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   copyFileSync(designSrc, path.join(projectDir, SPEC_DESIGN_REL));
   writeFileSync(path.join(projectDir, SPEC_STACK_REL), renderStack(), "utf8");
   writeFileSync(path.join(projectDir, SPEC_MD_REL), renderSpec(projectDir, lineup.map((section) => section.id)), "utf8");
+  const layers = validateBlueprintLayers(projectDir);
+  writeFileSync(path.join(projectDir, SPEC_LAYERS_JSON_REL), `${JSON.stringify(layers, null, 2)}\n`, "utf8");
+  writeFileSync(path.join(projectDir, SPEC_LAYERS_MD_REL), renderLayersMarkdown(layers), "utf8");
   const prompts: string[] = [];
   let n = 1;
   for (const section of doc.sections) {
@@ -139,11 +154,12 @@ function handoffBlock(projectDir: string): string {
       : ["Open these exported prompts:", ...prompts.map((rel) => `- ${rel}`)];
   const inner = [
     HANDOFF_MARK,
-    "Read spec/SPEC.md, spec/DESIGN.md, and spec/STACK.md before you write code.",
+    "Read spec/SPEC.md, spec/DESIGN.md, spec/STACK.md, and spec/LAYERS.md before you write code.",
     "Open the locked scene and seam blueprints named in spec/SPEC.md.",
     ...promptLines,
     "Match composition, spacing, scale, palette, and photo treatment.",
     "Do not use a blueprint as a page image or a background video.",
+    "Build from the separated production layers in spec/LAYERS.md.",
     "Words stay live HTML from the brief.",
     identity === "" ? "" : identity,
   ]
@@ -201,6 +217,7 @@ function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
     "Approved scenes and transition clips are visual and motion blueprints.",
     "Match composition, spacing, scale, palette, and photo treatment.",
     "Words stay live HTML from the brief. A blueprint is never dropped in as a page image or a background video.",
+    "Build every section from the production layers in spec/LAYERS.md. Optional ambient clips and GLB files live under assets/production/.",
     "",
     "## Section lineup",
     "",
@@ -249,7 +266,7 @@ function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
     "After a prompt finishes, compare the built section with its locked blueprint.",
     "A miss is a redo of that prompt only. Do not continue as if the section matched.",
     "",
-    "Read spec/DESIGN.md for the locked style and spec/STACK.md for motion and performance guardrails.",
+    "Read spec/DESIGN.md for the locked style, spec/STACK.md for motion and performance guardrails, and spec/LAYERS.md for the production layer split.",
     "",
   );
   return `${lines.join("\n").trimEnd()}\n`;
@@ -306,6 +323,17 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
   ];
   const identity = visualIdentityPromptBlock(projectDir);
   if (identity !== "") lines.push(identity, "");
+  const layers = ensureBlueprintLayers(projectDir);
+  const plan = layers.sections.find((item) => item.sectionId === sectionId);
+  if (plan !== undefined) {
+    lines.push(...layerSeparationChecklist(plan), "");
+    if (plan.ambientVideo.enabled && plan.ambientVideo.file !== undefined) {
+      lines.push(`Production ambient clip: ${plan.ambientVideo.file}`, "");
+    }
+    if (plan.threeD.enabled && plan.threeD.glbFile !== undefined) {
+      lines.push(`Production GLB: ${plan.threeD.glbFile}`, "");
+    }
+  }
   if (before !== undefined) {
     lines.push(`Incoming seam: ${before.approved?.file ?? ""} (${before.approved?.kind ?? "video"})`, "");
   }
@@ -313,7 +341,7 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
     lines.push(`Outgoing seam: ${after.approved?.file ?? ""} (${after.approved?.kind ?? "video"})`, "");
   }
   lines.push(
-    "Follow spec/DESIGN.md and spec/STACK.md.",
+    "Follow spec/DESIGN.md, spec/STACK.md, and spec/LAYERS.md.",
     "When this prompt finishes, review the built section against the blueprint.",
     "If it misses, redo this prompt only.",
     "",
@@ -323,6 +351,9 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
 
 function renderSeamPrompt(projectDir: string, from: string, to: string, n: number): string {
   const identity = visualIdentityPromptBlock(projectDir);
+  const layers = ensureBlueprintLayers(projectDir);
+  const plan = layers.seams.find((seam) => seam.from === from && seam.to === to);
+  const checklist = plan === undefined ? [] : seamMotionChecklist(plan);
   return [
     `# ${pad(n)} ${from} to ${to}`,
     "",
@@ -334,6 +365,8 @@ function renderSeamPrompt(projectDir: string, from: string, to: string, n: numbe
     "Do not dump the clip in as a background video unless the locked note says the clip itself is the handover.",
     "Honor prefers-reduced-motion with the designed handover.",
     "Follow spec/STACK.md for GSAP, ScrollTrigger, and Lenis.",
+    "Follow spec/LAYERS.md for the seam motion plan.",
+    ...checklist,
     identity,
     "When this prompt finishes, review the seam against the blueprint.",
     "If it misses, redo this prompt only.",
@@ -365,6 +398,7 @@ function currentExportHash(projectDir: string): string {
         kind: seam.approved?.kind ?? "video",
         prompt: seam.prompt,
       })),
+    layersHash: fileContentHash(projectDir, BLUEPRINT_LAYERS_REL),
   });
 }
 

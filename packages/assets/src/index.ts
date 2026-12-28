@@ -65,8 +65,11 @@ export type { EditJob } from "./prices.ts";
 export {
   SCENE_MODEL,
   TRANSITION_MODEL,
+  generateAmbientAsset,
   generateSceneBatch,
   generateTransitionBatch,
+  importSceneGlbAsset,
+  quoteAmbientAsset,
   quoteSceneBatch,
   quoteSceneTweak,
   quoteTransitionBatch,

@@ -72,6 +72,10 @@ test("the blueprint desk stays hidden until DESIGN.md is locked", () => {
   assert.match(locked, /Palette:/);
   assert.match(locked, /Lighting:/);
   assert.match(locked, /Approved scenes skipped: 1/);
+  assert.match(locked, /data-production-layers="hero"/);
+  assert.match(locked, /Production layers/);
+  assert.match(locked, /kind=glb&amp;section=hero/);
+  assert.equal(locked.includes('data-production-layers="path"'), false);
 });
 
 test("paid API preflight shows an estimated API cost only after opt-in", () => {

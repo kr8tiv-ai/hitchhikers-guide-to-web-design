@@ -58,6 +58,16 @@ interface DrawModule {
     feedback: string,
     deps?: BlueprintDrawDeps,
   ): Promise<string>;
+  generateAmbientAsset(
+    projectDir: string,
+    sectionId: string,
+    deps?: BlueprintDrawDeps,
+  ): Promise<{ file: string; sha256: string }>;
+  importSceneGlbAsset(
+    projectDir: string,
+    sectionId: string,
+    sourceAbsPath: string,
+  ): Promise<{ file: string; sha256: string; triangles: number }>;
 }
 
 export async function quoteBlueprintScenes(
@@ -111,6 +121,24 @@ export async function reportBlueprintCapabilities(
   return draw.reportImagineCapabilities(projectDir, deps);
 }
 
+export async function generateBlueprintAmbient(
+  projectDir: string,
+  sectionId: string,
+  deps: BlueprintDrawDeps = {},
+): Promise<{ file: string; sha256: string }> {
+  const draw = await loadDraw();
+  return draw.generateAmbientAsset(projectDir, sectionId, deps);
+}
+
+export async function importBlueprintGlb(
+  projectDir: string,
+  sectionId: string,
+  sourceAbsPath: string,
+): Promise<{ file: string; sha256: string; triangles: number }> {
+  const draw = await loadDraw();
+  return draw.importSceneGlbAsset(projectDir, sectionId, sourceAbsPath);
+}
+
 export async function tweakBlueprintScene(
   projectDir: string,
   sectionId: string,
@@ -131,7 +159,9 @@ async function loadDraw(): Promise<DrawModule> {
     typeof mod.quoteSceneTweak !== "function" ||
     typeof mod.generateSceneBatch !== "function" ||
     typeof mod.generateTransitionBatch !== "function" ||
-    typeof mod.tweakSceneOption !== "function"
+    typeof mod.tweakSceneOption !== "function" ||
+    typeof mod.generateAmbientAsset !== "function" ||
+    typeof mod.importSceneGlbAsset !== "function"
   ) {
     throw new Error("The Imagine blueprint modules did not load.");
   }
