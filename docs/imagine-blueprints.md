@@ -18,6 +18,10 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 
 The default path stays on the signed-in Grok CLI and browser Imagine. Paid per-call xAI APIs stay off unless `.hitchhiker/assets/media.json` sets `api: true`.
 
+## Guided sample
+
+On the welcome desk, **Try the Guided Sample (Mostly Towels)** opens an isolated sample workspace. The run is labelled **Guided Sample Mode ($0, no credentials required)**. It needs no Grok CLI login, no xAI key, and no network. Bundled stills, seam clips, and a local Mostly Towels preview stand in for Imagine and Grok Build. Resetting or leaving the sample does not write a user project or user settings. **Start my real project** returns to the desk you left.
+
 ## Files
 
 | Path | What it holds |

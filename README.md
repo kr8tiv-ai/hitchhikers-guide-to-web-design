@@ -148,7 +148,7 @@ From a fresh clone, one command installs the workspace and opens the desk:
 node scripts/start.mjs
 ```
 
-The desk prints a localhost URL and opens a browser. On an empty desk, choose **Open the sample**. Mostly Towels is a real project file, already answered once, with no secrets and no path from another machine. A short tour walks the desk, the sample, the brief, Suggest, the approval step, and where saves live. Skip tour puts it away. Replay tour brings it back.
+The desk prints a localhost URL and opens a browser. On an empty desk, choose **Try the Guided Sample (Mostly Towels)** to walk Describe, Imagine, Approve, Build, and Preview with no Grok login, no API key, no network, and $0 spend. **Open the sample** still loads the Mostly Towels project file, already answered once, with no secrets and no path from another machine. A short tour walks the desk, the sample, the brief, Suggest, the approval step, and where saves live. Skip tour puts it away. Replay tour brings it back.
 
 `pnpm start` is the same command once this repo is the current directory.
 
@@ -664,7 +664,7 @@ A request whose Host header is not this process's loopback port is refused. The 
 
 ### Interview
 
-Open the sample, or start a folder outside this repo. The first question is how comfortable you are with web stuff. After that, one card at a time. The kicker shows the question id, where it sits in the list, the phase, how many required questions are still open, and the interview mode. The client does not recount those.
+Try the Guided Sample, open the sample, or start a folder outside this repo. The first question is how comfortable you are with web stuff. After that, one card at a time. The kicker shows the question id, where it sits in the list, the phase, how many required questions are still open, and the interview mode. The client does not recount those.
 
 Answer, Suggest, and Skip are the three replies. A Suggest or a Skip that writes a stand-in is labelled `Assumed:`. A required question asks you to choose Skip again before that assumption is stored. An unsent draft stays in this browser and in the project folder. Answer or Skip clears it after the interview moves on. A failed Answer leaves the words.
 

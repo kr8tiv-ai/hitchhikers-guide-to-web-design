@@ -38,6 +38,7 @@ const COPY_TREES = [
   ["packages/templates/recipes", "packages/templates/recipes"],
   ["packages/templates/shared", "packages/templates/shared"],
   ["packages/engine/templates", "packages/engine/templates"],
+  ["samples/mostly-towels", "samples/mostly-towels"],
 ];
 
 const COPY_FILES = [

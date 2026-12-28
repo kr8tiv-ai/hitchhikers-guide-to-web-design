@@ -20,6 +20,8 @@ The approved sketch is the picture the build has to match. The words stay HTML. 
 
 The desk draws those sketches with your signed-in Grok. It does not attach the billed API. The browser checkbox does not turn the API path on. The files, the config, and the API-path cost are in [imagine-first.md](imagine-first.md). Where a key may live is in [secrets.md](secrets.md).
 
+The welcome desk also offers **Try the Guided Sample (Mostly Towels)**. That walk uses bundled stills and a local preview. It does not sign in to Grok, does not read an API key, and does not spend money. Scene blueprints for a real project stay on the path in [imagine-blueprints.md](imagine-blueprints.md).
+
 ## Pause and Retry
 
 A pause that is still there after a restart stays until you press Retry or Resume. Retry on a failed row clears that pause and runs the prompt. The row says so: "The queue is paused. Retry clears the pause and runs this prompt." An automatic retry does not clear a pause. While a later prompt is still running, the banner names that prompt and says it will finish first. After it settles, the banner says paused after that prompt.

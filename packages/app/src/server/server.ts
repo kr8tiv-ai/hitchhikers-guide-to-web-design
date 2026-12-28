@@ -16,6 +16,7 @@ import {
   setSectionStillRunner,
   type BuildSpawn,
 } from "@hitchhiker/engine";
+import { bindGuidedSampleBuild, isGuidedSampleProject } from "../guided-sample.ts";
 import { attachReferenceWork } from "./reference-capture-hook.ts";
 import { attachSectionStills } from "./section-stills-hook.ts";
 import { openBrowser, type BrowserSpawn } from "./open-browser.ts";
@@ -246,6 +247,10 @@ const STUB_COMP_GATE = {
 };
 
 function bindBuildRunner(projectDir: string, opts: StartServerOptions): void {
+  if (isGuidedSampleProject(projectDir)) {
+    bindGuidedSampleBuild(projectDir);
+    return;
+  }
   if (opts.buildSpawn !== undefined) {
     setProjectBuildRunner(projectDir, opts.buildSpawn);
     // A stub spawn never builds a real site. The compare gate still runs in

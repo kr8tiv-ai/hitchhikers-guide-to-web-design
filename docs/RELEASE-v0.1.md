@@ -90,7 +90,7 @@ The loop stops on its rules. A pick that turns a gate red is reverted, and HEAD 
 
 ## Sample and the ship gate
 
-`samples/towel-day.hhproject` is the Mostly Towels sample the desk can open. It is a project file, with no secrets and no path from another machine. The desk offers it on an empty project. Shipping the CLI copies it under `dist/shipped/samples/`.
+`samples/towel-day.hhproject` is the Mostly Towels sample the desk can open. It is a project file, with no secrets and no path from another machine. The desk offers it on an empty project. Shipping the CLI copies it under `dist/shipped/samples/`. **Try the Guided Sample (Mostly Towels)** seeds an isolated workspace from that same towel brief, bundled stills, `samples/mostly-towels/seam.mp4`, and a production layer manifest. That walk needs no credentials and spends $0.
 
 - [ ] `samples/towel-day.hhproject`
 - [ ] `packages/engine/test/sample-project.test.ts`
