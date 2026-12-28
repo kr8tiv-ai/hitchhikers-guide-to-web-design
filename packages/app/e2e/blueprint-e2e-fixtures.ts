@@ -237,11 +237,21 @@ p { margin: 0; max-width: 38rem; line-height: 1.5; }
 `;
 }
 
-export function inlinedSiteHtml(broken = false): string {
-  if (broken) return siteHtml(true);
-  return siteHtml(false)
-    .replace('<link rel="stylesheet" href="./site.css">', `<style>${siteCss()}</style>`)
-    .replace('<script src="./site.js"></script>', `<script>${siteJs()}</script>`);
+/** Inline the built dist HTML with the CSS and JS that Grok Build actually wrote. */
+export function builtSiteHtml(projectDir: string): string {
+  const dist = path.join(projectDir, "dist");
+  const htmlPath = path.join(dist, "index.html");
+  if (!existsSync(htmlPath)) throw new Error("The built site is missing dist/index.html.");
+  let html = readFileSync(htmlPath, "utf8");
+  const cssPath = path.join(dist, "site.css");
+  const jsPath = path.join(dist, "site.js");
+  if (existsSync(cssPath)) {
+    html = html.replace('<link rel="stylesheet" href="./site.css">', `<style>${readFileSync(cssPath, "utf8")}</style>`);
+  }
+  if (existsSync(jsPath)) {
+    html = html.replace('<script src="./site.js"></script>', `<script>${readFileSync(jsPath, "utf8")}</script>`);
+  }
+  return html;
 }
 
 export function siteJs(): string {

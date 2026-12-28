@@ -14,8 +14,8 @@ import {
   BUILD_LOG,
   IMAGINE_LOG,
   SECTION_COPY,
+  builtSiteHtml,
   findOwnerJpeg,
-  inlinedSiteHtml,
   readUrl,
   seedBlueprintProject,
   seedLockedBlueprints,
@@ -239,7 +239,7 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
         reasons: string[];
       };
     };
-    const html = inlinedSiteHtml(false);
+    const html = builtSiteHtml(projectDir);
     const mobile = await qa.inspectMobileFixtureHtml(html);
     expect(mobile.choreography.ok, mobile.choreography.faults.map((fault) => fault.message).join(" ")).toBe(true);
     expect(mobile.awkward.ok, mobile.awkward.faults.map((fault) => fault.message).join(" ")).toBe(true);
