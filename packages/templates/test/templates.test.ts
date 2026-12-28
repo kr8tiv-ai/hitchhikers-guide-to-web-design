@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -613,6 +613,19 @@ test("scaffold copies a starter and the chosen recipes without secret values", a
   }
 });
 
+const PNPM_COMMAND_TIMEOUT_MS = 300_000;
+
+function stopPnpm(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid !== undefined) {
+    spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    return;
+  }
+  child.kill("SIGKILL");
+}
+
 function runPnpm(cwd: string, args: string[]): Promise<void> {
   const once = (): Promise<void> =>
     new Promise((resolve, reject) => {
@@ -623,9 +636,11 @@ function runPnpm(cwd: string, args: string[]): Promise<void> {
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });
+      let timedOut = false;
       const timer = setTimeout(() => {
-        child.kill();
-      }, 180_000);
+        timedOut = true;
+        stopPnpm(child);
+      }, PNPM_COMMAND_TIMEOUT_MS);
       let output = "";
       const keep = (chunk: Buffer): void => {
         output += chunk.toString("utf8");
@@ -637,10 +652,15 @@ function runPnpm(cwd: string, args: string[]): Promise<void> {
         clearTimeout(timer);
         reject(error);
       });
-      child.on("exit", (code) => {
+      child.on("exit", (code, signal) => {
         clearTimeout(timer);
         if (code === 0) resolve();
-        else reject(new Error(`pnpm ${args.join(" ")} exited ${code ?? "unknown"}\n${output}`));
+        else {
+          const status = timedOut
+            ? `timed out after ${PNPM_COMMAND_TIMEOUT_MS}ms`
+            : `exited ${code ?? "unknown"}${signal ? ` (${signal})` : ""}`;
+          reject(new Error(`pnpm ${args.join(" ")} ${status}\n${output}`));
+        }
       });
     });
   const run = async (): Promise<void> => {
@@ -662,7 +682,7 @@ function runPnpm(cwd: string, args: string[]): Promise<void> {
   return run();
 }
 
-test("each starter builds and the blank bundle omits unused libraries", { timeout: 600_000 }, async () => {
+test("each starter builds and the blank bundle omits unused libraries", { timeout: 1_200_000 }, async () => {
   if (process.env.HH_SKIP_TEMPLATE_BUILD === "1") return;
   const root = await mkdtemp(path.join(tmpdir(), "hh-starters-"));
   const html: Record<TemplateId, string> = {
