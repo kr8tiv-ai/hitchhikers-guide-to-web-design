@@ -258,12 +258,26 @@ export {
   transitionCandidateRel,
   writeBlueprints,
 } from "./spec/scene-blueprints.ts";
+export {
+  remainingSceneBatchAction,
+  remainingSeamBatchAction,
+  parseBlueprintTypedAction,
+  validateBlueprintAction,
+  blueprintActionDigest,
+  blueprintActionLabel,
+  actionTargets,
+  encodeBatchTargets,
+  sceneAction,
+  transitionAction,
+} from "./spec/generation-action.ts";
 export type {
   BlueprintCandidate,
   BlueprintFile,
   BlueprintMode,
   BlueprintModeCounts,
   BlueprintNextAction,
+  BlueprintTypedAction,
+  BlueprintDrawTarget,
   BlueprintPreflight,
   BlueprintStage,
   SceneApproval,
@@ -424,10 +438,12 @@ export {
   quoteBlueprintScenes,
   quoteBlueprintTransitions,
   quoteBlueprintTweak,
+  planBlueprintGeneration,
   reportBlueprintCapabilities,
   tweakBlueprintScene,
 } from "./spec/blueprint-draw.ts";
 export type { BlueprintDrawDeps, BlueprintQuoteView } from "./spec/blueprint-draw.ts";
+export type { BlueprintOperationPlan, PlannedVariant, VariantWork } from "./spec/generation-plan-types.ts";
 export { VISUAL_CONSTITUTION_REL, constitutionBlock, renderVisualConstitution } from "./spec/visual-constitution.ts";
 export { COMP_MATCH_PREFIX, COMP_OPEN_LINE, VISUAL_TRUTH_REL, visualTruthForPrompt, writeVisualTruth } from "./spec/visual-truth.ts";
 export type { DesignBuildGate, DesignStageName } from "./spec/design-stages.ts";

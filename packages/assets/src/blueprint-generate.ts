@@ -60,10 +60,14 @@ import {
   transitionMotionKey,
   transitionMotionPromptBlock,
   visualIdentityPromptBlock,
+  sceneAction,
+  transitionAction,
   type BlueprintCandidate,
   type BlueprintMode,
+  type BlueprintTypedAction,
   type TransitionResolution,
 } from "@hitchhiker/engine";
+import { planBlueprintGeneration } from "./generation-plan.ts";
 import { importDiyFiles } from "./diy-import.ts";
 import { inspectGlb, optimizeGlb } from "./three-d/optimize.ts";
 import {
@@ -152,17 +156,21 @@ export function quoteSceneBatch(
       confirm: "Pass --yes to draw.",
     };
   }
+  const action = sceneQuoteAction(projectDir, sections.map((section) => section.id), options.explore === true);
+  const plan = planBlueprintGeneration(projectDir, action, {
+    explore: options.explore === true,
+    ...(options.sceneOptions === undefined ? {} : { sceneOptions: options.sceneOptions }),
+  });
   const lines: string[] = [];
-  let usd = 0;
   const paid = paidApiOptedIn(projectDir);
   for (const section of sections) {
     const count =
       options.sceneOptions ?? sceneDrawCount(projectDir, section.id, options.explore === true) ?? doc.sceneOptions ?? SCENE_OPTIONS_DEFAULT;
     const sources = sceneSourcesFor(projectDir, section.id);
+    const fresh = plan.operations.filter((item) => item.assetId.startsWith(`scene:${section.id}:`) && item.work === "new").length;
     if (sources.length === 0) {
       const unit = stillImageUsd(SCENE_MODEL, "default");
-      const part = unit * count;
-      usd += part;
+      const part = unit * fresh;
       lines.push(
         paid
           ? `${section.id}: ${count} stills at $${unit.toFixed(2)} = $${part.toFixed(2)}`
@@ -174,24 +182,36 @@ export function quoteSceneBatch(
         model: SCENE_MODEL,
         resolution: "default",
         prompt: "scene",
-        count,
+        count: 1,
         sources: sources.length,
       });
-      usd += quoted.usd;
-      lines.push(paid ? `${section.id}: ${quoted.line} = $${quoted.usd.toFixed(2)}` : `${section.id}: ${count} edits`);
+      const part = quoted.usd * fresh;
+      lines.push(paid ? `${section.id}: ${quoted.line} = $${part.toFixed(2)}` : `${section.id}: ${count} edits`);
     }
   }
   if (!paid) {
     return {
       usd: 0,
-      lines: ["$0 API cost (Grok subscription)", ...lines],
+      lines: ["$0 API cost (Grok subscription)", `${plan.outputCount} outputs`, ...lines],
       confirm: "Pass --yes to draw.",
     };
   }
   return {
-    usd,
+    usd: plan.usd,
     lines,
-    confirm: `This scene batch costs about $${usd.toFixed(2)}. Pass --yes to spend.`,
+    confirm: `This scene batch costs about $${plan.usd.toFixed(2)}. Pass --yes to spend.`,
+  };
+}
+
+function sceneQuoteAction(projectDir: string, sectionIds: string[], explore: boolean): BlueprintTypedAction {
+  if (sectionIds.length === 1) return sceneAction(projectDir, sectionIds[0] ?? "", explore);
+  const doc = syncBlueprintLineup(projectDir);
+  return {
+    kind: "batch",
+    targets: sectionIds.map((sectionId) => ({ kind: "scene" as const, sectionId })),
+    mode: doc.mode,
+    variants: sectionIds.reduce((sum, sectionId) => sum + sceneDrawCount(projectDir, sectionId, explore), 0),
+    resolution: doc.transitionResolution,
   };
 }
 
@@ -215,8 +235,9 @@ export function quoteTransitionBatch(
   }
   const clips = transitionDrawCount(projectDir, options.explore === true);
   const unit = videoPerSecondUsd(TRANSITION_MODEL, resolution);
+  const action = seamQuoteAction(projectDir, seams.map((seam) => ({ from: seam.from, to: seam.to })), options.explore === true);
+  const plan = planBlueprintGeneration(projectDir, action, { explore: options.explore === true });
   const lines: string[] = [];
-  let usd = 0;
   const paid = paidApiOptedIn(projectDir);
   for (const seam of seams) {
     const quoted = quote({
@@ -227,8 +248,10 @@ export function quoteTransitionBatch(
       prompt: "seam",
       inputs: 2,
     });
-    const part = quoted.usd * clips;
-    usd += part;
+    const fresh = plan.operations.filter(
+      (item) => item.assetId.startsWith(`seam:${seam.from}:${seam.to}:`) && item.work === "new",
+    ).length;
+    const part = quoted.usd * fresh;
     lines.push(
       paid
         ? `${seam.from} to ${seam.to}: ${clips} clips, ${TRANSITION_SECONDS}s at ${resolution}, $${unit.toFixed(2)}/s = $${part.toFixed(2)}`
@@ -238,14 +261,33 @@ export function quoteTransitionBatch(
   if (!paid) {
     return {
       usd: 0,
-      lines: ["$0 API cost (Grok subscription)", ...lines],
+      lines: ["$0 API cost (Grok subscription)", `${plan.outputCount} outputs`, ...lines],
       confirm: "Pass --yes to draw.",
     };
   }
   return {
-    usd,
+    usd: plan.usd,
     lines,
-    confirm: `This transition batch costs about $${usd.toFixed(2)}. Pass --yes to spend.`,
+    confirm: `This transition batch costs about $${plan.usd.toFixed(2)}. Pass --yes to spend.`,
+  };
+}
+
+function seamQuoteAction(
+  projectDir: string,
+  seams: { from: string; to: string }[],
+  explore: boolean,
+): BlueprintTypedAction {
+  if (seams.length === 1) {
+    const seam = seams[0];
+    return transitionAction(projectDir, seam?.from ?? "", seam?.to ?? "", explore);
+  }
+  const doc = readBlueprints(projectDir);
+  return {
+    kind: "batch",
+    targets: seams.map((seam) => ({ kind: "transition" as const, from: seam.from, to: seam.to })),
+    mode: doc.mode,
+    variants: seams.length * transitionDrawCount(projectDir, explore),
+    resolution: doc.transitionResolution,
   };
 }
 
@@ -1514,3 +1556,5 @@ function sha256Hex(file: string): string {
 }
 
 export { ImagineProviderError, GenerationLockError };
+export { planBlueprintGeneration, quoteFromPlan } from "./generation-plan.ts";
+export type { BlueprintOperationPlan, PlannedVariant, VariantWork } from "./generation-plan.ts";

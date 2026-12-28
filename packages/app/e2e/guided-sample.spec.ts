@@ -62,7 +62,7 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     const shop = page.locator('[data-scene-section="shop"]');
     await expect(shop.locator("[data-scene-option]")).toHaveCount(1);
     const visit = page.locator('[data-scene-section="visit"]');
-    await expect(visit.locator("[data-scene-option]")).toHaveCount(1);
+    await expect(visit.locator("[data-scene-option]")).toHaveCount(0);
     await shop.locator('[data-tweak-option] input[name="candidate"]').first().check();
     await shop.locator('textarea[name="changes"]').fill("warmer rim light and cleaner headline space");
     await shop.getByRole("button", { name: "Tweak this option" }).click();
@@ -74,18 +74,22 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     await tweak.getByRole("button", { name: "Use this scene" }).click();
     await expect(page.locator('[data-scene-section="shop"] [data-scene-status]')).toHaveText("Approved");
 
+    await page.locator("[data-blueprint-next]").getByRole("button", { name: "Draw Visit" }).click();
+    await expect(visit.locator("[data-scene-option]")).toHaveCount(1);
     await visit.locator('[data-scene-option] input[name="candidate"]').first().check();
     await visit.getByRole("button", { name: "Use this scene" }).click();
     await expect(page.locator('[data-scene-section="visit"] [data-scene-status]')).toHaveText("Approved");
 
-    await page.locator("[data-blueprint-next]").getByRole("button", { name: "Draw hero to shop" }).click();
+    await page.locator("[data-blueprint-next]").getByRole("button", { name: "Draw hero -> shop" }).click();
     const firstSeam = page.locator('[data-seam="hero-shop"]');
     await expect(firstSeam.locator("[data-transition-option]")).toHaveCount(1);
     const secondSeam = page.locator('[data-seam="shop-visit"]');
-    await expect(secondSeam.locator("[data-transition-option]")).toHaveCount(1);
+    await expect(secondSeam.locator("[data-transition-option]")).toHaveCount(0);
     await firstSeam.locator('[data-transition-option] input[name="candidate"]').first().check();
     await firstSeam.getByRole("button", { name: "Use this transition" }).click();
     await expect(page.locator('[data-seam="hero-shop"] [data-seam-status]')).toHaveText("Approved");
+    await page.locator("[data-blueprint-next]").getByRole("button", { name: "Draw shop -> visit" }).click();
+    await expect(secondSeam.locator("[data-transition-option]")).toHaveCount(1);
     await secondSeam.locator('[data-transition-option] input[name="candidate"]').first().check();
     await secondSeam.getByRole("button", { name: "Use this transition" }).click();
     await expect(page.locator('[data-seam="shop-visit"] [data-seam-status]')).toHaveText("Approved");

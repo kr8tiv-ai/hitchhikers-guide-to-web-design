@@ -8,8 +8,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   TRANSITION_PRESETS,
+  blueprintActionDigest,
   blueprintNextAction,
   blueprintsReadyForExport,
+  encodeBatchTargets,
+  remainingSceneBatchAction,
+  remainingSeamBatchAction,
   designLockMatches,
   ensureBlueprintLayers,
   ensureSectionLineup,
@@ -65,7 +69,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
 function renderNextAction(projectDir: string, csrf: string, guided = false): string {
   const next = blueprintNextAction(projectDir);
   const view = readSiteBuildView(projectDir);
-  const button = nextActionButton(projectDir, next.stage, csrf, next.label, guided);
+  const button = nextActionButton(projectDir, next, csrf, guided);
   const missing =
     view.missingApprovals.length === 0
       ? ""
@@ -74,6 +78,7 @@ function renderNextAction(projectDir: string, csrf: string, guided = false): str
   return `<div class="hh-blueprint-next" data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
       <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
       <p>${escapeHtml(next.detail)}</p>
+      ${next.action === undefined ? "" : `<p data-blueprint-next-cost>${escapeHtml(nextCostLine(projectDir, next.action))}</p>`}
       ${missing}
       ${button}
       ${preview}
@@ -90,30 +95,105 @@ function renderLivePreview(projectDir: string, view: ReturnType<typeof readSiteB
   return `${older}<p><a class="hh-btn hh-btn--primary" href="/site-preview/" target="_blank" rel="noopener">Open live preview</a></p>`;
 }
 
-function nextActionButton(projectDir: string, stage: string, csrf: string, label: string, guided = false): string {
-  if (stage === "imagine") {
+function nextActionButton(
+  projectDir: string,
+  next: ReturnType<typeof blueprintNextAction>,
+  csrf: string,
+  guided = false,
+): string {
+  if (next.stage === "imagine" && next.action !== undefined) {
+    const batch = remainingBatchButton(projectDir, csrf, guided);
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-next" />
+        ${typedActionFields(projectDir, next.action, next.revision)}
         ${guided ? "" : `<label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>`}
         ${guided ? "" : paidConfirmBox(projectDir)}
-        <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
-      </form>`;
+        <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(next.label)}</button>
+      </form>
+      ${batch}`;
   }
-  if (stage === "build") {
+  if (next.stage === "build") {
     const view = readSiteBuildView(projectDir);
     const disabled = view.canBuild ? "" : " disabled";
-    const buttonLabel = label === "Build" ? "Build my website" : label;
+    const buttonLabel = next.label === "Build" ? "Build my website" : next.label;
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-build" />
         <button class="hh-btn hh-btn--primary" type="submit"${disabled}>${escapeHtml(buttonLabel)}</button>
       </form>`;
   }
-  if (stage === "preview") {
+  if (next.stage === "preview") {
     return "";
   }
-  return `<p data-blueprint-next-cta>${escapeHtml(label)}</p>`;
+  return `<p data-blueprint-next-cta>${escapeHtml(next.label)}</p>`;
+}
+
+function typedActionFields(
+  projectDir: string,
+  action: NonNullable<ReturnType<typeof blueprintNextAction>["action"]>,
+  revision: string,
+): string {
+  const fields = [
+    `<input type="hidden" name="kind" value="${escapeHtml(action.kind)}" />`,
+    `<input type="hidden" name="mode" value="${escapeHtml(action.mode)}" />`,
+    `<input type="hidden" name="variants" value="${escapeHtml(String(action.variants))}" />`,
+    `<input type="hidden" name="resolution" value="${escapeHtml(action.resolution)}" />`,
+    `<input type="hidden" name="revision" value="${escapeHtml(revision)}" />`,
+    `<input type="hidden" name="planDigest" value="${escapeHtml(blueprintActionDigest(projectDir, action))}" />`,
+  ];
+  if (action.kind === "scene") fields.push(`<input type="hidden" name="section" value="${escapeHtml(action.sectionId)}" />`);
+  if (action.kind === "transition") {
+    fields.push(`<input type="hidden" name="from" value="${escapeHtml(action.from)}" />`);
+    fields.push(`<input type="hidden" name="to" value="${escapeHtml(action.to)}" />`);
+  }
+  if (action.kind === "batch") {
+    fields.push(`<input type="hidden" name="targets" value="${escapeHtml(encodeBatchTargets(action))}" />`);
+  }
+  return fields.join("\n        ");
+}
+
+function remainingBatchButton(projectDir: string, csrf: string, guided: boolean): string {
+  const scenes = remainingSceneBatchAction(projectDir);
+  const seams = remainingSeamBatchAction(projectDir);
+  const action = scenes !== null && scenes.kind === "batch" && scenes.targets.length > 1
+    ? scenes
+    : seams !== null && seams.kind === "batch" && seams.targets.length > 1
+      ? seams
+      : null;
+  if (action === null) return "";
+  const next = blueprintNextAction(projectDir);
+  const label =
+    action.targets.every((target) => target.kind === "scene")
+      ? `Draw all remaining sections (${action.targets.length})`
+      : `Draw all remaining transitions (${action.targets.length})`;
+  return `<form method="post" action="/approve">
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="blueprint-next" />
+        ${typedActionFields(projectDir, action, next.revision)}
+        ${guided ? "" : `<label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>`}
+        ${guided ? "" : paidConfirmBox(projectDir)}
+        <button class="hh-btn hh-btn--secondary" type="submit">${escapeHtml(label)}</button>
+      </form>`;
+}
+
+function nextCostLine(
+  projectDir: string,
+  action: NonNullable<ReturnType<typeof blueprintNextAction>["action"]>,
+): string {
+  const outputs = action.variants;
+  const count = `${outputs} output${outputs === 1 ? "" : "s"}`;
+  if (isGuidedSampleProject(projectDir)) return `$0 API cost (Grok subscription), ${count}`;
+  if (!paidApiOptedIn(projectDir)) return `$0 API cost (Grok subscription), ${count}`;
+  const quote =
+    action.kind === "scene"
+      ? estimateSceneBatch(projectDir, action.sectionId)
+      : action.kind === "transition"
+        ? estimateTransitionBatch(projectDir, action.resolution, false, action.from, action.to)
+        : action.targets.every((target) => target.kind === "scene")
+          ? estimateSceneBatch(projectDir)
+          : estimateTransitionBatch(projectDir, action.resolution);
+  return `Estimated API cost: $${quote.usd.toFixed(2)}. ${count}`;
 }
 
 function renderTransitionMotion(csrf: string, doc: ReturnType<typeof readBlueprints>): string {
@@ -454,7 +534,13 @@ function renderScenes(
   const hero = doc.sections[0];
   const heroLocked = hero !== undefined && sceneApprovalHolds(projectDir, hero);
   const modeLabel = doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick";
-  const batchLabel = heroLocked ? `Draw ${modeLabel} scenes` : "Draw hero options";
+  const remaining = remainingSceneBatchAction(projectDir);
+  const remainingCount = remaining?.kind === "batch" ? remaining.targets.length : 0;
+  const batchLabel = heroLocked
+    ? remainingCount > 1
+      ? `Draw all remaining sections (${remainingCount})`
+      : `Draw ${modeLabel} scenes`
+    : "Draw hero options";
   const wait = heroLocked
     ? "Approved scenes stay locked. This mode draws the remaining sections only."
     : "Later sections wait until the hero scene is locked, so that picture can travel as the first reference.";
@@ -695,7 +781,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
         </label>
         ${spendConfirm(projectDir, "I confirm this spend")}
         ${paidConfirmBox(projectDir)}
-        <button class="hh-btn hh-btn--secondary" type="submit">Draw ${doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick"} transitions</button>
+        <button class="hh-btn hh-btn--secondary" type="submit">${escapeHtml(remainingSeamBatchLabel(projectDir, doc.mode))}</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
@@ -926,6 +1012,13 @@ function seamCostLine(projectDir: string, from: string, to: string, explore = fa
     return `Estimated API cost: $${quote.usd.toFixed(2)}. ${quote.lines.join(" ")}`;
   }
   return "$0 API cost (Grok subscription)";
+}
+
+function remainingSeamBatchLabel(projectDir: string, mode: string): string {
+  const remaining = remainingSeamBatchAction(projectDir);
+  const count = remaining?.kind === "batch" ? remaining.targets.length : 0;
+  if (count > 1) return `Draw all remaining transitions (${count})`;
+  return `Draw ${mode === "cinematic" ? "Cinematic" : mode === "studio" ? "Studio" : "Quick"} transitions`;
 }
 
 function sketchSrc(rel: string): string {

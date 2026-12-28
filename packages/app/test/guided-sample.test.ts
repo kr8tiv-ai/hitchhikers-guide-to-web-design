@@ -176,6 +176,8 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
     await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
     const scenes = await request(handle.port, "GET", "/approve");
     const shop = firstCandidate(scenes.body, "shop");
+    assert.notEqual(shop, "");
+    assert.equal(firstCandidate(scenes.body, "visit"), "");
     const tweaked = await request(
       handle.port,
       "POST",
@@ -192,8 +194,10 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
       "/approve",
       `csrf=${token}&action=scene-approve&section=shop&candidate=${encodeURIComponent(shopPick)}`,
     );
+    await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
     const visitPage = await request(handle.port, "GET", "/approve");
     const visit = firstCandidate(visitPage.body, "visit");
+    assert.notEqual(visit, "");
     await request(
       handle.port,
       "POST",
@@ -201,18 +205,27 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
       `csrf=${token}&action=scene-approve&section=visit&candidate=${encodeURIComponent(visit)}`,
     );
     await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
-    const seamPage = await request(handle.port, "GET", "/approve");
-    for (const seam of ["hero-shop", "shop-visit"]) {
-      const clip = firstTransition(seamPage.body, seam);
-      const [from, to] = seam.split("-");
-      const approved = await request(
-        handle.port,
-        "POST",
-        "/approve",
-        `csrf=${token}&action=transition-approve&from=${from}&to=${to}&candidate=${encodeURIComponent(clip)}`,
-      );
-      assert.equal(approved.status, 303, approved.body);
-    }
+    const firstSeamPage = await request(handle.port, "GET", "/approve");
+    const firstClip = firstTransition(firstSeamPage.body, "hero-shop");
+    assert.notEqual(firstClip, "");
+    assert.equal(firstTransition(firstSeamPage.body, "shop-visit"), "");
+    const firstApproved = await request(
+      handle.port,
+      "POST",
+      "/approve",
+      `csrf=${token}&action=transition-approve&from=hero&to=shop&candidate=${encodeURIComponent(firstClip)}`,
+    );
+    assert.equal(firstApproved.status, 303, firstApproved.body);
+    await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
+    const secondSeamPage = await request(handle.port, "GET", "/approve");
+    const secondClip = firstTransition(secondSeamPage.body, "shop-visit");
+    const secondApproved = await request(
+      handle.port,
+      "POST",
+      "/approve",
+      `csrf=${token}&action=transition-approve&from=shop&to=visit&candidate=${encodeURIComponent(secondClip)}`,
+    );
+    assert.equal(secondApproved.status, 303, secondApproved.body);
     const built = await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-build`);
     assert.equal(built.status, 303, built.body);
     const sample = guidedSampleDir();

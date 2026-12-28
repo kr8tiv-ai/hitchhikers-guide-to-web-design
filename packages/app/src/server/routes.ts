@@ -128,12 +128,9 @@ import {
   addSceneCandidateBytes,
   approveScene,
   approveTransition,
-  blueprintNextAction,
   chooseHandoverFallback,
   revertSceneApproval,
   revertSeamApproval,
-  drawBlueprintScenes,
-  drawBlueprintTransitions,
   exportBlueprintSpec,
   generateBlueprintAmbient,
   importBlueprintGlb,
@@ -227,10 +224,9 @@ import {
   stampProjectSession,
 } from "./project-session.ts";
 import { applyProjectChrome, projectChrome, runProjectPost } from "./project-desk.ts";
+import { drawTypedBlueprintAction, resolveTypedDrawAction } from "./blueprint-dispatch.ts";
 import {
   bindGuidedSampleBuild,
-  drawGuidedSampleScenes,
-  drawGuidedSampleTransitions,
   guidedPreviewFile,
   guidedSampleDir,
   isGuidedSampleProject,
@@ -2401,6 +2397,10 @@ async function handleApproveForm(
   let resolution = "";
   let exploreMore = false;
   let blueprintMode = "";
+  let actionKind = "";
+  let actionTargets = "";
+  let actionVariants = "";
+  let planDigest = "";
   let motionMode = "";
   let motionPreset = "";
   let motionCustom = "";
@@ -2429,6 +2429,10 @@ async function handleApproveForm(
         if (typeof body.resolution === "string") resolution = body.resolution;
         exploreMore = body.explore === true || body.explore === "yes";
         if (typeof body.mode === "string") blueprintMode = body.mode;
+        if (typeof body.kind === "string") actionKind = body.kind;
+        if (typeof body.targets === "string") actionTargets = body.targets;
+        if (typeof body.variants === "string" || typeof body.variants === "number") actionVariants = String(body.variants);
+        if (typeof body.planDigest === "string") planDigest = body.planDigest;
         if (typeof body.motionMode === "string") motionMode = body.motionMode;
         if (typeof body.preset === "string") motionPreset = body.preset;
         if (typeof body.custom === "string") motionCustom = body.custom;
@@ -2463,6 +2467,10 @@ async function handleApproveForm(
     resolution = params.get("resolution") ?? "";
     exploreMore = params.get("explore") === "yes";
     blueprintMode = params.get("mode") ?? "";
+    actionKind = params.get("kind") ?? "";
+    actionTargets = params.get("targets") ?? "";
+    actionVariants = params.get("variants") ?? "";
+    planDigest = params.get("planDigest") ?? "";
     motionMode = params.get("motionMode") ?? "";
     motionPreset = params.get("preset") ?? "";
     motionCustom = params.get("custom") ?? "";
@@ -2766,41 +2774,56 @@ async function handleApproveForm(
           } else if (!spendConfirmed(projectDir, confirmSpend)) {
             throw new Error("Confirm the spend before Imagine draws.");
           }
-          const next = blueprintNextAction(projectDir);
-          if (isGuidedSampleProject(projectDir)) {
-            if (paid) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
-            if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
-              drawGuidedSampleTransitions(projectDir);
-            } else if (next.stage === "imagine") {
-              drawGuidedSampleScenes(projectDir);
-            } else {
-              throw new Error(next.detail);
-            }
-          } else {
-            const imagine = await deskDrawCall(projectDir, paid);
-            if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
-              await drawBlueprintTransitions(projectDir, imagine);
-            } else if (next.stage === "imagine") {
-              await drawBlueprintScenes(projectDir, imagine);
-            } else {
-              throw new Error(next.detail);
-            }
-          }
+          const typed = resolveTypedDrawAction(
+            projectDir,
+            {
+              kind: actionKind,
+              sectionId,
+              from: seamFrom,
+              to: seamTo,
+              targets: actionTargets,
+              mode: blueprintMode,
+              variants: actionVariants,
+              resolution,
+              revision,
+              planDigest,
+              explore: exploreMore,
+            },
+            "next",
+          );
+          const imagine = isGuidedSampleProject(projectDir) ? undefined : await deskDrawCall(projectDir, paid);
+          await drawTypedBlueprintAction(projectDir, typed, {
+            paid,
+            explore: exploreMore,
+            ...(imagine === undefined ? {} : { imagine }),
+          });
         } else if (action === "scenes-generate") {
           if (!paidConfirm && !spendConfirmed(projectDir, confirmSpend)) {
             throw new Error("Confirm the scene spend before Imagine draws.");
           }
-          if (isGuidedSampleProject(projectDir)) {
-            if (paidConfirm) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
-            drawGuidedSampleScenes(projectDir, sectionId, exploreMore);
-          } else {
-            const imagine = await deskDrawCall(projectDir, paidConfirm);
-            await drawBlueprintScenes(projectDir, {
-              ...imagine,
+          const typed = resolveTypedDrawAction(
+            projectDir,
+            {
+              kind: actionKind,
+              sectionId,
+              from: seamFrom,
+              to: seamTo,
+              targets: actionTargets,
+              mode: blueprintMode,
+              variants: actionVariants,
+              resolution,
+              revision,
+              planDigest,
               explore: exploreMore,
-              ...(sectionId.trim() === "" ? {} : { sectionId }),
-            });
-          }
+            },
+            "scenes",
+          );
+          const imagine = isGuidedSampleProject(projectDir) ? undefined : await deskDrawCall(projectDir, paidConfirm);
+          await drawTypedBlueprintAction(projectDir, typed, {
+            paid: paidConfirm,
+            explore: exploreMore,
+            ...(imagine === undefined ? {} : { imagine }),
+          });
         } else if (action === "scene-approve") {
           if (candidate.trim() === "") throw new Error("Pick a scene first.");
           approveScene(projectDir, sectionId, candidate);
@@ -2823,18 +2846,29 @@ async function handleApproveForm(
           if (!paidConfirm && !spendConfirmed(projectDir, confirmSpend)) {
             throw new Error("Confirm the transition spend before Imagine draws.");
           }
-          if (isGuidedSampleProject(projectDir)) {
-            if (paidConfirm) throw new Error("The guided sample stays on bundled stills. Paid API generation stays off.");
-            drawGuidedSampleTransitions(projectDir, seamFrom, seamTo, exploreMore);
-          } else {
-            const imagine = await deskDrawCall(projectDir, paidConfirm);
-            await drawBlueprintTransitions(projectDir, {
-              ...imagine,
+          const typed = resolveTypedDrawAction(
+            projectDir,
+            {
+              kind: actionKind,
+              sectionId,
+              from: seamFrom,
+              to: seamTo,
+              targets: actionTargets,
+              mode: blueprintMode,
+              variants: actionVariants,
+              resolution,
+              revision,
+              planDigest,
               explore: exploreMore,
-              ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
-              ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
-            });
-          }
+            },
+            "transitions",
+          );
+          const imagine = isGuidedSampleProject(projectDir) ? undefined : await deskDrawCall(projectDir, paidConfirm);
+          await drawTypedBlueprintAction(projectDir, typed, {
+            paid: paidConfirm,
+            explore: exploreMore,
+            ...(imagine === undefined ? {} : { imagine }),
+          });
         } else if (action === "transition-approve") {
           if (candidate.trim() === "") throw new Error("Pick a transition first.");
           approveTransition(projectDir, seamFrom, seamTo, candidate);
