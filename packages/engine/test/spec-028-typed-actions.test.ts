@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   approveScene,
+  approvedRevisionDigest,
   blueprintNextAction,
   recordSceneCandidates,
   remainingSceneBatchAction,
@@ -183,6 +184,34 @@ test("unknown, nonadjacent, duplicate, and stale targets are rejected", () => {
           { revision },
         ),
       /stale|revision/i,
+    );
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a requested transition resolution is allowed until the confirm digest is checked", () => {
+  const dir = tempDir();
+  try {
+    project(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "shop", title: "Shop", purpose: "Buy" },
+    ]);
+    setBlueprintMode(dir, "quick");
+    approveStill(dir, "hero", "hero");
+    approveStill(dir, "shop", "shop");
+    const requested = {
+      kind: "transition" as const,
+      from: "hero",
+      to: "shop",
+      mode: "quick" as const,
+      variants: 1,
+      resolution: "720p" as const,
+    };
+    validateBlueprintAction(dir, requested);
+    assert.throws(
+      () => validateBlueprintAction(dir, requested, { revision: approvedRevisionDigest(dir) }),
+      /resolution changed/i,
     );
   } finally {
     removeTempDir(dir);

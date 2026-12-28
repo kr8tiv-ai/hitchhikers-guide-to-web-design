@@ -1,10 +1,10 @@
 /**
  * One operation plan per typed Imagine action.
  * Variants are classified once. Paid quotes use prices.ts for new work only.
+ * Cached work uses the same fingerprint checks as the draw itself.
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import {
   BlueprintError,
   TRANSITION_SECONDS,
@@ -16,16 +16,31 @@ import {
   paidApiOptedIn,
   readBlueprints,
   sceneApprovalHolds,
+  sceneCacheHit,
   sceneCacheRel,
   sceneDrawCount,
+  sceneInputHash,
   sceneSourcesFor,
+  seamCacheHit,
   transitionCandidateRel,
   transitionDrawCount,
+  transitionInputHash,
+  transitionMotionKey,
   validateBlueprintAction,
   type BlueprintOperationPlan,
   type BlueprintTypedAction,
+  type TransitionResolution,
 } from "@hitchhiker/engine";
+import { scenePrompt, seamBlueprintPrompt } from "./blueprint-prompts.ts";
 import { generationFile, type GenerationRecord, type GenerationStatus } from "./generation-state.ts";
+import {
+  absFromRel,
+  cacheRecordAllowsReuse,
+  canReuseSlot,
+  generationFingerprint,
+  planningProviderName,
+} from "./generation-reuse.ts";
+
 import { quote, quoteEdit, stillImageUsd } from "./prices.ts";
 
 const SCENE_MODEL = "grok-imagine-image" as const;
@@ -60,7 +75,17 @@ export function planBlueprintGeneration(
         ...planSceneVariants(projectDir, target.sectionId, records, paid, options.explore === true, options.sceneOptions),
       );
     } else {
-      operations.push(...planSeamVariants(projectDir, target.from, target.to, records, paid, options.explore === true));
+      operations.push(
+        ...planSeamVariants(
+          projectDir,
+          target.from,
+          target.to,
+          records,
+          paid,
+          options.explore === true,
+          action.resolution,
+        ),
+      );
     }
   }
   const newOps = operations.filter((item) => item.work === "new");
@@ -107,10 +132,13 @@ function planSceneVariants(
           count: 1,
           sources: sources.length,
         }).usd;
+  const prompt = section === undefined ? "" : scenePrompt(projectDir, sectionId);
+  const motionKey = transitionMotionKey(doc.transitionMotion);
   const planned: PlannedVariant[] = [];
   for (let index = 1; index <= count; index += 1) {
     const assetId = `scene:${sectionId}:${index}`;
     const saved = records.find((item) => item.assetId === assetId);
+    const provider = slotProvider(projectDir, saved);
     let work: VariantWork = "new";
     if (section === undefined) work = "blocked";
     else if (hero !== undefined && section.id !== hero.id && !sceneApprovalHolds(projectDir, hero)) work = "blocked";
@@ -122,11 +150,24 @@ function planSceneVariants(
           ? cachedRel
           : findSceneCandidateRel(projectDir, sectionId, index);
       const rel = existingRel ?? "";
-      if (saved?.status === "completed" && fileReady(projectDir, saved.file !== "" ? saved.file : rel)) work = "cached";
-      else if (rel !== "" && fileReady(projectDir, rel) && section.candidatesStale !== true) work = "cached";
+      const inputHash = sceneInputHash({
+        projectDir,
+        mode: doc.mode,
+        model: SCENE_MODEL,
+        prompt,
+        sources,
+        index,
+        motionKey,
+      });
+      const fingerprint = generationFingerprint(inputHash, provider, "image");
+      const completedRel = saved?.status === "completed" && saved.file !== "" ? saved.file : rel;
+      const hitRel = cachedRel !== "" ? cachedRel : completedRel;
+      const cacheOk =
+        sceneCacheHit(projectDir, sectionId, index, inputHash, rel) &&
+        cacheRecordAllowsReuse(saved, fingerprint, provider);
+      if (canReuseSlot(projectDir, saved, hitRel, inputHash, fingerprint, provider, "image", cacheOk)) work = "cached";
       else if (saved !== undefined && IN_PROGRESS.includes(saved.status)) work = saved.requestId !== "" ? "recoverable" : "pending";
       else if (saved?.status === "failed") work = "recoverable";
-      else if (section.candidatesStale) work = "new";
     }
     planned.push({
       assetId,
@@ -146,6 +187,7 @@ function planSeamVariants(
   records: GenerationRecord[],
   paid: boolean,
   explore: boolean,
+  resolution: TransitionResolution,
 ): PlannedVariant[] {
   const doc = readBlueprints(projectDir);
   const left = doc.sections.find((section) => section.id === from);
@@ -155,26 +197,45 @@ function planSeamVariants(
   const unit = quote({
     kind: "video",
     model: TRANSITION_MODEL,
-    resolution: doc.transitionResolution,
+    resolution,
     seconds: TRANSITION_SECONDS,
     prompt: "seam",
     inputs: 2,
   }).usd;
+  const ready = left?.approved !== undefined && right?.approved !== undefined;
+  const prompt = ready ? seamBlueprintPrompt(projectDir, from, to) : "";
   const planned: PlannedVariant[] = [];
   for (let index = 1; index <= clips; index += 1) {
     const assetId = `seam:${from}:${to}:${index}`;
     const saved = records.find((item) => item.assetId === assetId);
+    const provider = slotProvider(projectDir, saved);
     let work: VariantWork = "new";
     if (left === undefined || right === undefined || seam === undefined) work = "blocked";
     else if (!sceneApprovalHolds(projectDir, left) || !sceneApprovalHolds(projectDir, right)) work = "blocked";
     else if (saved?.status === "needs-review") work = "needs-review";
+    else if (left.approved === undefined || right.approved === undefined) work = "blocked";
     else {
       const rel = transitionCandidateRel(from, to, index);
-      if (saved?.status === "completed" && fileReady(projectDir, saved.file !== "" ? saved.file : rel)) work = "cached";
-      else if (fileReady(projectDir, rel) && seam.candidatesStale !== true) work = "cached";
+      const inputHash = transitionInputHash({
+        projectDir,
+        mode: doc.mode,
+        model: TRANSITION_MODEL,
+        prompt,
+        fromFile: left.approved.file,
+        toFile: right.approved.file,
+        fromSha: left.approved.sha256,
+        toSha: right.approved.sha256,
+        resolution,
+        index,
+        motionKey: transitionMotionKey(doc.transitionMotion, seam.motion),
+      });
+      const fingerprint = generationFingerprint(inputHash, provider, "video");
+      const cacheOk =
+        seamCacheHit(projectDir, from, to, index, inputHash, rel) &&
+        cacheRecordAllowsReuse(saved, fingerprint, provider);
+      if (canReuseSlot(projectDir, saved, rel, inputHash, fingerprint, provider, "video", cacheOk)) work = "cached";
       else if (saved !== undefined && IN_PROGRESS.includes(saved.status)) work = saved.requestId !== "" ? "recoverable" : "pending";
       else if (saved?.status === "failed") work = "recoverable";
-      else if (seam.candidatesStale) work = "new";
     }
     planned.push({
       assetId,
@@ -187,6 +248,12 @@ function planSeamVariants(
   return planned;
 }
 
+function slotProvider(projectDir: string, saved: GenerationRecord | undefined): string {
+  if (paidApiOptedIn(projectDir)) return "api";
+  if (saved?.provider === "browser" || saved?.provider === "grok-cli") return saved.provider;
+  return planningProviderName(projectDir);
+}
+
 function readGenerationRecords(projectDir: string): GenerationRecord[] {
   const file = generationFile(projectDir);
   if (!existsSync(file)) return [];
@@ -196,21 +263,6 @@ function readGenerationRecords(projectDir: string): GenerationRecord[] {
   } catch {
     return [];
   }
-}
-
-function fileReady(projectDir: string, rel: string): boolean {
-  if (rel.trim() === "") return false;
-  const abs = absFromRel(projectDir, rel);
-  if (!existsSync(abs)) return false;
-  try {
-    return readFileSync(abs).byteLength > 0;
-  } catch {
-    return false;
-  }
-}
-
-function absFromRel(projectDir: string, rel: string): string {
-  return path.join(projectDir, ...rel.split("/"));
 }
 
 export function quoteFromPlan(plan: BlueprintOperationPlan): { usd: number; lines: string[]; confirm: string } {

@@ -20,17 +20,13 @@ import {
   attachAmbientVideo,
   attachSceneGlb,
   defaultSeamPrompt,
-  designSectionBody,
   clearOtherSceneOptionFormats,
   ensureBlueprintLayers,
   findSceneCandidateRel,
   isBlueprintMode,
   isSafeSectionId,
-  listOwnerReferences,
   motionCacheHit,
-  motionGrammarPromptLines,
   paidApiOptedIn,
-  photoDirectionPromptLines,
   readBlueprints,
   readBlueprintLayers,
   recordSceneCandidates,
@@ -58,7 +54,6 @@ import {
   transitionDrawCount,
   transitionInputHash,
   transitionMotionKey,
-  transitionMotionPromptBlock,
   visualIdentityPromptBlock,
   sceneAction,
   transitionAction,
@@ -68,6 +63,13 @@ import {
   type TransitionResolution,
 } from "@hitchhiker/engine";
 import { planBlueprintGeneration } from "./generation-plan.ts";
+import { scenePrompt, seamBlueprintPrompt } from "./blueprint-prompts.ts";
+import {
+  cacheRecordAllowsReuse,
+  canReuseSlot,
+  generationFingerprint,
+  sameIntent,
+} from "./generation-reuse.ts";
 import { importDiyFiles } from "./diy-import.ts";
 import { inspectGlb, optimizeGlb } from "./three-d/optimize.ts";
 import {
@@ -102,9 +104,6 @@ export const SCENE_MODEL = "grok-imagine-image";
 export const TRANSITION_MODEL = "grok-imagine-video-1.5";
 export const AMBIENT_SECONDS = 6;
 export const AMBIENT_RESOLUTION = "480p" as const;
-
-const NO_TEXT =
-  "No readable text. Use neutral bars where headings and copy will sit. Real text is added in code.";
 
 export interface BlueprintQuote {
   usd: number;
@@ -235,7 +234,12 @@ export function quoteTransitionBatch(
   }
   const clips = transitionDrawCount(projectDir, options.explore === true);
   const unit = videoPerSecondUsd(TRANSITION_MODEL, resolution);
-  const action = seamQuoteAction(projectDir, seams.map((seam) => ({ from: seam.from, to: seam.to })), options.explore === true);
+  const action = seamQuoteAction(
+    projectDir,
+    seams.map((seam) => ({ from: seam.from, to: seam.to })),
+    options.explore === true,
+    resolution,
+  );
   const plan = planBlueprintGeneration(projectDir, action, { explore: options.explore === true });
   const lines: string[] = [];
   const paid = paidApiOptedIn(projectDir);
@@ -276,10 +280,11 @@ function seamQuoteAction(
   projectDir: string,
   seams: { from: string; to: string }[],
   explore: boolean,
+  resolution: TransitionResolution,
 ): BlueprintTypedAction {
   if (seams.length === 1) {
     const seam = seams[0];
-    return transitionAction(projectDir, seam?.from ?? "", seam?.to ?? "", explore);
+    return transitionAction(projectDir, seam?.from ?? "", seam?.to ?? "", explore, resolution);
   }
   const doc = readBlueprints(projectDir);
   return {
@@ -287,7 +292,7 @@ function seamQuoteAction(
     targets: seams.map((seam) => ({ kind: "transition" as const, from: seam.from, to: seam.to })),
     mode: doc.mode,
     variants: seams.length * transitionDrawCount(projectDir, explore),
-    resolution: doc.transitionResolution,
+    resolution,
   };
 }
 
@@ -724,50 +729,7 @@ export async function importSceneGlbAsset(
   return { file: rel, sha256, triangles: optimized.triangles || inspected.triangles };
 }
 
-export function scenePrompt(projectDir: string, sectionId: string, sourceFiles?: readonly string[]): string {
-  const doc = syncBlueprintLineup(projectDir);
-  const section = doc.sections.find((item) => item.id === sectionId);
-  if (section === undefined) throw new BlueprintError("That section is not in the lineup.");
-  const design = readDesign(projectDir);
-  const refs = sourceFiles ?? sceneSourcesFor(projectDir, sectionId);
-  const lines = [
-    "Website scene blueprint, desktop 16:9 first screen.",
-    NO_TEXT,
-    `Section: ${section.title}.`,
-    section.purpose === "" ? "" : `Purpose: ${section.purpose}`,
-    `Brand idea: ${sectionLine(design, "Brand idea")}`,
-    `Image direction: ${sectionLine(design, "Image direction")}`,
-    "This picture is a visual blueprint for the later build, not a background image.",
-    ...photoDirectionPromptLines(),
-    ...motionGrammarPromptLines(doc.transitionMotion),
-  ];
-  const identity = visualIdentityPromptBlock(projectDir);
-  if (identity !== "") lines.push(identity);
-  if (refs.length > 0) {
-    lines.push("Use the attached pictures as references. The first attached picture is the locked hero when it is present.");
-    lines.push(...describeAttachedPictures(projectDir, refs));
-  }
-  return lines.filter((line) => line !== "").join("\n");
-}
-
-function describeAttachedPictures(projectDir: string, files: readonly string[]): string[] {
-  const owners = new Map(listOwnerReferences(projectDir).map((row) => [row.file, row]));
-  const doc = readBlueprints(projectDir);
-  const heroFile = doc.sections[0]?.approved?.file;
-  return files.map((file, index) => {
-    const n = index + 1;
-    if (heroFile !== undefined && file === heroFile) {
-      return `Picture ${n} is the locked hero scene. Match its light, palette, and materials.`;
-    }
-    const owner = owners.get(file);
-    if (owner === undefined) {
-      return `Picture ${n} is the option to change.`;
-    }
-    const role = owner.role === "verbatim" ? "must appear" : "inspiration";
-    const notes = owner.notes.trim() === "" ? "" : ` Notes: ${owner.notes.trim()}`;
-    return `Picture ${n} is ${role}.${notes}`;
-  });
-}
+export { scenePrompt };
 
 async function drawSection(
   projectDir: string,
@@ -995,15 +957,8 @@ async function drawSeam(
     throw new BlueprintError("Both scenes on this seam must be approved.");
   }
   const seam = doc.seams.find((item) => item.from === from && item.to === to);
-  const identity = visualIdentityPromptBlock(projectDir);
   const lockedPrompt = seam?.prompt.trim() || defaultSeamPrompt(left, right);
-  const consistentLock =
-    doc.transitionMotion.mode === "consistent"
-      ? (doc.seams.find((item) => item.approved !== undefined)?.prompt ?? lockedPrompt)
-      : lockedPrompt;
-  const motion = transitionMotionPromptBlock(doc.transitionMotion, seam?.motion, consistentLock);
-  const grammar = motionGrammarPromptLines(doc.transitionMotion).join("\n");
-  const prompt = [lockedPrompt, motion, grammar, identity].filter((line) => line !== "").join("\n");
+  const prompt = seamBlueprintPrompt(projectDir, from, to);
   const caps = await provider.capabilities();
   const paid = paidOperation(deps, caps.paid);
   const clipUsd = quote({
@@ -1185,98 +1140,6 @@ function rememberCandidate(candidates: BlueprintCandidate[], next: BlueprintCand
 
 function optionStem(file: string): string {
   return file.replace(/\.(png|jpe?g|webp)$/i, "");
-}
-
-function generationFingerprint(inputHash: string, provider: string, kind: "image" | "video"): string {
-  return createHash("sha256").update(`${inputHash}\0${provider}\0${kind}`).digest("hex");
-}
-
-function sameIntent(
-  saved: GenerationRecord | undefined,
-  fingerprint: string,
-  inputHash: string,
-  provider: string,
-  kind: "image" | "video",
-): boolean {
-  if (saved === undefined) return false;
-  if (saved.status === "completed" || saved.status === "needs-review") return false;
-  return recordMatches(saved, fingerprint, inputHash, provider, kind);
-}
-
-function recordMatches(
-  saved: GenerationRecord | undefined,
-  fingerprint: string,
-  inputHash: string,
-  provider: string,
-  kind: "image" | "video",
-): boolean {
-  if (saved === undefined) return false;
-  if (saved.kind !== kind) return false;
-  if (saved.provider !== "" && saved.provider !== provider) return false;
-  const savedPrint = (saved.fingerprint ?? "") !== "" ? (saved.fingerprint ?? "") : saved.inputHash;
-  if (savedPrint === "") return false;
-  return savedPrint === fingerprint || ((saved.fingerprint ?? "") === "" && saved.inputHash === inputHash);
-}
-
-function cacheRecordAllowsReuse(
-  saved: GenerationRecord | undefined,
-  fingerprint: string,
-  provider: string,
-): boolean {
-  if (saved === undefined) return true;
-  if (saved.provider !== "" && saved.provider !== provider) return false;
-  if (saved.status === "completed") {
-    const savedPrint = (saved.fingerprint ?? "") !== "" ? (saved.fingerprint ?? "") : saved.inputHash;
-    if (savedPrint === "") return false;
-    if ((saved.fingerprint ?? "") !== "" && saved.fingerprint !== fingerprint) return false;
-  }
-  return true;
-}
-
-function canReuseSlot(
-  projectDir: string,
-  saved: GenerationRecord | undefined,
-  rel: string,
-  inputHash: string,
-  fingerprint: string,
-  provider: string,
-  kind: "image" | "video",
-  cacheOk: boolean,
-): boolean {
-  if (verifiedFinished(projectDir, saved, rel, inputHash, fingerprint, provider, kind)) return true;
-  if (saved !== undefined) return false;
-  return cacheOk && verifiedCacheFile(projectDir, rel, kind);
-}
-
-function verifiedCacheFile(projectDir: string, rel: string, kind: "image" | "video"): boolean {
-  const abs = absFromRel(projectDir, rel);
-  if (!existsSync(abs)) return false;
-  const bytes = readFileSync(abs);
-  if (bytes.byteLength === 0) return false;
-  if (kind === "image" && sniffImageExtension(bytes) === null) return false;
-  return true;
-}
-
-function verifiedFinished(
-  projectDir: string,
-  saved: GenerationRecord | undefined,
-  rel: string,
-  inputHash: string,
-  fingerprint: string,
-  provider: string,
-  kind: "image" | "video",
-): boolean {
-  if (saved === undefined || saved.status !== "completed") return false;
-  if (!recordMatches(saved, fingerprint, inputHash, provider, kind)) return false;
-  const file = saved.file !== "" ? saved.file : rel;
-  const abs = absFromRel(projectDir, file);
-  if (!existsSync(abs)) return false;
-  const bytes = readFileSync(abs);
-  if (bytes.byteLength === 0) return false;
-  if (kind === "image" && sniffImageExtension(bytes) === null) return false;
-  const digest = createHash("sha256").update(bytes).digest("hex");
-  if ((saved.digest ?? "") !== "" && saved.digest !== digest) return false;
-  return true;
 }
 
 async function assertSlotGroupReviewClear(projectDir: string, prefix: string): Promise<void> {
@@ -1487,20 +1350,6 @@ function paidOperation(deps: BlueprintGenerateDeps, paidProvider: boolean): bool
   // A paid-only connection treats the existing spend yes as the paid confirmation.
   if (deps.confirmed === true && deps.spawn === undefined && deps.paidConfirmed !== false) return true;
   throw new BlueprintError("Confirm paid API generation for this draw. That choice is a new confirmation.");
-}
-
-function readDesign(projectDir: string): string {
-  try {
-    return readFileSync(path.join(projectDir, "DESIGN.md"), "utf8");
-  } catch {
-    return "";
-  }
-}
-
-function sectionLine(markdown: string, heading: string): string {
-  const body = designSectionBody(markdown, heading);
-  if (body === null || body.trim() === "") return "not set";
-  return body.trim().split(/\r?\n/)[0] ?? "not set";
 }
 
 function absFromRel(projectDir: string, rel: string): string {

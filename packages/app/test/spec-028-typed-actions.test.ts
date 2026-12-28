@@ -21,6 +21,7 @@ import {
   type SiteBrief,
 } from "@hitchhiker/engine";
 import { guidedSampleDir } from "../src/guided-sample.ts";
+import { resolveTypedDrawAction } from "../src/server/blueprint-dispatch.ts";
 import { setDeskDrawSpawn, startServer, type ServerHandle } from "../src/server/server.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -208,6 +209,31 @@ test("malformed and stale typed submissions are rejected without mutation", asyn
   } finally {
     setDeskDrawSpawn(dir, null);
     await handle?.close();
+    removeTempDir(dir);
+  }
+});
+
+test("the legacy transition form keeps the selected resolution", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-spec-028-resolution-"));
+  try {
+    seedReady(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "shop", title: "Shop", purpose: "Buy" },
+      { id: "visit", title: "Visit", purpose: "Hours" },
+    ]);
+    setBlueprintMode(dir, "quick");
+    approveStill(dir, "hero", "hero");
+    approveStill(dir, "shop", "shop");
+    approveStill(dir, "visit", "visit");
+    assert.equal(readBlueprints(dir).transitionResolution, "480p");
+    const seam = resolveTypedDrawAction(dir, { from: "hero", to: "shop", resolution: "720p" }, "transitions");
+    assert.equal(seam.kind, "transition");
+    assert.equal(seam.resolution, "720p");
+    const batch = resolveTypedDrawAction(dir, { resolution: "720p" }, "transitions");
+    assert.equal(batch.kind, "batch");
+    assert.equal(batch.resolution, "720p");
+    assert.equal(readBlueprints(dir).transitionResolution, "480p");
+  } finally {
     removeTempDir(dir);
   }
 });

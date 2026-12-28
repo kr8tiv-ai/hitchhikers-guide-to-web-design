@@ -42,6 +42,7 @@ export function transitionAction(
   from: string,
   to: string,
   explore = false,
+  resolution?: TransitionResolution,
 ): BlueprintTypedAction {
   const doc = syncBlueprintLineup(projectDir);
   return {
@@ -50,7 +51,7 @@ export function transitionAction(
     to,
     mode: doc.mode,
     variants: transitionDrawCount(projectDir, explore),
-    resolution: doc.transitionResolution,
+    resolution: resolution ?? doc.transitionResolution,
   };
 }
 
@@ -73,7 +74,11 @@ export function remainingSceneBatchAction(projectDir: string, explore = false): 
   };
 }
 
-export function remainingSeamBatchAction(projectDir: string, explore = false): BlueprintTypedAction | null {
+export function remainingSeamBatchAction(
+  projectDir: string,
+  explore = false,
+  resolution?: TransitionResolution,
+): BlueprintTypedAction | null {
   const doc = syncBlueprintLineup(projectDir);
   if (doc.sections.some((section) => !sceneApprovalHolds(projectDir, section))) return null;
   const targets = doc.seams
@@ -85,7 +90,7 @@ export function remainingSeamBatchAction(projectDir: string, explore = false): B
     targets,
     mode: doc.mode,
     variants: targets.length * transitionDrawCount(projectDir, explore),
-    resolution: doc.transitionResolution,
+    resolution: resolution ?? doc.transitionResolution,
   };
 }
 
@@ -160,7 +165,12 @@ export function validateBlueprintAction(
   if (action.mode !== doc.mode) {
     throw new BlueprintError("The Imagine mode changed. Review the new scope and confirm again.");
   }
-  if (action.resolution !== doc.transitionResolution) {
+  if (action.resolution !== "480p" && action.resolution !== "720p") {
+    throw new BlueprintError("Transition resolution must be 480p or 720p.");
+  }
+  const confirming =
+    (submitted.revision ?? "").trim() !== "" || (submitted.planDigest ?? "").trim() !== "";
+  if (confirming && action.resolution !== doc.transitionResolution) {
     throw new BlueprintError("The transition resolution changed. Review the new scope and confirm again.");
   }
   if (action.kind === "scene") {

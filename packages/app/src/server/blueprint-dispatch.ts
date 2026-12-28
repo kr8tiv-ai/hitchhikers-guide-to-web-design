@@ -118,8 +118,9 @@ function fallbackAction(
   }
   const from = (fields.from ?? "").trim();
   const to = (fields.to ?? "").trim();
-  if (from !== "" && to !== "") return transitionAction(projectDir, from, to, explore);
-  const remaining = remainingSeamBatchAction(projectDir, explore);
+  const resolution = fields.resolution === "480p" || fields.resolution === "720p" ? fields.resolution : undefined;
+  if (from !== "" && to !== "") return transitionAction(projectDir, from, to, explore, resolution);
+  const remaining = remainingSeamBatchAction(projectDir, explore, resolution);
   if (remaining === null) throw new BlueprintError("Approve every scene before Imagine draws transitions.");
   return remaining;
 }

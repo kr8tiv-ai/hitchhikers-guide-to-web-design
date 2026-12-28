@@ -10,11 +10,19 @@ import { test } from "node:test";
 import {
   approveScene,
   blueprintNextAction,
+  readBlueprints,
+  recordSceneCandidates,
+  sceneCandidateRel,
   setBlueprintMode,
   writeDesignLock,
   writeSectionLineup,
 } from "@hitchhiker/engine";
-import { generateSceneBatch, planBlueprintGeneration, quoteSceneBatch } from "../src/blueprint-generate.ts";
+import {
+  generateSceneBatch,
+  planBlueprintGeneration,
+  quoteSceneBatch,
+  quoteTransitionBatch,
+} from "../src/blueprint-generate.ts";
 import { quoteEdit, stillImageUsd } from "../src/prices.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -146,7 +154,75 @@ test("an opted-in partial cache hit quotes only new work, with every resubmitted
     assert.equal(visitQuote.usd > stillImageUsd("grok-imagine-image") * 4, true);
 
     const heroAgain = quoteSceneBatch(dir, { sectionId: "hero" });
-    assert.equal(heroAgain.usd, 0);
+    // Approving the hero locks visual identity, which changes the hero prompt.
+    // A later hero redraw is new work, and the quote has to match that draw.
+    assert.equal(heroAgain.usd, stillImageUsd("grok-imagine-image") * 4);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a mode change stops treating the old scene file as cached", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    paid(dir);
+    setBlueprintMode(dir, "quick");
+    let posts = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/generations") || url.endsWith("/v1/images/edits")) {
+        posts += 1;
+        return json(200, { data: [{ b64_json: pngB64(`img${posts}`) }] });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    await generateSceneBatch(dir, { key: KEY, fetchImpl, confirmed: true, paidConfirmed: true, sectionId: "hero" });
+    approveScene(dir, "hero", readBlueprints(dir).sections[0]?.candidates[0]?.file ?? "", WHEN);
+    await generateSceneBatch(dir, { key: KEY, fetchImpl, confirmed: true, paidConfirmed: true, sectionId: "shop" });
+    const before = planBlueprintGeneration(dir, {
+      kind: "scene",
+      sectionId: "shop",
+      mode: "quick",
+      variants: 1,
+      resolution: "480p",
+    });
+    assert.equal(before.operations.every((item) => item.work === "cached"), true);
+    setBlueprintMode(dir, "studio");
+    const after = planBlueprintGeneration(dir, {
+      kind: "scene",
+      sectionId: "shop",
+      mode: "studio",
+      variants: 4,
+      resolution: "720p",
+    });
+    assert.equal(after.operations.some((item) => item.work === "cached"), false);
+    assert.equal(after.newCount > 0, true);
+    assert.equal(after.usd > 0, true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a transition quote prices the requested resolution without saving it", () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    paid(dir);
+    setBlueprintMode(dir, "quick");
+    for (const id of ["hero", "shop", "visit"]) {
+      const rel = sceneCandidateRel(id, 1);
+      mkdirSync(path.join(dir, "reference", "scenes", id), { recursive: true });
+      writeFileSync(path.join(dir, rel), PNG);
+      recordSceneCandidates(dir, id, [{ file: rel, sha256: "x", prompt: id }]);
+      approveScene(dir, id, rel, WHEN);
+    }
+    assert.equal(readBlueprints(dir).transitionResolution, "480p");
+    const saved = quoteTransitionBatch(dir, { resolution: "480p", from: "hero", to: "shop" });
+    const requested = quoteTransitionBatch(dir, { resolution: "720p", from: "hero", to: "shop" });
+    assert.equal(requested.usd > saved.usd, true);
+    assert.equal(readBlueprints(dir).transitionResolution, "480p");
+    assert.match(requested.lines.join("\n"), /720p/);
   } finally {
     removeTempDir(dir);
   }
