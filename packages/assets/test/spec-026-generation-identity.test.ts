@@ -632,3 +632,91 @@ test("a second paid tweak of the same section uses a new hold and settles once",
     removeTempDir(dir);
   }
 });
+
+test("a dropped paid tweak stays unresolved and is not submitted again", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    paid(dir);
+    const rel = sceneCandidateRel("hero", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, rel), PNG);
+    recordSceneCandidates(dir, "hero", [{ file: rel, sha256: "x", prompt: "hero" }]);
+    let edits = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/images/edits")) {
+        edits += 1;
+        throw new Error("response dropped after accept");
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const tweak = {
+      key: KEY,
+      fetchImpl,
+      confirmed: true,
+    };
+    await assert.rejects(
+      () => tweakSceneCandidate(dir, "hero", rel, "warmer rim light", tweak),
+      /dropped|needs review|unresolved|reconcil/i,
+    );
+    assert.equal(edits, 1);
+    const first = await readGeneration(dir, "tweak:hero");
+    assert.equal(first?.status, "needs-review");
+    assert.notEqual(first?.holdId ?? "", "");
+    await assert.rejects(
+      () => tweakSceneCandidate(dir, "hero", rel, "warmer rim light", tweak),
+      /needs review|unresolved|reconcil/i,
+    );
+    await assert.rejects(
+      () => tweakSceneCandidate(dir, "hero", rel, "warmer rim light", tweak),
+      /needs review|unresolved|reconcil/i,
+    );
+    assert.equal(edits, 1);
+    const ledger = await readPaidLedger(dir);
+    assert.equal(ledger.holds.length, 1);
+    assert.equal(ledger.holds[0]?.id, first?.holdId);
+    assert.equal(ledger.holds.some((hold) => hold.status !== "settled"), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("identical ambient clicks submit once", async () => {
+  const dir = tempDir();
+  try {
+    project(dir);
+    paid(dir);
+    approveStill(dir, "hero", "hero");
+    let starts = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v1/videos/generations")) {
+        starts += 1;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return json(200, { request_id: `ambient-${starts}` });
+      }
+      const poll = /\/v1\/videos\/(ambient-\d+)/.exec(url);
+      if (poll?.[1] !== undefined) {
+        return json(200, { status: "done", video: { url: `https://cdn.example/${poll[1]}.mp4` } });
+      }
+      if (url.startsWith("https://cdn.example/ambient-")) {
+        return new Response(Buffer.from(`clip-${url}`), { status: 200, headers: { "content-type": "video/mp4" } });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const draw = () => generateAmbientAsset(dir, "hero", { key: KEY, fetchImpl, confirmed: true, sleep: async () => undefined });
+    const raced = await Promise.allSettled([draw(), draw()]);
+    const fulfilled = raced.filter((item) => item.status === "fulfilled");
+    const rejected = raced.filter((item) => item.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(starts, 1);
+    const record = await readGeneration(dir, "ambient:hero");
+    assert.equal(record?.status, "completed");
+    const ledger = await readPaidLedger(dir);
+    assert.equal(ledger.holds.filter((hold) => hold.status === "settled").length, 1);
+  } finally {
+    removeTempDir(dir);
+  }
+});

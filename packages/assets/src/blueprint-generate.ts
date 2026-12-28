@@ -319,19 +319,44 @@ export async function tweakSceneOption(
     const prompt = `${scenePrompt(projectDir, sectionId, sourceFiles)}\nChange request: ${words}`;
     const caps = await provider.capabilities();
     const paid = paidOperation(deps, caps.paid);
-    const holdId = `blueprint:tweak:${sectionId}:${randomUUID()}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
-    const images = await paidOrFree(projectDir, paid, holdId, quote.usd, () =>
-      provider.editImage({ model: SCENE_MODEL, prompt, sources: sourceFiles, n: 1, aspect: "16:9" }),
-    );
-    const first = images[0];
-    if (first === undefined) throw new BlueprintError("Imagine returned no tweak.");
-    const bytes = await imageBytes(first, deps);
-    const ext = sniffImageExtension(bytes) ?? ".png";
-    const saved = addSceneCandidateBytes(projectDir, sectionId, bytes, ext, prompt, {
+    const assetId = `tweak:${sectionId}`;
+    const inputHash = tweakInputHash(projectDir, sectionId, candidateFile, words, sourceFiles);
+    const fingerprint = generationFingerprint(inputHash, caps.provider, "image");
+    const saved = await readGeneration(projectDir, assetId);
+    assertReviewClear(saved, fingerprint, caps.provider, "image");
+    const drawn = await drawOneImage(projectDir, provider, paid, caps.provider, {
+      assetId,
+      rel: candidateFile,
+      prompt,
+      sources: sourceFiles,
+      quoteUsd: paid ? quote.usd : 0,
+      inputHash,
+      fingerprint,
+      saved,
+      deps,
+    });
+    const ext = sniffImageExtension(drawn.bytes) ?? ".png";
+    const added = addSceneCandidateBytes(projectDir, sectionId, drawn.bytes, ext, prompt, {
       parentFile: candidateFile,
       editNote: words,
     });
-    return saved.file;
+    const finished = await readGeneration(projectDir, assetId);
+    await saveGeneration(projectDir, {
+      assetId,
+      status: "completed",
+      provider: caps.provider,
+      requestId: finished?.requestId ?? saved?.requestId ?? "",
+      holdId: finished?.holdId || saved?.holdId || drawn.holdId,
+      quoteUsd: paid ? quote.usd : 0,
+      inputHash,
+      file: added.file,
+      kind: "image",
+      submissionId: drawn.submissionId,
+      fingerprint,
+      digest: sha256Hex(absFromRel(projectDir, added.file)),
+      updatedAt: new Date().toISOString(),
+    });
+    return added.file;
   });
 }
 
@@ -403,6 +428,17 @@ export async function generateAmbientAsset(
   const quote = quoteAmbientAsset(projectDir, sectionId);
   requireConfirm(deps.confirmed, quote);
   await recoverInterruptedJobs(projectDir);
+  return withDrawLock(projectDir, `ambient:${sectionId}`, () =>
+    drawAmbientAsset(projectDir, sectionId, quote, deps),
+  );
+}
+
+async function drawAmbientAsset(
+  projectDir: string,
+  sectionId: string,
+  quote: BlueprintQuote,
+  deps: BlueprintGenerateDeps,
+): Promise<{ file: string; sha256: string }> {
   const scene = requireApprovedScene(projectDir, sectionId);
   ensureBlueprintLayers(projectDir);
   const prompt = ambientPrompt(projectDir, sectionId);
@@ -1340,23 +1376,28 @@ async function settleHold(projectDir: string, holdId: string, quoteUsd: number):
   });
 }
 
-async function paidOrFree<T>(
+function tweakInputHash(
   projectDir: string,
-  paid: boolean,
-  holdId: string,
-  quoteUsd: number,
-  run: () => Promise<T>,
-): Promise<T> {
-  if (!paid) return run();
-  await guardPaidSubmission(projectDir, { paidConfirmed: true, holdId, quoteUsd });
-  try {
-    const result = await run();
-    await settleHold(projectDir, holdId, quoteUsd);
-    return result;
-  } catch (error) {
-    await markPaidUnknown(projectDir, holdId);
-    throw error;
+  sectionId: string,
+  candidateFile: string,
+  words: string,
+  sources: readonly string[],
+): string {
+  const hash = createHash("sha256");
+  hash.update(sectionId);
+  hash.update("\0");
+  hash.update(candidateFile);
+  hash.update("\0");
+  hash.update(words);
+  hash.update("\0");
+  for (const file of sources) {
+    hash.update(file);
+    hash.update("\0");
+    const abs = absFromRel(projectDir, file);
+    if (existsSync(abs)) hash.update(readFileSync(abs));
+    hash.update("\0");
   }
+  return hash.digest("hex");
 }
 
 function tweakSources(projectDir: string, sectionId: string, candidateFile: string): string[] {

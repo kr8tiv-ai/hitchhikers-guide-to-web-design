@@ -301,6 +301,8 @@ function drawIsLocked(projectDir: string, assetId: string, now: number): boolean
   const keys = [assetId];
   const scene = /^scene:([^:]+):\d+$/.exec(assetId);
   if (scene?.[1] !== undefined) keys.push(`scene:${scene[1]}`);
+  const tweak = /^tweak:([^:]+)$/.exec(assetId);
+  if (tweak?.[1] !== undefined) keys.push(`scene:${tweak[1]}`);
   const seam = /^seam:([^:]+):([^:]+):\d+$/.exec(assetId);
   if (seam?.[1] !== undefined && seam[2] !== undefined) keys.push(`seam:${seam[1]}:${seam[2]}`);
   return keys.some((key) => {

@@ -11,7 +11,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ### Fixed
 
-- Spec 026 resumes only matching unfinished Imagine jobs and gives redraws fresh submissions. A finished clip is never relabelled as the output of a changed prompt. `generation.json` updates serialize across workers. Ambiguous paid submissions stay `needs-review` and are not resent. The signed-in Grok CLI refuses an unpinned video seam, CLI timeouts and exit codes surface redacted stderr, and crash-safe writes keep the previous state file if replacement fails.
+- Spec 026 resumes only matching unfinished Imagine jobs and gives redraws fresh submissions. A finished clip is never relabelled as the output of a changed prompt. `generation.json` updates serialize across workers. Ambiguous paid submissions stay `needs-review` and are not resent. A paid tweak keeps its hold across a dropped response, and ambient draws lock per section before a new hold is allocated. The signed-in Grok CLI refuses an unpinned video seam, CLI timeouts and exit codes surface redacted stderr, and crash-safe writes keep the previous state file if replacement fails.
 - Spec 025 binds every desk write to the project session on the page. A stale Mostly Towels tab gets HTTP 409 and does not draw on a real project. Sample forms no longer carry a hidden spend confirmation. A signed-in Grok CLI failure stays on the free path: the paid xAI REST API runs only after a separate confirmation, a fresh budget hold, and `media.json` `api: true`. A saved `XAI_API_KEY` alone still spends nothing. When the Grok CLI is not on PATH and browser Imagine is on, the desk draws with the browser instead of treating a missing CLI spawn as the only free path.
 
 ### Added
