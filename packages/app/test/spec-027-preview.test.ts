@@ -219,6 +219,17 @@ test("POST with a mismatched Origin is rejected and same-origin or absent Origin
       `csrf=${token}&action=change&correction=`,
     );
     assert.notEqual(same.status, 403);
+    const opaque = await request(
+      handle.port,
+      "POST",
+      "/approve",
+      {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: "null",
+      },
+      `csrf=${token}&action=change&correction=`,
+    );
+    assert.notEqual(opaque.status, 403);
   } finally {
     await handle?.close();
     removeTempDir(dir);

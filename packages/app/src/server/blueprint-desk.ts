@@ -103,10 +103,11 @@ function nextActionButton(projectDir: string, stage: string, csrf: string, label
   if (stage === "build") {
     const view = readSiteBuildView(projectDir);
     const disabled = view.canBuild ? "" : " disabled";
+    const buttonLabel = label === "Build" ? "Build my website" : label;
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-build" />
-        <button class="hh-btn hh-btn--primary" type="submit"${disabled}>${escapeHtml(label)}</button>
+        <button class="hh-btn hh-btn--primary" type="submit"${disabled}>${escapeHtml(buttonLabel)}</button>
       </form>`;
   }
   if (stage === "preview") {

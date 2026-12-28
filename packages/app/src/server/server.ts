@@ -142,7 +142,11 @@ export async function startServer(opts: StartServerOptions): Promise<ServerHandl
       }
       if ((req.method ?? "GET") === "POST") {
         const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
-        if (origin !== "" && origin !== `http://127.0.0.1:${bound}` && origin !== `http://localhost:${bound}`) {
+        // Referrer-Policy: no-referrer makes Chromium send Origin: null on
+        // same-origin form posts. Host is already checked as this desk.
+        const loopback =
+          origin === `http://127.0.0.1:${bound}` || origin === `http://localhost:${bound}` || origin === "null";
+        if (origin !== "" && !loopback) {
           sendFixed(req, res, 403, { error: "The desk only accepts requests from this computer." });
           return;
         }
