@@ -210,7 +210,7 @@ function assertConcurrency(doc: YamlMap): void {
   assert.ok(isMap(concurrency), "concurrency");
   assert.equal(
     concurrency.group,
-    "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+    "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
   );
   assert.equal(concurrency["cancel-in-progress"], "${{ github.ref != 'refs/heads/main' }}");
 }

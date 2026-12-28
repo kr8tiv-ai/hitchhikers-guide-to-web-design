@@ -10,7 +10,7 @@ These pages tell you how to run the same commands on your machine.
 
 Job `unit` runs on `ubuntu-latest`, `windows-latest`, and `macos-latest` with Node.js 22. Each operating system gets one job. That job installs dependencies once, then runs lint, typecheck, unit tests, cassette evals, and the pack smoke. `fail-fast` is off, and the job timeout is 60 minutes.
 
-CI, E2E, and Audit share one concurrency rule. A newer pull-request run cancels the older run for that pull request. A push to `main` is never cancelled.
+CI, E2E, and Audit share one concurrency rule. A newer pull-request run cancels the older run for that pull request. Each push to `main` uses its own run id as the group, so a later main push does not cancel a main run that is waiting or already running.
 
 The `unit` job:
 
