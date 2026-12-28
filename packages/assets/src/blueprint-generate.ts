@@ -33,6 +33,7 @@ import {
   seamCacheHit,
   sectionsForSceneDraw,
   setBlueprintMode,
+  setSceneOptions,
   setTransitionResolution,
   syncBlueprintLineup,
   transitionCandidateRel,
@@ -226,7 +227,7 @@ export async function generateSceneBatch(projectDir: string, deps: BlueprintGene
     const files = await drawSection(
       projectDir,
       section.id,
-      sceneDrawCount(projectDir, section.id, deps.explore === true),
+      deps.sceneOptions ?? sceneDrawCount(projectDir, section.id, deps.explore === true),
       provider,
       deps,
     );
@@ -832,6 +833,7 @@ function applyDrawSettings(projectDir: string, deps: BlueprintGenerateDeps): voi
     if (!isBlueprintMode(deps.mode)) throw new BlueprintError("Choose Quick, Studio, or Cinematic.");
     setBlueprintMode(projectDir, deps.mode);
   }
+  if (deps.sceneOptions !== undefined) setSceneOptions(projectDir, deps.sceneOptions);
 }
 
 /** Sync digest. The engine index exports a different async sha256File for installs. */

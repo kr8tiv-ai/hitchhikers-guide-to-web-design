@@ -13,6 +13,7 @@ import {
   approveScene,
   chooseHandoverFallback,
   exportBlueprintSpec,
+  installBlueprintBuildQueue,
   exportInputHash,
   fileContentHash,
   invalidateBlueprintCache,
@@ -276,6 +277,9 @@ test("a second export skips a rewrite when the locked inputs are unchanged", () 
     exportBlueprintSpec(dir);
     assert.match(readFileSync(specPath, "utf8"), /cache-marker/);
     setBlueprintMode(dir, "studio");
+    mkdirSync(path.join(dir, ".hitchhiker", "prompts"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "# Home\n\nRequirements: REQ-ART-DIRECTION\n", "utf8");
+    installBlueprintBuildQueue(dir);
     exportBlueprintSpec(dir);
     assert.equal(readFileSync(specPath, "utf8").includes("cache-marker"), false);
     assert.match(readFileSync(specPath, "utf8"), /visual-identity\.json/);

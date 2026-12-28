@@ -27,6 +27,9 @@ export const SPEC_STACK_REL = "spec/STACK.md";
 export const SPEC_PROMPTS_DIR = "spec/prompts";
 export const BUILD_PROMPTS_DIR = ".hitchhiker/prompts";
 const HANDOFF_MARK = "Blueprint handoff";
+const HANDOFF_END = "End blueprint handoff";
+const HANDOFF_WORDS = "Words stay live HTML from the brief.";
+const IDENTITY_KEEP = "Keep this palette, lighting, materials, camera, motion, texture, and contrast.";
 
 export interface BlueprintExport {
   spec: string;
@@ -112,7 +115,6 @@ export function installBlueprintBuildQueue(projectDir: string): string[] {
   }
   const ids: string[] = [];
   const block = handoffBlock(projectDir);
-  const inputHash = currentExportHash(projectDir);
   for (const name of names.sort()) {
     const match = /^(\d{3})\.md$/.exec(name);
     const id = match?.[1];
@@ -123,7 +125,6 @@ export function installBlueprintBuildQueue(projectDir: string): string[] {
     if (next !== text) writeFileSync(file, next, "utf8");
     ids.push(id);
   }
-  if (inputHash !== "") rememberExportCache(projectDir, inputHash);
   return ids;
 }
 
@@ -137,6 +138,7 @@ function handoffBlock(projectDir: string): string {
     "Do not use a blueprint as a page image or a background video.",
     "Words stay live HTML from the brief.",
     identity === "" ? "" : identity,
+    HANDOFF_END,
     "",
   ]
     .filter((line) => line !== "")
@@ -148,12 +150,27 @@ function replaceHandoff(text: string, block: string): string {
   if (!text.includes(HANDOFF_MARK)) return `${block}${text}`;
   const start = text.indexOf(HANDOFF_MARK);
   const rest = text.slice(start);
-  const marker = "\nRequirements:";
-  const req = rest.indexOf(marker);
-  if (req >= 0) return `${text.slice(0, start)}${block}${rest.slice(req + 1)}`;
-  const heading = rest.search(/\n# /);
-  if (heading >= 0) return `${text.slice(0, start)}${block}${rest.slice(heading + 1)}`;
-  return `${block}${text.slice(start + rest.length)}`;
+  const marked = rest.indexOf(HANDOFF_END);
+  if (marked >= 0) {
+    return `${text.slice(0, start)}${block}${skipLeadingBreaks(rest.slice(marked + HANDOFF_END.length))}`;
+  }
+  const legacy = legacyHandoffEnd(rest);
+  if (legacy <= 0) return text;
+  return `${text.slice(0, start)}${block}${rest.slice(legacy)}`;
+}
+
+function legacyHandoffEnd(rest: string): number {
+  const words = rest.indexOf(HANDOFF_WORDS);
+  if (words < 0) return 0;
+  let end = words + HANDOFF_WORDS.length;
+  const keep = rest.indexOf(IDENTITY_KEEP, end);
+  if (keep >= 0) end = keep + IDENTITY_KEEP.length;
+  while (rest[end] === "\r" || rest[end] === "\n") end += 1;
+  return end;
+}
+
+function skipLeadingBreaks(text: string): string {
+  return text.replace(/^\r?\n+/, "");
 }
 
 function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
