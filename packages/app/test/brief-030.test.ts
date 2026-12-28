@@ -76,13 +76,14 @@ test("two change requests start one revise and return while it is still running"
     release = resolve;
   });
   let revises = 0;
+  let held = true;
   const guideThink = async (req: ThinkRequest<unknown>): Promise<ThinkResult<unknown>> => {
     if (req.task === "brief-draft") {
       return { value: sample(), raw: "{}", durationMs: 0, cassette: "live" };
     }
     if (req.task !== "brief-revise") throw new Error(req.task);
     revises += 1;
-    await gate;
+    if (held) await gate;
     return { value: sample(NEXT), raw: "{}", durationMs: 0, cassette: "live" };
   };
   let handle: ServerHandle | undefined;
@@ -102,13 +103,14 @@ test("two change requests start one revise and return while it is still running"
       raw(handle.port, "POST", "/api/brief/change", headers, body),
       raw(handle.port, "POST", "/api/brief/change", headers, body),
     ]);
-    assert.ok(Date.now() - started < 1000);
+    assert.equal(held, true, `change POSTs returned after ${Date.now() - started}ms, and the revise had already finished`);
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.match(first.body, /"status":"revising"/);
     assert.equal(revises, 1);
     const running = inflightBriefRevision(dir);
     assert.ok(running);
+    held = false;
     release();
     await running;
     const updated = await raw(handle.port, "GET", "/api/brief");

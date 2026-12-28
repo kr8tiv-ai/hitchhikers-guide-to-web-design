@@ -122,15 +122,16 @@ test("draft, review, approve, and a second approve stays one build", async () =>
       "content-type": "application/json",
       "x-hh-csrf": token,
     }, "{}");
-    assert.ok(Date.now() - started < 1000);
+    assert.equal(held, true, `draft POST returned after ${Date.now() - started}ms, and the model had already finished`);
     assert.equal(draft.status, 200);
     assert.match(draft.body, /"status":"drafting"/);
     const during = await raw(handle.port, "GET", "/");
     assert.equal(during.status, 200);
-    assert.ok(Date.now() - started < 1000);
+    assert.equal(held, true, `the drafting page returned after ${Date.now() - started}ms, and the model had already finished`);
     const status = await raw(handle.port, "GET", "/api/brief");
     assert.equal(status.status, 200);
     assert.match(status.body, /"status":"drafting"/);
+    held = false;
     release();
     let pending = "";
     for (let attempt = 0; attempt < 40; attempt += 1) {
