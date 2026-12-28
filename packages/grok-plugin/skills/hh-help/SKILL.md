@@ -11,7 +11,7 @@ The hh CLI can run these today:
 - `hh install --project <dir>` copies skills, agents, hooks, and rules into `.grok/`.
 - `hh app --project <dir>` opens the local Guide dashboard. Pass `--no-open` or `--port` only when the user asks.
 - `hh assets <plan|run|diy|import> --project <dir>` plans, runs, writes prompts, or imports. `hh assets run` spends only with `--yes` after a yes. `hh assets import` needs `--file <path>`.
-- `hh imagine <status|refs|lineup|scenes|transitions|export> --project <dir>` keeps the section lineup, owner references, scene and transition blueprints, and the Grok Build spec package. Paid draws print a quote and wait for `--yes`.
+- `hh imagine <status|refs|lineup|mode|scenes|transitions|export> --project <dir>` keeps the section lineup, owner references, scene and transition blueprints, and the Grok Build spec package. `--mode quick|studio|cinematic` saves the Imagine mode. Paid draws print a quote and wait for `--yes`.
 - `hh tools <search|install> --project <dir>` searches or installs. `hh tools install` needs `--yes`.
 - `hh mostly-harmless --project <dir>` runs the gates and the jury. Do not pass `--yes`.
 - `hh elevate --project <dir> [--rounds N] [--pick all|none|1,2]` plans Elevate rounds. `--pick` is the yes. Nothing is applied when the pick is `none`.

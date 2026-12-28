@@ -1,0 +1,300 @@
+/**
+ * Content-hash cache for blueprint scenes, motion clips, transition
+ * previews, and exported build specifications.
+ * Cache metadata lives under .hitchhiker and reference cache folders.
+ * Owner uploads and approved candidates are never deleted or rewritten here.
+ */
+
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { sha256File } from "./reference-shots.ts";
+import { visualIdentityHash } from "./visual-identity.ts";
+
+export const BLUEPRINT_CACHE_REL = ".hitchhiker/blueprint-cache.json";
+export const PROMPT_TEMPLATE_VERSION = "blueprint-prompt-v2";
+export const MOTION_PROMPT_TEMPLATE_VERSION = "motion-prompt-v2";
+
+export interface BlueprintCacheFile {
+  version: 1;
+  exportHash: string;
+  scenes: Record<string, string>;
+  seams: Record<string, string>;
+  motion: Record<string, string>;
+}
+
+export function hashBlueprintInput(parts: readonly string[]): string {
+  const hash = createHash("sha256");
+  for (const part of parts) {
+    hash.update(part);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+export function fileContentHash(projectDir: string, rel: string): string {
+  if (rel.trim() === "") return "";
+  const abs = path.join(projectDir, ...rel.split("/"));
+  if (!existsSync(abs)) return "";
+  try {
+    return sha256File(abs);
+  } catch {
+    return "";
+  }
+}
+
+export function providerSettingsKey(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "assets", "media.json");
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+      api?: unknown;
+      browser?: unknown;
+      order?: unknown;
+    };
+    const order = Array.isArray(raw.order) ? raw.order.filter((item) => typeof item === "string").join(",") : "grok-cli,browser,api";
+    return `browser:${raw.browser === true ? "1" : "0"}|api:${raw.api === true ? "1" : "0"}|order:${order}`;
+  } catch {
+    return "browser:0|api:0|order:grok-cli,browser,api";
+  }
+}
+
+export function paidApiOptedIn(projectDir: string): boolean {
+  const file = path.join(projectDir, ".hitchhiker", "assets", "media.json");
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { api?: unknown };
+    return raw.api === true;
+  } catch {
+    return false;
+  }
+}
+
+export function readBlueprintCache(projectDir: string): BlueprintCacheFile {
+  const file = path.join(projectDir, BLUEPRINT_CACHE_REL);
+  if (!existsSync(file)) return emptyCache();
+  try {
+    return parseCache(JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    return emptyCache();
+  }
+}
+
+export function writeBlueprintCache(projectDir: string, cache: BlueprintCacheFile): void {
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(projectDir, BLUEPRINT_CACHE_REL), `${JSON.stringify(cache, null, 2)}\n`, "utf8");
+}
+
+export function rememberSceneCache(projectDir: string, sectionId: string, index: number, inputHash: string): void {
+  const cache = readBlueprintCache(projectDir);
+  cache.scenes[sceneCacheKey(sectionId, index)] = inputHash;
+  writeBlueprintCache(projectDir, cache);
+}
+
+export function rememberSeamCache(projectDir: string, from: string, to: string, index: number, inputHash: string): void {
+  const cache = readBlueprintCache(projectDir);
+  cache.seams[seamCacheKey(from, to, index)] = inputHash;
+  writeBlueprintCache(projectDir, cache);
+}
+
+export function rememberMotionCache(projectDir: string, key: string, inputHash: string): void {
+  const cache = readBlueprintCache(projectDir);
+  cache.motion[key] = inputHash;
+  writeBlueprintCache(projectDir, cache);
+}
+
+export function rememberExportCache(projectDir: string, inputHash: string): void {
+  const cache = readBlueprintCache(projectDir);
+  cache.exportHash = inputHash;
+  writeBlueprintCache(projectDir, cache);
+}
+
+export function sceneCacheHit(projectDir: string, sectionId: string, index: number, inputHash: string, rel: string): boolean {
+  const cache = readBlueprintCache(projectDir);
+  if (cache.scenes[sceneCacheKey(sectionId, index)] !== inputHash) return false;
+  return fileReady(projectDir, rel);
+}
+
+export function seamCacheHit(
+  projectDir: string,
+  from: string,
+  to: string,
+  index: number,
+  inputHash: string,
+  rel: string,
+): boolean {
+  const cache = readBlueprintCache(projectDir);
+  if (cache.seams[seamCacheKey(from, to, index)] !== inputHash) return false;
+  return fileReady(projectDir, rel);
+}
+
+export function motionCacheHit(projectDir: string, key: string, inputHash: string, rel: string): boolean {
+  const cache = readBlueprintCache(projectDir);
+  if (cache.motion[key] !== inputHash) return false;
+  return fileReady(projectDir, rel);
+}
+
+export function exportCacheHolds(projectDir: string, inputHash: string): boolean {
+  const cache = readBlueprintCache(projectDir);
+  if (cache.exportHash === "" || cache.exportHash !== inputHash) return false;
+  return existsSync(path.join(projectDir, "spec", "SPEC.md"));
+}
+
+export function sceneInputHash(input: {
+  projectDir: string;
+  mode: string;
+  model: string;
+  prompt: string;
+  sources: readonly string[];
+  index: number;
+}): string {
+  return hashBlueprintInput([
+    PROMPT_TEMPLATE_VERSION,
+    input.mode,
+    input.model,
+    input.prompt,
+    visualIdentityHash(input.projectDir),
+    providerSettingsKey(input.projectDir),
+    String(input.index),
+    ...input.sources.map((rel) => `${rel}:${fileContentHash(input.projectDir, rel)}`),
+  ]);
+}
+
+export function transitionInputHash(input: {
+  projectDir: string;
+  mode: string;
+  model: string;
+  prompt: string;
+  fromFile: string;
+  toFile: string;
+  fromSha: string;
+  toSha: string;
+  resolution: string;
+  index: number;
+}): string {
+  return hashBlueprintInput([
+    PROMPT_TEMPLATE_VERSION,
+    input.mode,
+    input.model,
+    input.prompt,
+    input.fromFile,
+    input.fromSha,
+    input.toFile,
+    input.toSha,
+    input.resolution,
+    visualIdentityHash(input.projectDir),
+    providerSettingsKey(input.projectDir),
+    String(input.index),
+  ]);
+}
+
+export function motionClipInputHash(input: {
+  projectDir: string;
+  prompt: string;
+  sourceFile: string;
+  model: string;
+  seconds: number;
+  resolution: string;
+  mode: string;
+}): string {
+  return hashBlueprintInput([
+    MOTION_PROMPT_TEMPLATE_VERSION,
+    input.mode,
+    input.model,
+    input.prompt,
+    input.sourceFile,
+    fileContentHash(input.projectDir, input.sourceFile),
+    String(input.seconds),
+    input.resolution,
+    visualIdentityHash(input.projectDir),
+    providerSettingsKey(input.projectDir),
+  ]);
+}
+
+export function exportInputHash(input: {
+  projectDir: string;
+  mode: string;
+  designSha: string;
+  scenes: readonly { id: string; sha256: string }[];
+  seams: readonly { from: string; to: string; sha256: string; kind: string }[];
+}): string {
+  return hashBlueprintInput([
+    PROMPT_TEMPLATE_VERSION,
+    input.mode,
+    input.designSha,
+    visualIdentityHash(input.projectDir),
+    providerSettingsKey(input.projectDir),
+    ...input.scenes.map((scene) => `${scene.id}:${scene.sha256}`),
+    ...input.seams.map((seam) => `${seam.from}>${seam.to}:${seam.kind}:${seam.sha256}`),
+  ]);
+}
+
+/**
+ * Drop cache keys for downstream artifacts. Files on disk stay put,
+ * including owner uploads and approved candidates.
+ */
+export function invalidateBlueprintCache(
+  projectDir: string,
+  scope: { scenes?: readonly string[]; seams?: readonly string[]; motion?: boolean; exported?: boolean },
+): BlueprintCacheFile {
+  const cache = readBlueprintCache(projectDir);
+  if (scope.scenes !== undefined) {
+    for (const key of Object.keys(cache.scenes)) {
+      if (scope.scenes.some((sectionId) => key.startsWith(`${sectionId}:`))) delete cache.scenes[key];
+    }
+  }
+  if (scope.seams !== undefined) {
+    for (const key of Object.keys(cache.seams)) {
+      if (scope.seams.some((seam) => key.startsWith(`${seam}:`))) delete cache.seams[key];
+    }
+  }
+  if (scope.motion === true) cache.motion = {};
+  if (scope.exported === true) cache.exportHash = "";
+  writeBlueprintCache(projectDir, cache);
+  return cache;
+}
+
+export function sceneCacheKey(sectionId: string, index: number): string {
+  return `${sectionId}:${index}`;
+}
+
+export function seamCacheKey(from: string, to: string, index: number): string {
+  return `${from}-${to}:${index}`;
+}
+
+function fileReady(projectDir: string, rel: string): boolean {
+  const abs = path.join(projectDir, ...rel.split("/"));
+  if (!existsSync(abs)) return false;
+  try {
+    return readFileSync(abs).byteLength > 0;
+  } catch {
+    return false;
+  }
+}
+
+function emptyCache(): BlueprintCacheFile {
+  return { version: 1, exportHash: "", scenes: {}, seams: {}, motion: {} };
+}
+
+function parseCache(raw: unknown): BlueprintCacheFile {
+  const empty = emptyCache();
+  if (!isRecord(raw) || raw.version !== 1) return empty;
+  return {
+    version: 1,
+    exportHash: typeof raw.exportHash === "string" ? raw.exportHash : "",
+    scenes: stringMap(raw.scenes),
+    seams: stringMap(raw.seams),
+    motion: stringMap(raw.motion),
+  };
+}
+
+function stringMap(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const next: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "string") next[key] = item;
+  }
+  return next;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

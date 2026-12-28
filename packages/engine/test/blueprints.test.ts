@@ -24,9 +24,12 @@ import {
   installBlueprintBuildQueue,
   listOwnerReferences,
   plannedBlueprintOutputs,
+  preflightBlueprintPlan,
   rankedOwnerReferenceFiles,
   readBlueprints,
+  readVisualIdentity,
   setBlueprintExplore,
+  setBlueprintMode,
   recordSceneCandidates,
   recordSeamCandidates,
   sceneCandidateRel,
@@ -158,6 +161,8 @@ test("export waits for every scene and seam, then writes the Grok Build package"
     assert.match(stack, /prefers-reduced-motion/);
     assert.match(stack, /Core Web Vitals/);
     assert.match(prompt, /reference\/scenes\/hero\/approved.png/);
+    assert.match(prompt, /Visual identity/);
+    assert.match(spec, /Visual identity/);
     assert.match(prompt, /never|not a background|Do not use the blueprint as a background image/);
     assert.equal(spec.includes("xai-"), false);
     assert.equal(readFileSync(path.join(dir, BLUEPRINTS_REL), "utf8").includes("XAI_API_KEY"), false);
@@ -304,6 +309,39 @@ test("quick preview plans 12 outputs for a five-section page, and explore more k
     assert.equal(explore.scenes, 20);
     assert.equal(explore.transitions, 12);
     assert.equal(explore.total, 32);
+    setBlueprintMode(dir, "cinematic");
+    const cinematic = preflightBlueprintPlan(dir);
+    assert.equal(cinematic.heroCandidates, 5);
+    assert.equal(cinematic.dependentSceneCandidates, 20);
+    assert.equal(cinematic.transitionClips, 12);
+    assert.equal(cinematic.total, 37);
+    assert.equal(cinematic.resolution, "720p");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("preflight skips approved scenes and seams", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    writeDesignLock(dir, "quiet", WHEN);
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const first = sceneCandidateRel("hero", 1);
+    mkdirSync(path.join(dir, "reference", "scenes", "hero"), { recursive: true });
+    writeFileSync(path.join(dir, first), PNG);
+    recordSceneCandidates(dir, "hero", [{ file: first, sha256: "x", prompt: "hero" }]);
+    approveScene(dir, "hero", first, WHEN);
+    const afterHero = preflightBlueprintPlan(dir);
+    assert.equal(afterHero.heroCandidates, 0);
+    assert.equal(afterHero.dependentSceneCandidates, 1);
+    assert.equal(afterHero.skippedApprovedScenes, 1);
+    const identity = readVisualIdentity(dir);
+    assert.equal(identity?.sourceHeroFile, "reference/scenes/hero/approved.png");
+    assert.equal((identity?.palette.length ?? 0) > 0, true);
   } finally {
     removeTempDir(dir);
   }

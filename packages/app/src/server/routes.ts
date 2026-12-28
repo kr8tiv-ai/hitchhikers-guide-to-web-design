@@ -132,9 +132,11 @@ import {
   exportBlueprintSpec,
   installBlueprintBuildQueue,
   reportBlueprintCapabilities,
+  isBlueprintMode,
   isOwnerReferenceRole,
   moveLineupSection,
   removeLineupSection,
+  setBlueprintMode,
   setSeamPrompt,
   tweakBlueprintScene,
   upsertLineupSection,
@@ -2114,6 +2116,7 @@ async function handleApproveForm(
   let seamTo = "";
   let resolution = "";
   let exploreMore = false;
+  let blueprintMode = "";
   let direction = "";
   let lineupTitle = "";
   let lineupPurpose = "";
@@ -2134,6 +2137,7 @@ async function handleApproveForm(
         if (typeof body.to === "string") seamTo = body.to;
         if (typeof body.resolution === "string") resolution = body.resolution;
         exploreMore = body.explore === true || body.explore === "yes";
+        if (typeof body.mode === "string") blueprintMode = body.mode;
         if (typeof body.direction === "string") direction = body.direction;
         if (typeof body.title === "string") lineupTitle = body.title;
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
@@ -2159,6 +2163,7 @@ async function handleApproveForm(
     seamTo = params.get("to") ?? "";
     resolution = params.get("resolution") ?? "";
     exploreMore = params.get("explore") === "yes";
+    blueprintMode = params.get("mode") ?? "";
     direction = params.get("direction") ?? "";
     lineupTitle = params.get("title") ?? "";
     lineupPurpose = params.get("purpose") ?? "";
@@ -2398,6 +2403,7 @@ async function handleApproveForm(
       action === "lineup-add" ||
       action === "lineup-update" ||
       action === "lineup-remove" ||
+      action === "blueprint-mode" ||
       action === "scenes-generate" ||
       action === "scene-approve" ||
       action === "scene-tweak" ||
@@ -2430,6 +2436,9 @@ async function handleApproveForm(
         } else if (action === "lineup-remove") {
           if (sectionId.trim() === "") throw new Error("That section is not on the desk.");
           removeLineupSection(projectDir, sectionId);
+        } else if (action === "blueprint-mode") {
+          if (!isBlueprintMode(blueprintMode)) throw new Error("Choose Quick, Studio, or Cinematic.");
+          setBlueprintMode(projectDir, blueprintMode);
         } else if (action === "scenes-generate") {
           if (!confirmSpend) throw new Error("Confirm the scene spend before Imagine draws.");
           const imagine = await deskImagineDeps(projectDir);

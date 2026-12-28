@@ -24,11 +24,13 @@ import {
   resolveGrokCommand,
   spawnGrok,
   type SpawnLike,
+  isBlueprintMode,
   isOwnerReferenceRole,
   listOwnerReferences,
   quoteBlueprintScenes,
   quoteBlueprintTransitions,
   quoteBlueprintTweak,
+  setBlueprintMode,
   setSeamPrompt,
   tweakBlueprintScene,
   updateOwnerReference,
@@ -40,10 +42,11 @@ import {
 } from "@hitchhiker/engine";
 
 const USAGE = [
-  "Usage: hh imagine <status|refs|lineup|scenes|transitions|export> --project <dir>",
+  "Usage: hh imagine <status|refs|lineup|mode|scenes|transitions|export> --project <dir>",
   "       hh imagine refs add --project <dir> --file <path> --role inspiration|verbatim [--notes <text>]",
-  "       hh imagine scenes quote|generate|approve|tweak|upload --project <dir>",
-  "       hh imagine transitions quote|generate|approve|fallback|prompt --project <dir>",
+  "       hh imagine mode --project <dir> --mode quick|studio|cinematic",
+  "       hh imagine scenes quote|generate|approve|tweak|upload --project <dir> [--mode quick|studio|cinematic] [--explore]",
+  "       hh imagine transitions quote|generate|approve|fallback|prompt --project <dir> [--mode quick|studio|cinematic] [--explore]",
   "       Paid draws need --yes after the quote.",
 ].join("\n");
 
@@ -83,6 +86,7 @@ async function dispatch(
   }
   if (command === "refs") return refsCommand(argv.slice(1), project);
   if (command === "lineup") return lineupCommand(argv.slice(1), project);
+  if (command === "mode") return modeCommand(argv.slice(1), project);
   if (command === "scenes") return scenesCommand(argv.slice(1), project, deps);
   if (command === "transitions") return transitionsCommand(argv.slice(1), project, deps);
   if (command === "export") {
@@ -152,6 +156,13 @@ function lineupCommand(argv: readonly string[], project: string): { exitCode: nu
   };
 }
 
+function modeCommand(argv: readonly string[], project: string): { exitCode: number; stdout: string } {
+  const mode = flag(argv, "--mode") ?? argv[0] ?? "";
+  if (!isBlueprintMode(mode)) return { exitCode: 2, stdout: `${USAGE}\n` };
+  const saved = setBlueprintMode(project, mode);
+  return { exitCode: 0, stdout: `Mode: ${saved.mode}\n` };
+}
+
 async function scenesCommand(
   argv: readonly string[],
   project: string,
@@ -160,10 +171,13 @@ async function scenesCommand(
   const action = argv[0];
   const sectionId = flag(argv, "--section") ?? undefined;
   const sceneOptions = numberFlag(argv, "--options");
+  applyModeFlag(argv, project);
+  const explore = argv.includes("--explore");
   if (action === "quote") {
     const quoted = await quoteBlueprintScenes(project, {
       ...(sectionId === undefined ? {} : { sectionId }),
       ...(sceneOptions === undefined ? {} : { sceneOptions }),
+      ...(explore ? { explore: true } : {}),
     });
     return { exitCode: 0, stdout: `${quoted.lines.join("\n")}\n${quoted.confirm}\n` };
   }
@@ -172,6 +186,7 @@ async function scenesCommand(
       const quoted = await quoteBlueprintScenes(project, {
         ...(sectionId === undefined ? {} : { sectionId }),
         ...(sceneOptions === undefined ? {} : { sceneOptions }),
+        ...(explore ? { explore: true } : {}),
       });
       return { exitCode: 2, stdout: `${quoted.lines.join("\n")}\n${quoted.confirm}\n` };
     }
@@ -181,7 +196,7 @@ async function scenesCommand(
         confirmed: true,
         ...(sectionId === undefined ? {} : { sectionId }),
         ...(sceneOptions === undefined ? {} : { sceneOptions }),
-        ...(argv.includes("--explore") ? { explore: true } : { explore: false }),
+        ...(explore ? { explore: true } : {}),
       }),
     );
     return { exitCode: 0, stdout: "Scene options are ready to pick. Nothing was approved.\n" };
@@ -223,11 +238,14 @@ async function transitionsCommand(
   const from = flag(argv, "--from") ?? undefined;
   const to = flag(argv, "--to") ?? undefined;
   const resolution = resolutionFlag(argv);
+  applyModeFlag(argv, project);
+  const explore = argv.includes("--explore");
   if (action === "quote") {
     const quoted = await quoteBlueprintTransitions(project, {
       ...(resolution === undefined ? {} : { resolution }),
       ...(from === undefined ? {} : { from }),
       ...(to === undefined ? {} : { to }),
+      ...(explore ? { explore: true } : {}),
     });
     return { exitCode: 0, stdout: `${quoted.lines.join("\n")}\n${quoted.confirm}\n` };
   }
@@ -237,6 +255,7 @@ async function transitionsCommand(
         ...(resolution === undefined ? {} : { resolution }),
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
+        ...(explore ? { explore: true } : {}),
       });
       return { exitCode: 2, stdout: `${quoted.lines.join("\n")}\n${quoted.confirm}\n` };
     }
@@ -247,7 +266,7 @@ async function transitionsCommand(
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
         ...(resolution === undefined ? {} : { resolution }),
-        ...(argv.includes("--explore") ? { explore: true } : { explore: false }),
+        ...(explore ? { explore: true } : {}),
       }),
     );
     return { exitCode: 0, stdout: "Transition options are ready to pick. Nothing was approved.\n" };
@@ -335,6 +354,13 @@ function numberFlag(argv: readonly string[], name: string): number | undefined {
   const parsed = Number(value);
   if (!Number.isInteger(parsed)) throw new BlueprintError("Scene options must be 4 or 5.");
   return parsed;
+}
+
+function applyModeFlag(argv: readonly string[], project: string): void {
+  const mode = flag(argv, "--mode");
+  if (mode === null) return;
+  if (!isBlueprintMode(mode)) throw new BlueprintError("Choose Quick, Studio, or Cinematic.");
+  setBlueprintMode(project, mode);
 }
 
 function resolutionFlag(argv: readonly string[]): TransitionResolution | undefined {

@@ -17,22 +17,30 @@ import {
   assertReadyForTransitionGeneration,
   defaultSeamPrompt,
   designSectionBody,
+  isBlueprintMode,
   listOwnerReferences,
   readBlueprints,
   recordSceneCandidates,
   recordSeamCandidates,
+  rememberSceneCache,
+  rememberSeamCache,
+  sceneCacheHit,
   sceneCandidateRel,
   sceneDrawCount,
+  sceneInputHash,
   sceneSourcesFor,
   seamApprovalHolds,
+  seamCacheHit,
   sectionsForSceneDraw,
-  setBlueprintExplore,
-  setSceneOptions,
+  setBlueprintMode,
   setTransitionResolution,
   syncBlueprintLineup,
   transitionCandidateRel,
   transitionDrawCount,
+  transitionInputHash,
+  visualIdentityPromptBlock,
   type BlueprintCandidate,
+  type BlueprintMode,
   type TransitionResolution,
 } from "@hitchhiker/engine";
 import {
@@ -76,6 +84,7 @@ export interface BlueprintGenerateDeps extends ImagineProviderDeps {
   from?: string;
   to?: string;
   explore?: boolean;
+  mode?: BlueprintMode;
 }
 
 export interface SceneDrawResult {
@@ -92,7 +101,10 @@ export interface TransitionDrawResult {
 export { reportImagineCapabilities };
 export type { Capabilities, ImagineProvider } from "./imagine-provider.ts";
 
-export function quoteSceneBatch(projectDir: string, options: { sceneOptions?: number; sectionId?: string } = {}): BlueprintQuote {
+export function quoteSceneBatch(
+  projectDir: string,
+  options: { sceneOptions?: number; sectionId?: string; explore?: boolean } = {},
+): BlueprintQuote {
   assertReadyForSceneGeneration(projectDir);
   const doc = syncBlueprintLineup(projectDir);
   if (options.sceneOptions !== undefined && options.sceneOptions !== 4 && options.sceneOptions !== 5) {
@@ -109,7 +121,8 @@ export function quoteSceneBatch(projectDir: string, options: { sceneOptions?: nu
   const lines: string[] = [];
   let usd = 0;
   for (const section of sections) {
-    const count = options.sceneOptions ?? sceneDrawCount(projectDir, section.id) ?? doc.sceneOptions ?? SCENE_OPTIONS_DEFAULT;
+    const count =
+      options.sceneOptions ?? sceneDrawCount(projectDir, section.id, options.explore === true) ?? doc.sceneOptions ?? SCENE_OPTIONS_DEFAULT;
     const sources = sceneSourcesFor(projectDir, section.id);
     if (sources.length === 0) {
       const unit = stillImageUsd(SCENE_MODEL, "default");
@@ -138,7 +151,7 @@ export function quoteSceneBatch(projectDir: string, options: { sceneOptions?: nu
 
 export function quoteTransitionBatch(
   projectDir: string,
-  options: { resolution?: TransitionResolution; from?: string; to?: string } = {},
+  options: { resolution?: TransitionResolution; from?: string; to?: string; explore?: boolean } = {},
 ): BlueprintQuote {
   assertReadyForTransitionGeneration(projectDir);
   const doc = readBlueprints(projectDir);
@@ -154,7 +167,7 @@ export function quoteTransitionBatch(
       confirm: "Pass --yes to draw.",
     };
   }
-  const clips = transitionDrawCount(projectDir);
+  const clips = transitionDrawCount(projectDir, options.explore === true);
   const unit = videoPerSecondUsd(TRANSITION_MODEL, resolution);
   const lines: string[] = [];
   let usd = 0;
@@ -199,18 +212,24 @@ export function quoteSceneTweak(projectDir: string, sectionId: string, candidate
 }
 
 export async function generateSceneBatch(projectDir: string, deps: BlueprintGenerateDeps = {}): Promise<SceneDrawResult[]> {
-  if (deps.confirmed === true && deps.explore !== undefined) setBlueprintExplore(projectDir, deps.explore);
-  if (deps.confirmed === true && deps.sceneOptions !== undefined) setSceneOptions(projectDir, deps.sceneOptions);
+  applyDrawSettings(projectDir, deps);
   const quote = quoteSceneBatch(projectDir, {
     ...(deps.sceneOptions === undefined ? {} : { sceneOptions: deps.sceneOptions }),
     ...(deps.sectionId === undefined ? {} : { sectionId: deps.sectionId }),
+    ...(deps.explore === true ? { explore: true } : {}),
   });
   requireConfirm(deps.confirmed, quote);
   const provider = await resolveImagineProvider(projectDir, deps);
   const sections = sectionsForSceneDraw(projectDir, deps.sectionId);
   const drawn: SceneDrawResult[] = [];
   for (const section of sections) {
-    const files = await drawSection(projectDir, section.id, sceneDrawCount(projectDir, section.id), provider, deps);
+    const files = await drawSection(
+      projectDir,
+      section.id,
+      sceneDrawCount(projectDir, section.id, deps.explore === true),
+      provider,
+      deps,
+    );
     drawn.push({ sectionId: section.id, files });
   }
   return drawn;
@@ -245,19 +264,27 @@ export async function generateTransitionBatch(
   projectDir: string,
   deps: BlueprintGenerateDeps = {},
 ): Promise<TransitionDrawResult[]> {
-  if (deps.confirmed === true && deps.explore !== undefined) setBlueprintExplore(projectDir, deps.explore);
+  applyDrawSettings(projectDir, deps);
   if (deps.confirmed === true && deps.resolution !== undefined) setTransitionResolution(projectDir, deps.resolution);
   const quote = quoteTransitionBatch(projectDir, {
     ...(deps.resolution === undefined ? {} : { resolution: deps.resolution }),
     ...(deps.from === undefined ? {} : { from: deps.from }),
     ...(deps.to === undefined ? {} : { to: deps.to }),
+    ...(deps.explore === true ? { explore: true } : {}),
   });
   requireConfirm(deps.confirmed, quote);
   const provider = await resolveImagineProvider(projectDir, deps);
   const seams = seamsForDraw(projectDir, deps.from, deps.to);
   const drawn: TransitionDrawResult[] = [];
   for (const seam of seams) {
-    const files = await drawSeam(projectDir, seam.from, seam.to, readBlueprints(projectDir).transitionResolution, provider, deps);
+    const files = await drawSeam(
+      projectDir,
+      seam.from,
+      seam.to,
+      readBlueprints(projectDir).transitionResolution,
+      provider,
+      deps,
+    );
     drawn.push({ from: seam.from, to: seam.to, files });
   }
   return drawn;
@@ -278,6 +305,8 @@ export function scenePrompt(projectDir: string, sectionId: string, sourceFiles?:
     `Image direction: ${sectionLine(design, "Image direction")}`,
     "This picture is a visual blueprint for the later build, not a background image.",
   ];
+  const identity = visualIdentityPromptBlock(projectDir);
+  if (identity !== "") lines.push(identity);
   if (refs.length > 0) {
     lines.push("Use the attached pictures as references. The first attached picture is the locked hero when it is present.");
     lines.push(...describeAttachedPictures(projectDir, refs));
@@ -329,10 +358,18 @@ async function drawSection(
   for (let index = 1; index <= count; index += 1) {
     const rel = sceneCandidateRel(sectionId, index);
     const assetId = `scene:${sectionId}:${index}`;
-    const inputHash = hashInput([SCENE_MODEL, prompt, ...sources, String(index)]);
+    const inputHash = sceneInputHash({
+      projectDir,
+      mode: readBlueprints(projectDir).mode,
+      model: SCENE_MODEL,
+      prompt,
+      sources,
+      index,
+    });
     const saved = await readGeneration(projectDir, assetId);
-    if (completedAsset(projectDir, saved, rel, inputHash)) {
+    if (sceneCacheHit(projectDir, sectionId, index, inputHash, rel) || completedAsset(projectDir, saved, rel, inputHash)) {
       rememberCandidate(candidates, { file: rel, sha256: sha256Hex(absFromRel(projectDir, rel)), prompt });
+      rememberSceneCache(projectDir, sectionId, index, inputHash);
       continue;
     }
     const bytes = await drawOneImage(projectDir, provider, caps.paid, caps.provider, {
@@ -363,6 +400,7 @@ async function drawSection(
       kind: "image",
       updatedAt: new Date().toISOString(),
     });
+    rememberSceneCache(projectDir, sectionId, index, inputHash);
   }
   if (candidates.length === 0) throw new BlueprintError("Imagine returned no scene options.");
   recordSceneCandidates(projectDir, sectionId, candidates);
@@ -486,7 +524,9 @@ async function drawSeam(
     throw new BlueprintError("Both scenes on this seam must be approved.");
   }
   const seam = doc.seams.find((item) => item.from === from && item.to === to);
-  const prompt = seam?.prompt.trim() || defaultSeamPrompt(left, right);
+  const identity = visualIdentityPromptBlock(projectDir);
+  const basePrompt = seam?.prompt.trim() || defaultSeamPrompt(left, right);
+  const prompt = identity === "" ? basePrompt : `${basePrompt}\n${identity}`;
   const caps = await provider.capabilities();
   const clipUsd = quote({
     kind: "video",
@@ -496,15 +536,27 @@ async function drawSeam(
     prompt: "seam",
     inputs: 2,
   }).usd;
-  const clips = transitionDrawCount(projectDir);
+  const clips = transitionDrawCount(projectDir, deps.explore === true);
   const candidates: BlueprintCandidate[] = existingSeamCandidates(projectDir, from, to);
   for (let index = 1; index <= clips; index += 1) {
     const rel = transitionCandidateRel(from, to, index);
     const assetId = `seam:${from}:${to}:${index}`;
-    const inputHash = hashInput([TRANSITION_MODEL, prompt, left.approved.file, right.approved.file, resolution, String(index)]);
+    const inputHash = transitionInputHash({
+      projectDir,
+      mode: readBlueprints(projectDir).mode,
+      model: TRANSITION_MODEL,
+      prompt,
+      fromFile: left.approved.file,
+      toFile: right.approved.file,
+      fromSha: left.approved.sha256,
+      toSha: right.approved.sha256,
+      resolution,
+      index,
+    });
     const saved = await readGeneration(projectDir, assetId);
-    if (completedAsset(projectDir, saved, rel, inputHash)) {
+    if (seamCacheHit(projectDir, from, to, index, inputHash, rel) || completedAsset(projectDir, saved, rel, inputHash)) {
       rememberCandidate(candidates, { file: rel, sha256: sha256Hex(absFromRel(projectDir, rel)), prompt });
+      rememberSeamCache(projectDir, from, to, index, inputHash);
       continue;
     }
     const holdId = assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
@@ -604,6 +656,7 @@ async function drawSeam(
         kind: "video",
         updatedAt: new Date().toISOString(),
       });
+      rememberSeamCache(projectDir, from, to, index, inputHash);
     } catch (error) {
       await saveGeneration(projectDir, {
         assetId,
@@ -773,8 +826,12 @@ function absFromRel(projectDir: string, rel: string): string {
   return path.join(projectDir, ...rel.split("/"));
 }
 
-function hashInput(parts: readonly string[]): string {
-  return createHash("sha256").update(parts.join("\n")).digest("hex");
+function applyDrawSettings(projectDir: string, deps: BlueprintGenerateDeps): void {
+  if (deps.confirmed !== true) return;
+  if (deps.mode !== undefined) {
+    if (!isBlueprintMode(deps.mode)) throw new BlueprintError("Choose Quick, Studio, or Cinematic.");
+    setBlueprintMode(projectDir, deps.mode);
+  }
 }
 
 /** Sync digest. The engine index exports a different async sha256File for installs. */

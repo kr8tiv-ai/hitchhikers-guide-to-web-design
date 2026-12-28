@@ -6,6 +6,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { exportCacheHolds, exportInputHash, fileContentHash, rememberExportCache } from "./blueprint-cache.ts";
 import { designLockMatches } from "./design-lock.ts";
 import { listOwnerReferences } from "./owner-references.ts";
 import {
@@ -17,6 +18,7 @@ import {
   syncBlueprintLineup,
 } from "./scene-blueprints.ts";
 import { readSectionLineup } from "./section-lineup.ts";
+import { readVisualIdentity, visualIdentityPromptBlock } from "./visual-identity.ts";
 
 export const SPEC_DIR = "spec";
 export const SPEC_MD_REL = "spec/SPEC.md";
@@ -46,6 +48,17 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   }
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
+  const inputHash = currentExportHash(projectDir);
+  if (exportCacheHolds(projectDir, inputHash)) {
+    const prompts = listExportedPrompts(projectDir);
+    installBlueprintBuildQueue(projectDir);
+    return {
+      spec: SPEC_MD_REL,
+      design: SPEC_DESIGN_REL,
+      stack: SPEC_STACK_REL,
+      prompts,
+    };
+  }
   const promptsDir = path.join(projectDir, SPEC_PROMPTS_DIR);
   rmSync(promptsDir, { recursive: true, force: true });
   mkdirSync(promptsDir, { recursive: true });
@@ -69,11 +82,12 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
       throw new BlueprintError(`Seam ${seam.from} to ${seam.to} is not locked.`);
     }
     const rel = `${SPEC_PROMPTS_DIR}/${pad(n)}-${seam.from}-to-${seam.to}.md`;
-    writeFileSync(path.join(projectDir, rel), renderSeamPrompt(seam.from, seam.to, n), "utf8");
+    writeFileSync(path.join(projectDir, rel), renderSeamPrompt(projectDir, seam.from, seam.to, n), "utf8");
     prompts.push(rel);
     n += 1;
   }
   installBlueprintBuildQueue(projectDir);
+  rememberExportCache(projectDir, inputHash);
   return {
     spec: SPEC_MD_REL,
     design: SPEC_DESIGN_REL,
@@ -97,22 +111,24 @@ export function installBlueprintBuildQueue(projectDir: string): string[] {
     return [];
   }
   const ids: string[] = [];
-  const block = handoffBlock();
+  const block = handoffBlock(projectDir);
+  const inputHash = currentExportHash(projectDir);
   for (const name of names.sort()) {
     const match = /^(\d{3})\.md$/.exec(name);
     const id = match?.[1];
     if (id === undefined) continue;
     const file = path.join(dir, name);
     const text = readFileSync(file, "utf8");
-    if (!text.includes(HANDOFF_MARK)) {
-      writeFileSync(file, `${block}${text}`, "utf8");
-    }
+    const next = replaceHandoff(text, block);
+    if (next !== text) writeFileSync(file, next, "utf8");
     ids.push(id);
   }
+  if (inputHash !== "") rememberExportCache(projectDir, inputHash);
   return ids;
 }
 
-function handoffBlock(): string {
+function handoffBlock(projectDir: string): string {
+  const identity = visualIdentityPromptBlock(projectDir);
   return [
     HANDOFF_MARK,
     "Read spec/SPEC.md, spec/DESIGN.md, and spec/STACK.md before you write code.",
@@ -120,8 +136,24 @@ function handoffBlock(): string {
     "Match composition, spacing, scale, palette, and photo treatment.",
     "Do not use a blueprint as a page image or a background video.",
     "Words stay live HTML from the brief.",
+    identity === "" ? "" : identity,
     "",
-  ].join("\n");
+  ]
+    .filter((line) => line !== "")
+    .join("\n")
+    .concat("\n");
+}
+
+function replaceHandoff(text: string, block: string): string {
+  if (!text.includes(HANDOFF_MARK)) return `${block}${text}`;
+  const start = text.indexOf(HANDOFF_MARK);
+  const rest = text.slice(start);
+  const marker = "\nRequirements:";
+  const req = rest.indexOf(marker);
+  if (req >= 0) return `${text.slice(0, start)}${block}${rest.slice(req + 1)}`;
+  const heading = rest.search(/\n# /);
+  if (heading >= 0) return `${text.slice(0, start)}${block}${rest.slice(heading + 1)}`;
+  return `${block}${text.slice(start + rest.length)}`;
 }
 
 function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
@@ -155,6 +187,20 @@ function renderSpec(projectDir: string, sectionIds: readonly string[]): string {
     const file = seam.approved?.file ?? "";
     const sha = seam.approved?.sha256 ?? "";
     lines.push(`- ${seam.from} to ${seam.to}: ${kind} ${file} sha256:${sha}`);
+  }
+  const identity = readVisualIdentity(projectDir);
+  lines.push("", "## Visual identity", "");
+  if (identity === null) lines.push("- none");
+  else {
+    lines.push(`- file: .hitchhiker/visual-identity.json sha256:${identity.sha256}`);
+    lines.push(`- hero: ${identity.sourceHeroFile} sha256:${identity.sourceHeroSha256}`);
+    lines.push(`- palette: ${identity.palette.join(", ")}`);
+    lines.push(`- lighting: ${identity.lighting}`);
+    lines.push(`- materials: ${identity.materials}`);
+    lines.push(`- camera: ${identity.camera}`);
+    lines.push(`- motion: ${identity.motion}`);
+    lines.push(`- texture: ${identity.texture}`);
+    lines.push(`- contrast: ${identity.contrast}`);
   }
   lines.push("", "## Owner references", "");
   if (refs.length === 0) lines.push("- none");
@@ -224,6 +270,8 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
     `Purpose: ${section?.purpose ?? ""}`,
     "",
   ];
+  const identity = visualIdentityPromptBlock(projectDir);
+  if (identity !== "") lines.push(identity, "");
   if (before !== undefined) {
     lines.push(`Incoming seam: ${before.approved?.file ?? ""} (${before.approved?.kind ?? "video"})`, "");
   }
@@ -239,7 +287,8 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
   return lines.join("\n");
 }
 
-function renderSeamPrompt(from: string, to: string, n: number): string {
+function renderSeamPrompt(projectDir: string, from: string, to: string, n: number): string {
+  const identity = visualIdentityPromptBlock(projectDir);
   return [
     `# ${pad(n)} ${from} to ${to}`,
     "",
@@ -251,14 +300,49 @@ function renderSeamPrompt(from: string, to: string, n: number): string {
     "Do not dump the clip in as a background video unless the locked note says the clip itself is the handover.",
     "Honor prefers-reduced-motion with the designed handover.",
     "Follow spec/STACK.md for GSAP, ScrollTrigger, and Lenis.",
+    identity,
     "When this prompt finishes, review the seam against the blueprint.",
     "If it misses, redo this prompt only.",
     "",
-  ].join("\n");
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
 }
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
+}
+
+function currentExportHash(projectDir: string): string {
+  const doc = readBlueprints(projectDir);
+  return exportInputHash({
+    projectDir,
+    mode: doc.mode,
+    designSha: fileContentHash(projectDir, "DESIGN.md"),
+    scenes: doc.sections
+      .filter((section) => section.approved !== undefined)
+      .map((section) => ({ id: section.id, sha256: section.approved?.sha256 ?? "" })),
+    seams: doc.seams
+      .filter((seam) => seam.approved !== undefined)
+      .map((seam) => ({
+        from: seam.from,
+        to: seam.to,
+        sha256: seam.approved?.sha256 ?? "",
+        kind: seam.approved?.kind ?? "video",
+      })),
+  });
+}
+
+function listExportedPrompts(projectDir: string): string[] {
+  const dir = path.join(projectDir, SPEC_PROMPTS_DIR);
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.endsWith(".md"))
+      .sort()
+      .map((name) => `${SPEC_PROMPTS_DIR}/${name}`);
+  } catch {
+    return [];
+  }
 }
 
 export function readExportedSpec(projectDir: string): string | null {

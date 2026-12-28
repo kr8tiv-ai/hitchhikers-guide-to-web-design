@@ -7,11 +7,12 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 ## The flow
 
 1. Lock `DESIGN.md`. Write or edit `sections.md`. Add owner pictures under `references/`, each marked inspiration or must appear.
-2. Ask for a scene quote. Confirm the spend. Imagine draws 4 or 5 options for the hero first. With no pictures it uses `POST /v1/images/generations`. With pictures it uses `POST /v1/images/edits` and sends at most five. Later sections wait until the hero is locked, then send that hero first.
-3. Pick one option, tweak one with feedback, redraw the section, or upload your own. Nothing is approved until you say so.
-4. When every scene is locked, ask for a transition quote. Confirm the spend. Each seam gets 3 clips from `grok-imagine-video-1.5`, about 6 seconds, 480p or 720p. The request pins the first scene as `image` and the next scene as `last_frame`, then polls until the clip is saved.
-5. Pick one clip, change the motion words and redraw, swap a scene, or lock a designed handover.
-6. Export `spec/`. Grok Build reads `SPEC.md`, `DESIGN.md`, `STACK.md`, and the numbered prompts. Each prompt names the exact locked files. A miss is a redo of that prompt.
+2. Pick Quick, Studio, or Cinematic. The desk shows a pre-flight count of remaining hero candidates, later scene candidates, transition clips, and total outputs. Approved work is skipped. The signed-in Grok CLI stays the default. The summary shows `$0 API cost (Grok subscription)` until paid API mode is opted in.
+3. Ask for a scene quote. Confirm the spend. Quick draws 4 hero options, then 1 later scene. Studio draws the full option set. Cinematic draws 5 scene options and 720p clips. With no pictures Imagine uses `POST /v1/images/generations`. With pictures it uses `POST /v1/images/edits` and sends at most five. Later sections wait until the hero is locked, then send that hero first. Explore more expands one section or seam without changing the saved mode.
+4. Pick one option, tweak one with feedback, redraw the section, or upload your own. Nothing is approved until you say so. Approving the hero writes `.hitchhiker/visual-identity.json`.
+5. When every scene is locked, ask for a transition quote. Confirm the spend. Each seam gets 1 clip in Quick and 3 clips in Studio or Cinematic from `grok-imagine-video-1.5`, about 6 seconds. The request pins the first scene as `image` and the next scene as `last_frame`, then polls until the clip is saved.
+6. Pick one clip, change the motion words and redraw, swap a scene, or lock a designed handover.
+7. Export `spec/`. Grok Build reads `SPEC.md`, `DESIGN.md`, `STACK.md`, and the numbered prompts. Each prompt names the exact locked files and the visual identity. A miss is a redo of that prompt. Unchanged inputs skip a second export.
 
 ## Files
 
@@ -19,7 +20,9 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 |---|---|
 | `sections.md` | Ordered section lineup. |
 | `references/` | Owner pictures and `index.json` roles. |
-| `.hitchhiker/blueprints.json` | Candidates, notes, and approvals. |
+| `.hitchhiker/blueprints.json` | Candidates, notes, approvals, and the saved mode. |
+| `.hitchhiker/visual-identity.json` | Palette, lighting, materials, camera, motion, texture, and contrast from the locked hero. |
+| `.hitchhiker/blueprint-cache.json` | Content hashes for scenes, seams, motion clips, and the export. |
 | `reference/scenes/<section>/` | Scene options and the locked scene. |
 | `reference/transitions/<from>-<to>/` | Transition options, the locked clip, or a handover note. |
 | `spec/SPEC.md` | Locked handoff. |
@@ -37,6 +40,8 @@ The key is `XAI_API_KEY`, then the OS keychain. It travels only in the Authoriza
 
 `hh imagine status --project <dir>` prints where the project stopped.
 
-`hh imagine scenes generate --project <dir>` prints the quote and exits 2. Add `--yes` to spend.
+`hh imagine mode --project <dir> --mode quick|studio|cinematic` saves the Imagine mode.
+
+`hh imagine scenes generate --project <dir>` prints the quote and exits 2. Add `--yes` to spend. Pass `--explore` to expand that draw.
 
 The same confirm applies to tweaks and transition draws.

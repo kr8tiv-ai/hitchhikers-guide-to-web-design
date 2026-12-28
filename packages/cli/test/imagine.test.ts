@@ -52,6 +52,29 @@ test("status reports an unlocked design", async () => {
   }
 });
 
+test("hh imagine mode saves studio and status reports the subscription cost", async () => {
+  const dir = tempDir();
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n\n## Brand idea\n\nLake.\n", "utf8");
+    writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+    writeSectionLineup(dir, [
+      { id: "hero", title: "Hero", purpose: "Open" },
+      { id: "path", title: "Path", purpose: "Walk" },
+    ]);
+    const saved = await runImagineCommand(["mode", "--project", dir, "--mode", "studio"]);
+    assert.equal(saved.exitCode, 0);
+    assert.match(saved.stdout, /Mode: studio/);
+    const status = await runImagineCommand(["status", "--project", dir]);
+    assert.equal(status.exitCode, 0);
+    assert.match(status.stdout, /Mode: studio/);
+    assert.match(status.stdout, /Total outputs: 11/);
+    assert.match(status.stdout, /\$0 API cost \(Grok subscription\)/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("later section generate refuses until the hero is approved", async () => {
   const dir = tempDir();
   try {
