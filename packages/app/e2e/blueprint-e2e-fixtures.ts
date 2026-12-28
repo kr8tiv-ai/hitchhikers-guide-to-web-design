@@ -4,7 +4,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -405,6 +405,9 @@ export async function writeBlueprintStills(page: Page, projectDir: string): Prom
     writeFileSync(path.join(dir, "offer-tweak.png"), readFileSync(path.join(dir, "offer.png")));
   } finally {
     await preview.close();
+    // The stills are the blueprint pictures. The temporary dist is not a built site.
+    rmSync(path.join(projectDir, "dist"), { recursive: true, force: true });
+    rmSync(path.join(projectDir, "index.html"), { force: true });
   }
 }
 

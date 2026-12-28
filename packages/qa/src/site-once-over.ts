@@ -179,7 +179,7 @@ export async function runGates(
 ): Promise<{
   lighthouse: LhResult[];
   axe: AxeResult;
-  console: { errors: number; failedRequests: number };
+  console: { errors: number; failedRequests: number; details?: string[] };
   links: LinkResult;
   weight: WeightResult;
   pass: boolean;
@@ -190,6 +190,7 @@ export async function runGates(
     errors: 1,
     failedRequests: 1,
     pass: false,
+    details: ["Console gate failed closed."],
   }));
   const links = await checkLinks(url, routes).catch((error: unknown) => failedLinks(url, error));
   const weight = weigh(links);
@@ -204,7 +205,11 @@ export async function runGates(
   return {
     lighthouse,
     axe,
-    console: { errors: consoleGate.errors, failedRequests: consoleGate.failedRequests },
+    console: {
+      errors: consoleGate.errors,
+      failedRequests: consoleGate.failedRequests,
+      details: consoleGate.details ?? [],
+    },
     links,
     weight,
     pass,

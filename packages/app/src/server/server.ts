@@ -140,6 +140,17 @@ export async function startServer(opts: StartServerOptions): Promise<ServerHandl
         sendFixed(req, res, 421, { error: "The desk only answers on localhost." });
         return;
       }
+      if ((req.method ?? "GET") === "POST") {
+        const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+        // Referrer-Policy: no-referrer makes Chromium send Origin: null on
+        // same-origin form posts. Host is already checked as this desk.
+        const loopback =
+          origin === `http://127.0.0.1:${bound}` || origin === `http://localhost:${bound}` || origin === "null";
+        if (origin !== "" && !loopback) {
+          sendFixed(req, res, 403, { error: "The desk only accepts requests from this computer." });
+          return;
+        }
+      }
       await app.handle(req, res);
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : "request failed";

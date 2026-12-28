@@ -792,7 +792,8 @@ test("transition motion style persists and exports into the build package", () =
     assert.match(stack, /3:1 contrast/);
     assert.match(seamPrompt, /Use different animations per seam/);
     assert.match(seamPrompt, /Continuous Spatial Orbit/);
-    assert.equal(blueprintNextAction(dir).stage, "preview");
+    assert.equal(blueprintNextAction(dir).label, "Build");
+    assert.notEqual(blueprintNextAction(dir).label, "Preview the build");
   } finally {
     removeTempDir(dir);
   }

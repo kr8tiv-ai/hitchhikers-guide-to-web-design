@@ -39,6 +39,7 @@ import {
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
+import { resolveSiteOutputDir } from "../spec/site-output.ts";
 import { runCompGate, type CompFixTurn, type CompGateDeps } from "../spec/comp-gate.ts";
 import { visualTruthForPrompt, writeVisualTruth } from "../spec/visual-truth.ts";
 import { RenderApprovalError, clearPageRenderRunner } from "../spec/page-renders.ts";
@@ -312,6 +313,7 @@ export function setSiteBuildFailureSink(sink: SiteBuildFailureSink | null): void
 }
 
 const jobs = new Map<string, Promise<void>>();
+const lastJobs = new Map<string, Promise<void>>();
 const watchOverrides = new Map<string, SiteBuildWatch>();
 const buildGates = new Map<string, SiteBuildGate>();
 const sectionStillRunners = new Map<string, (projectDir: string) => Promise<void>>();
@@ -573,6 +575,12 @@ export function assertSiteBuildReady(projectDir: string): void {
   const env = liveBuildEnvs.get(spawnFn);
   if (env === undefined) return;
   resolveGrokCommand(env);
+}
+
+/** True when this project's runner is the live Grok CLI spawn. */
+export function isLiveBuildRunner(projectDir: string): boolean {
+  const spawnFn = runnerFor(projectDir);
+  return spawnFn !== null && liveBuildEnvs.has(spawnFn);
 }
 
 /** Fire the queue. A rejection is recorded on the desk instead of disappearing. */
@@ -1027,14 +1035,16 @@ export function ensureSiteBuild(projectDir: string): Promise<void> {
   if (spawnFn === null) return Promise.reject(new BuildRunnerMissingError());
   const job = runJob(projectDir, spawnFn);
   jobs.set(key, job);
+  lastJobs.set(key, job);
   void job.finally(() => {
     if (jobs.get(key) === job) jobs.delete(key);
-  });
+  }).catch(() => undefined);
   return job;
 }
 
 export function siteBuildSettled(projectDir: string): Promise<void> {
-  return jobs.get(path.resolve(projectDir)) ?? Promise.resolve();
+  const key = path.resolve(projectDir);
+  return jobs.get(key) ?? lastJobs.get(key) ?? Promise.resolve();
 }
 
 /**
@@ -1149,6 +1159,8 @@ export function readBuildRun(projectDir: string): BuildRunView | null {
 async function runJob(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
   const current = readRunFile(projectDir);
   if (current?.status === "running" && pidAlive(current.pid)) return;
+  const { readBuildRevision } = await import("../spec/build-revision.ts");
+  const startedGeneration = readBuildRevision(projectDir).generation;
   try {
     await refreshUnpassedPrompts(projectDir);
     await runQueue(projectDir, spawnFn);
@@ -1165,6 +1177,23 @@ async function runJob(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
       run.filesWritten,
       run.startedAt,
     );
+  }
+  const { finalizeApprovedBuild } = await import("./approved-build.ts");
+  try {
+    await finalizeApprovedBuild(projectDir, startedGeneration);
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? publicText(error.message) : "The candidate build did not pass QA.";
+    const run = readRunFile(projectDir);
+    if (run !== null) {
+      writeRun(projectDir, {
+        ...run,
+        status: "failed",
+        reason: reason === "" ? "The candidate build did not pass QA." : reason,
+        pid: null,
+        recovery: reason === "" ? "The candidate build did not pass QA." : reason,
+      });
+    }
+    throw error;
   }
 }
 
@@ -1390,6 +1419,8 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
           const gate = buildGates.get(key);
           if (gate !== undefined) await gate({ projectDir, promptId: next.id, files: attempt.files });
           enforcePromptClose(projectDir, next.id, attempt.files);
+          const { ensureBuiltOutput } = await import("./approved-build.ts");
+          await ensureBuiltOutput(projectDir, next.id);
           // 245l's screenshot loop is not in this tree, so the compare gate is its own close step.
           const comp = await closeWithCompGate(
             projectDir,
@@ -2785,7 +2816,7 @@ function surfaceCloseReason(projectDir: string, promptId: string, promptText: st
     if (isVisitorSource(rel)) markup = true;
   }
   if (!fullSite && ownedDist.size === 0 && !markup) return drift;
-  const dist = path.join(projectDir, "dist");
+  const dist = resolveSiteOutputDir(projectDir).abs;
   const later = filesOwnedByLaterPrompts(projectDir, promptId, promptText);
   const keep = (hits: readonly SurfaceHit[]): SurfaceHit[] =>
     fullSite ? [...hits] : hits.filter((hit) => ownedDist.has(hit.file));
@@ -2962,7 +2993,7 @@ function visibleCopyCloseReason(
   files: readonly string[],
 ): string {
   if (!shouldScanVisibleCopy(promptText, files)) return "";
-  const dist = path.join(projectDir, "dist");
+  const dist = resolveSiteOutputDir(projectDir).abs;
   const hits = collectVisibleCopyHits(dist);
   const counts = countVisibleCopy(dist);
   const owned = ownedSourcePaths(promptText, files);
@@ -2994,7 +3025,7 @@ function visibleCopyCloseReason(
 function documentHeadCloseReason(projectDir: string, promptText: string, files: readonly string[]): string {
   const owned = ownedSourcePaths(promptText, files);
   if (!promptChecksDocumentHead(promptText, owned)) return "";
-  const issues = scanDocumentHead(path.join(projectDir, "dist"), documentSiteName(projectDir));
+  const issues = scanDocumentHead(resolveSiteOutputDir(projectDir).abs, documentSiteName(projectDir));
   return formatDocumentHeadFailure(issues);
 }
 
@@ -3027,7 +3058,7 @@ function ownedPageDistHits(projectDir: string, promptText: string, files: readon
     for (const html of distHtmlForOwnedSource(rel)) owned.add(html);
   }
   if (owned.size === 0) return [];
-  const all = collectVisibleCopyHits(path.join(projectDir, "dist"));
+  const all = collectVisibleCopyHits(resolveSiteOutputDir(projectDir).abs);
   const shared = new Set<string>();
   for (const hit of all) if (!owned.has(hit.file)) shared.add(`${hit.patternId}\0${hit.snippet}`);
   return all
@@ -3194,7 +3225,7 @@ function recordVisibleCopyBaseline(projectDir: string, promptId: string, started
   ) {
     return;
   }
-  const dist = path.join(projectDir, "dist");
+  const dist = resolveSiteOutputDir(projectDir).abs;
   let distExisted = false;
   try {
     distExisted = statSync(dist).isDirectory();

@@ -6,7 +6,7 @@
  * Prompts with no page, and pages with no approved sketch, skip with a logged reason.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateJson, type JsonSchema } from "../ai/schema-validate.ts";
@@ -27,6 +27,8 @@ import { listPrimaryPages } from "./page-renders.ts";
 import { readBlueprints, sceneApprovalHolds, seamApprovalHolds } from "./scene-blueprints.ts";
 import { visualTargetOf } from "./site-prompts.ts";
 import { readVisualIdentity, type VisualIdentity } from "./visual-identity.ts";
+import { resolveSiteOutputDir } from "./site-output.ts";
+import { chromiumInstalled } from "./build-revision.ts";
 
 const DESK_PORT = 4175;
 const SHOOT_MS = 20_000;
@@ -562,7 +564,7 @@ async function importBrowserDeps(): Promise<BrowserDeps> {
     endCompareRun(): Promise<void>;
   };
   const deploy = (await import(pathToFileURL(packagedModule("deploy", "src/preview.ts")).href)) as {
-    openPreview(req: { projectDir: string; outputDir: string }): Promise<CompPreviewSession>;
+    openPreview(req: { projectDir: string; outputDir: string; writeZip?: boolean }): Promise<CompPreviewSession>;
   };
   return {
     shoot: async (req) => {
@@ -584,7 +586,18 @@ async function importBrowserDeps(): Promise<BrowserDeps> {
         out: req.out,
         ...(req.identityPalette === undefined ? {} : { identityPalette: req.identityPalette }),
       }),
-    preview: (projectDir) => deploy.openPreview({ projectDir, outputDir: path.join(projectDir, "dist") }),
+    preview: (projectDir) => {
+      const resolved = resolveSiteOutputDir(projectDir);
+      const candidate = path.join(projectDir, ".hitchhiker", "qa", "compare-candidate");
+      rmSync(candidate, { recursive: true, force: true });
+      mkdirSync(candidate, { recursive: true });
+      if (existsSync(resolved.abs)) cpSync(resolved.abs, candidate, { recursive: true });
+      return deploy.openPreview({
+        projectDir,
+        outputDir: candidate,
+        writeZip: false,
+      });
+    },
     inspectText: (req) =>
       qa.inspectLiveText({
         url: req.url,
@@ -805,10 +818,13 @@ function blueprintPromptTarget(projectDir: string, promptId: string): { route?: 
 }
 
 function liveHtmlText(projectDir: string, sectionId: string): { hasLiveText: boolean; bakedOnly: boolean } {
+  const resolved = resolveSiteOutputDir(projectDir);
   const candidates = [
-    path.join(projectDir, "dist", "index.html"),
+    resolved.entryAbs,
     path.join(projectDir, "index.html"),
-    path.join(projectDir, "dist", "home", "index.html"),
+    path.join(resolved.abs, "home", "index.html"),
+    path.join(projectDir, "dist", "index.html"),
+    path.join(projectDir, "out", "index.html"),
   ];
   let html = "";
   for (const file of candidates) {
@@ -1309,6 +1325,11 @@ async function runBlueprintGate(
 ): Promise<CompGateResult> {
   const route = target?.route && target.route !== "" ? target.route : "/";
   const identity = readVisualIdentity(projectDir);
+  if (deps.shoot === undefined && deps.compare === undefined && !chromiumInstalled(projectDir)) {
+    note(deps, "Skipped the compare. Playwright Chromium is not installed.");
+    writeBlueprintReport(projectDir, promptId, 0, true, [], [], identity);
+    return { status: "skipped", reason: "Playwright Chromium is not installed.", roundsUsed: 0, composites: [], faults: [] };
+  }
   const needsBrowser = deps.shoot === undefined || deps.compare === undefined;
   const browser = needsBrowser ? await loadBrowserDeps() : emptyBrowser();
   let session: CompPreviewSession | null = null;

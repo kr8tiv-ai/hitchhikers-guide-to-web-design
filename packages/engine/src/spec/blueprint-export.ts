@@ -37,6 +37,7 @@ import {
   seamApprovalHolds,
   syncBlueprintLineup,
 } from "./scene-blueprints.ts";
+import { recordExportedRevision } from "./build-revision.ts";
 import { readSectionLineup } from "./section-lineup.ts";
 import { readVisualIdentity, visualIdentityPromptBlock } from "./visual-identity.ts";
 
@@ -82,6 +83,7 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   if (exportCacheHolds(projectDir, inputHash)) {
     const prompts = listExportedPrompts(projectDir);
     installBlueprintBuildQueue(projectDir);
+    recordExportedRevision(projectDir);
     return {
       spec: SPEC_MD_REL,
       design: SPEC_DESIGN_REL,
@@ -126,6 +128,7 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   removeStalePrompts(projectDir, prompts);
   installBlueprintBuildQueue(projectDir);
   rememberExportCache(projectDir, inputHash);
+  recordExportedRevision(projectDir);
   return {
     spec: SPEC_MD_REL,
     design: SPEC_DESIGN_REL,
@@ -178,6 +181,7 @@ function handoffBlock(projectDir: string): string {
     "Match composition, spacing, scale, palette, and photo treatment.",
     "Do not use a blueprint as a page image or a background video.",
     "Build from the separated production layers in spec/LAYERS.md.",
+    'Each built section must render as a single visible element with id="<sectionId>" and data-section="<sectionId>".',
     "Words stay live HTML from the brief.",
     identity === "" ? "" : identity,
   ]
@@ -319,6 +323,7 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
     `Effort: ${BUILD_EFFORT}`,
     "",
     "Build this section as live HTML, CSS, and motion.",
+    `Render this section as a single visible element with id="${sectionId}" and data-section="${sectionId}".`,
     "Open the locked scene blueprint before you write code.",
     `Scene blueprint: ${approved?.file ?? ""} sha256:${approved?.sha256 ?? ""}`,
     "Match the composition, the spacing, the scale, the palette, and the photo treatment.",

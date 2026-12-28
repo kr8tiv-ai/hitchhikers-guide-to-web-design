@@ -10,6 +10,9 @@ import {
   getBuildRunner,
   hasProjectBuildRunner,
   installLiveBuildRunner,
+  isBlueprintProject,
+  siteBuildSettled,
+  startApprovedBuild,
   renderContextText,
   repairAssets,
   repairCursor,
@@ -67,6 +70,16 @@ async function startBuild(projectDir: string): Promise<CommandResult> {
   const step = await enterCliFlow(projectDir, "build");
   if (!step.ok) return { exitCode: 1, stdout: `${step.reason}\n` };
   if (!hasProjectBuildRunner(projectDir) && getBuildRunner() === null) installLiveBuildRunner();
+  if (isBlueprintProject(projectDir)) {
+    try {
+      await startApprovedBuild(projectDir, { source: "resume" });
+      await siteBuildSettled(projectDir);
+      return { exitCode: 0, stdout: "The build is started.\n" };
+    } catch (error: unknown) {
+      const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The build could not start.";
+      return { exitCode: 1, stdout: `${message}\n` };
+    }
+  }
   const outcome = await continueSiteBuild(projectDir);
   if (outcome === "idle" || outcome === "rejected") return { exitCode: 1, stdout: "No site build is queued.\n" };
   return { exitCode: 0, stdout: "The build is started.\n" };

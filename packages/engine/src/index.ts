@@ -340,6 +340,22 @@ export {
   installBlueprintBuildQueue,
   readExportedSpec,
 } from "./spec/blueprint-export.ts";
+export {
+  CHROMIUM_INSTALL,
+  approvedRevisionDigest,
+  computeTaskInputHash,
+  exportFilesHold,
+  invalidatedBuildTasks,
+  readBuildRevision,
+  readSiteBuildView,
+  isBlueprintProject,
+  setCandidateQaHook,
+  setChromiumProbe,
+} from "./spec/build-revision.ts";
+export type { BuildRevisionRecord, SiteBuildView } from "./spec/build-revision.ts";
+export { resolveSiteOutputDir, siteOutputReady, sitePreviewFile, sitePreviewMime } from "./spec/site-output.ts";
+export type { SiteOutputDir } from "./spec/site-output.ts";
+export { startApprovedBuild } from "./guide/approved-build.ts";
 export type { BlueprintExport } from "./spec/blueprint-export.ts";
 export {
   BLUEPRINT_LAYERS_REL,
@@ -771,6 +787,7 @@ export {
   hasProjectBuildRunner,
   holdInterruptedQueue,
   installLiveBuildRunner,
+  isLiveBuildRunner,
   continueSiteBuild,
   decideBuildRecovery,
   logHasCleanEnd,

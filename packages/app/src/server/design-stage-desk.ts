@@ -14,6 +14,7 @@ import {
   emitDesignStages,
   onDesignLocked,
   readDirectionDeal,
+  readSiteBuildView,
   runPrebuildChecks,
   saveDirectionDeal,
   signatureDeskHtml,
@@ -231,7 +232,8 @@ function renderDesignStageBody(projectDir: string, token: string, briefMarkdown 
     ${renderBlueprintDesk(projectDir, token)}`;
   }
   const gate = designReadyForBuild(projectDir, brief);
-  const start = startBuildForm(token, gate.ok, gate.reason, projectDir);
+  const view = readSiteBuildView(projectDir);
+  const start = startBuildForm(token, gate.ok && view.canBuild, view.missingApprovals[0] ?? gate.reason, projectDir);
   const blueprints = renderBlueprintDesk(projectDir, token);
   if (waiting.length === 0) return `${start}\n${blueprints}`;
   return `${start}\n${renderCompsDesk(projectDir, token)}\n${blueprints}`;

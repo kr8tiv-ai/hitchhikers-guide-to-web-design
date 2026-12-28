@@ -71,6 +71,7 @@ import {
   inventSignatureMoments,
   pickSignatureMoments,
   startSiteBuild,
+  sitePreviewFile,
   siteBuildSettled,
   draftSiteBrief,
   planDraftInFlight,
@@ -1309,6 +1310,30 @@ async function deskDrawCall(
     ...(imagine.env === undefined ? {} : { env: imagine.env }),
     ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
   };
+}
+
+function sendSitePreview(
+  req: IncomingMessage,
+  res: ServerResponse,
+  projectDir: string,
+  pathname: string,
+  rawUrl: string,
+): void {
+  const rawPath = (rawUrl.split("?")[0] ?? pathname).toLowerCase();
+  if (rawPath.includes("..") || rawPath.includes("%2e%2e") || pathname.includes("..")) {
+    sendBytes(req, res, 403, "text/plain; charset=utf-8", Buffer.from("That preview path is not allowed.\n"));
+    return;
+  }
+  const rel = pathname === "/site-preview" ? "index.html" : pathname.slice("/site-preview/".length);
+  const file = sitePreviewFile(projectDir, rel);
+  if (file === null) {
+    sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
+    return;
+  }
+  sendBytes(req, res, 200, file.type, file.body, {
+    "content-security-policy":
+      "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+  });
 }
 
 function sendGuidedSamplePreview(
@@ -2862,8 +2887,6 @@ async function handleApproveForm(
           confirmTasteRule(projectDir, confirmSpend);
         } else {
           if (isGuidedSampleProject(projectDir)) bindGuidedSampleBuild(projectDir);
-          exportBlueprintSpec(projectDir);
-          installBlueprintBuildQueue(projectDir);
           await startSiteBuild(projectDir);
           if (isGuidedSampleProject(projectDir)) await siteBuildSettled(projectDir);
         }
@@ -3571,6 +3594,10 @@ async function handleGet(
   }
   if (pathname === "/client/tile.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(TILE_SOURCE)));
+    return;
+  }
+  if (pathname === "/site-preview" || pathname.startsWith("/site-preview/")) {
+    sendSitePreview(req, res, projectDir, pathname, rawUrl);
     return;
   }
   if (pathname === "/guided-sample/preview" || pathname.startsWith("/guided-sample/preview/")) {
