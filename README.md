@@ -74,13 +74,13 @@ A short map, before the long tour. One column is the workshop as it stands. The 
 | | Where We're At | Where We're Going |
 |---|---|---|
 | **The Guide itself** | The desk, the `hh` CLI, the six phases, the phase lock, the gates, Elevate, and a local preview are in this clone. `hh --version` prints `0.1.0`. The private root stays `0.0.0`. | A person still has to tag `v0.1.0` and publish `hitchhikers-guide`. Both need Matt's explicit yes. Cloud mode, posting the launch kit to X, and hosts beyond the four already wrapped stay later. |
-| **Pictures before code** | After `DESIGN.md` is locked, Imagine draws sketches of each primary page: desktop, tall desktop, and phone. You pick, redraw, or upload. Motion clips can be drafted from an approved desktop sketch. The notes are in [docs/imagine-first.md](docs/imagine-first.md). | The remaining focused work is the transitions loop: Grok Imagine makes the pictures of what you want to build, then Grok Build engineers the pages and wires the motion and page-to-page transitions so the built site moves the way those pictures promised. |
-| **The build has to match** | Page prompts carry `VISUAL-TRUTH.md`. When a page prompt finishes, the built page is photographed beside the approved sketch. A miss gets a fix, then a reshoot. Still off, the queue pauses. Motion compare is a note unless `design.compare.motionBlocking` is true. | Bring that compare all the way through the transitions, so a clip or a page change that drifts from the approved picture is treated as unfinished work, not a footnote. |
-| **How you try it today** | Clone the repo and run `node scripts/start.mjs`. The sample, Mostly Towels, is already answered once. npm does not have the package yet. | Keep the clone as the door that opens. The registry copy waits on the human release steps in [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md). |
+| **Pictures before code** | After `DESIGN.md` is locked, Imagine draws sketches of each primary page: desktop, tall desktop, and phone. You pick, redraw, or upload. Motion clips can be drafted from an approved desktop sketch. The notes are in [docs/imagine-first.md](docs/imagine-first.md). The same lock also opens scene and seam blueprints. Quick, Studio, and Cinematic change how many options Imagine draws. Approving the hero writes `.hitchhiker/visual-identity.json`. Transition Motion Style is Keep consistent animations, or Use different animations per seam. Each scene and seam keeps Revert to previous version. Grok Imagine makes the pictures of what you want to build, then Grok Build engineers the pages and wires the motion and page-to-page transitions so the built site moves the way those pictures promised. The notes are in [docs/imagine-blueprints.md](docs/imagine-blueprints.md). | The remaining push is the release a person still has to send. Cloud mode and the other later items stay on the roadmap. |
+| **The build has to match** | Page prompts carry `VISUAL-TRUTH.md`. When a page prompt finishes, the built page is photographed beside the approved sketch. A miss gets a fix, then a reshoot. Still off, the queue pauses. Motion compare is a note unless `design.compare.motionBlocking` is true. Built sections also compare against locked scene and seam blueprints. A miss repairs only that section, at most `design.compare.maxRepairRounds` times, then pauses for owner review. A clip or a page change that drifts from the approved picture is treated as unfinished work, not a footnote. | Keep that compare honest on the release a person still walks. Later items stay later. |
+| **How you try it today** | Clone the repo and run `node scripts/start.mjs`. The sample, Mostly Towels, is already answered once. **Try the Guided Sample (Mostly Towels)** walks Describe, Imagine, Approve, Build, and Preview with no credentials and $0. npm does not have the package yet. | Keep the clone as the door that opens. The registry copy waits on the human release steps in [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md). |
 
 <br>
 
-The first cut of sketch-first design is already in the tree. What is left is bringing the Imagine to Grok Build transitions loop home, plus the release a person still has to send. That remaining work is roughly a couple of weeks of focused effort, not a second rewrite of the six phases.
+The first cut of sketch-first design is already in the tree. The Imagine to Grok Build transitions loop is in the tree as well: scene and seam blueprints, the production layer split, and the bounded compare. What is left is the release a person still has to send. That remaining work is not a second rewrite of the six phases.
 
 <br>
 
@@ -90,27 +90,29 @@ flowchart TB
         A["Don't Panic interview"] --> B["Babel Fish brand"]
         B --> C["Deep Thought plan"]
         C --> D["Imagine sketches and motion clips"]
-        D --> E["Grok Build, one prompt, one commit"]
-        E --> F["Compare the page to the sketch"]
-        F --> G["Gates, Elevate, launch behind a yes"]
-        F -.->|"miss: fix, reshoot, or pause"| E
-    end
-    subgraph soon ["Where We're Going: the remaining transitions loop"]
-        H["Grok Imagine: pictures of the site you want"] --> I["You pick, change, or upload"]
+        D --> H["Grok Imagine: pictures of the site you want"]
+        H --> I["You pick, change, revert, or upload"]
         I --> J["Grok Build engineers the pages"]
-        J --> K["Wire motion and page transitions"]
-        K --> L["Compare again, including the moving parts"]
-        L -.->|"still off"| J
+        J --> E["Grok Build, one prompt, one commit"]
+        E --> K["Wire motion and page transitions"]
+        K --> F["Compare the page to the sketch"]
+        F --> L["Compare again, including the moving parts"]
         L --> M["A site that looks and moves like the pictures"]
+        M --> G["Gates, Elevate, launch behind a yes"]
+        F -.->|"miss: fix, reshoot, or pause"| E
+        L -.->|"still off after bounded repair"| J
     end
-    D --> H
+    subgraph later ["Where We're Going: the remaining human release"]
+        N["A person tags v0.1.0 and publishes, after Matt's yes"]
+    end
+    G --> N
 ```
 
 <br>
 
-> The rooms that exist already have floors. The remaining work is teaching the house to move between them without dropping the picture you approved.
+> The rooms that exist already have floors. The house now moves between them without dropping the picture you approved. The remaining step is the release a person still has to send.
 
-The longer inventory is [What's in the repo today](#whats-in-the-repo-today). The checklist of later items is [Roadmap](#roadmap). The sketch path, the files, and the compare defaults are [docs/imagine-first.md](docs/imagine-first.md).
+The longer inventory is [What's in the repo today](#whats-in-the-repo-today). The checklist of later items is [Roadmap](#roadmap). The sketch path, the files, and the compare defaults are [docs/imagine-first.md](docs/imagine-first.md). The scene and seam path is [docs/imagine-blueprints.md](docs/imagine-blueprints.md).
 
 ---
 
@@ -231,7 +233,7 @@ The PRD, requirements, roadmap, motion spec, section plan, visual direction and 
 ### 4. Improbability Drive: the build
 > *Makes the wildly improbable happen on schedule, one commit at a time.*
 
-The orchestrator runs every prompt in a fresh Grok Build session, picking the model and effort level per prompt. One prompt is one job is one commit. Page prompts carry the sketches you approved. They have to match the composition, the spacing, the scale, and the colours. The words stay in the HTML, and a sketch is never dropped in as a page image. When a page prompt finishes, the built page is photographed beside the sketch. A miss goes back for one fix, then it is photographed again. If it is still off after the rounds in the project config, the queue pauses and shows you the pair. It does not continue as if the page matched. Every three prompts the reviewer takes desktop and mobile screenshots, checks them against the spec and fixes what's off. The watchdog watches for errors and stalls, fixes the small stuff immediately, escalates only when it genuinely has to, and can roll back to the last reviewed commit. You get progress updates the whole way, and a proper reveal at the end.
+The orchestrator runs every prompt in a fresh Grok Build session, picking the model and effort level per prompt. One prompt is one job is one commit. Page prompts carry the sketches you approved. They have to match the composition, the spacing, the scale, and the colours. The words stay in the HTML, and a sketch is never dropped in as a page image. When a page prompt finishes, the built page is photographed beside the sketch. A miss goes back for one fix, then it is photographed again. If it is still off after the rounds in the project config, the queue pauses and shows you the pair. It does not continue as if the page matched. Blueprint prompts carry the locked scene or seam. After a section is built, the compare gate scores that locked picture across composition, spacing, typography, lighting, colour, motion, and responsiveness. A miss repairs only that section, at most `design.compare.maxRepairRounds` times, then pauses for owner review. Every three prompts the reviewer takes desktop and mobile screenshots, checks them against the spec and fixes what's off. The watchdog watches for errors and stalls, fixes the small stuff immediately, escalates only when it genuinely has to, and can roll back to the last reviewed commit. You get progress updates the whole way, and a proper reveal at the end.
 
 On this repo, the prompt queue is walked by [`.hh-driver/run-build.ps1`](.hh-driver/README.md) on Windows and by `node .hh-driver/run-build.mjs` on macOS and Linux. Same rules: one prompt per session, a normal `git push`, never a force push. `/hh-drive` is a skill you type. It is not an `hh` subcommand.
 
@@ -258,6 +260,18 @@ The pictures come before the queue. After the style guide is approved and `DESIG
 On the desk you pick the sketch that feels right, write what should change and have that view drawn again, or upload a picture you already have. The one you approve is the picture the build has to match. The first prompt package waits until those sketches are approved. A later page is drawn with the approved home sketch in view, so the set stays in one family. Sections that move can get a short motion clip from the approved desktop sketch. You approve the clip the same way, or you leave it.
 
 The draw uses your signed-in Grok. It does not need an API key. The longer file list, the config, the provider order, and what the API path costs are in [docs/imagine-first.md](docs/imagine-first.md). Where a key may live, if you turn that path on, is in [docs/secrets.md](docs/secrets.md).
+
+### Scene blueprints and transitions
+
+Page sketches stay as they are. After the same `DESIGN.md` lock, the Blueprint Desk and `hh imagine` draw scene options for each section, then short clips between those locked scenes. Quick, Studio, and Cinematic change how many options Imagine draws. The signed-in Grok CLI and browser-operated Grok Imagine stay the base path. Paid per-call xAI APIs stay off unless `.hitchhiker/assets/media.json` sets `api` to true.
+
+Approving the hero writes `.hitchhiker/visual-identity.json`. Later scene, seam, motion, and export prompts carry that identity. A hero swap or Revert to previous version rewrites that file and marks later sections stale. A single section or seam redraw leaves the other approved work in place.
+
+Transition Motion Style is Keep consistent animations, or Use different animations per seam, with an agency preset or a custom description. Production layers keep words as live HTML. Optional glass, shaders, ambient clips, and GLB models keep a CSS or still picture when the heavier layer is off. Blueprint pictures stay visual truth. They are never dropped in as page images or background video.
+
+**Build my website** writes `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, `spec/LAYERS.json`, `spec/LAYERS.md`, and the numbered prompts. After a section is built, the compare gate scores the locked scene at desktop and phone size. A miss repairs only that section, at most `design.compare.maxRepairRounds` times (default 2), then pauses for owner review. Locked scenes and seams also export mobile choreography: unpin below 768, 44px tap targets, WebGL still available on phones, one `gsap.ticker` loop, and a reduced-motion handover.
+
+**Try the Guided Sample (Mostly Towels)** walks this path with no credentials, no network, and $0. The full file list is [docs/imagine-blueprints.md](docs/imagine-blueprints.md). The bundled sample files are in [`samples/mostly-towels/`](samples/mostly-towels/README.md).
 
 ### The crew
 
@@ -521,18 +535,22 @@ The app is in the repo, and so is the brain it was built from. The root `package
 | [`hh-build-plan/INDEX.md`](hh-build-plan/INDEX.md) | The build plan. The index table's numbered rows run from 001 to 219, with a few numbers skipped. Later named prompt files, including the 245 series, are in [`hh-build-plan/prompts/`](hh-build-plan/prompts) as well. The queue runner writes `.hh-driver/STATE.json` on the computer that is building this repo, and that file records the last finished prompt. A clean checkout does not contain it. The field list is in [`.hh-driver/README.md`](.hh-driver/README.md#resume-pause-and-stop). |
 | [`docs/dont-panic.md`](docs/dont-panic.md) | The short page for the interview. |
 | [`docs/imagine-first.md`](docs/imagine-first.md) | The sketch-first path: Imagine draws the pages, you approve a picture, and the build has to match it. |
+| [`docs/imagine-blueprints.md`](docs/imagine-blueprints.md) | Scene options, seam clips, visual identity, production layers, and the Grok Build package. |
+| [`docs/desk.md`](docs/desk.md) | Desk notes for the interview, Imagine, pause, and the guided sample. |
 | [`docs/improve.md`](docs/improve.md) | `hh improve` and `hh improve supervise`. |
+| [`ATTRIBUTION.md`](ATTRIBUTION.md) | Credits for Hallmark, Impeccable, Taste Skill, Emil Kowalski's Skills, Jakub Krehel's Skills, and Google DESIGN.md. |
+| [`samples/mostly-towels/README.md`](samples/mostly-towels/README.md) | Bundled stills and the seam clip for the zero-credential guided sample. |
 | [`packages/cli/build.mjs`](packages/cli/build.mjs) | Bundles the CLI to `packages/cli/dist/main.js` and copies the desk files, skills, templates, and knowledge packs beside it. |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in `0.1.0`, and which release steps are still waiting on a person. |
 | [`docs/RELEASE-v0.1.md`](docs/RELEASE-v0.1.md) | The v0.1 checklist. Specs 01, 02, and 03 are listed by test file. The tag and the registry upload need Matt's explicit yes. |
 
-The critique, the research addendum, and the prompt package are written. The index's numbered rows now reach 219, and later named prompt files sit beside it. Sketch-first design is in the tree. What is still ahead is finishing the Imagine to Grok Build transitions loop, and a published npm package. A local bundle can be built and packed on this computer. That tarball is not published. The CLI version prepared for that publish is `0.1.0`. The list of changes is [CHANGELOG.md](CHANGELOG.md). The human checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md).
+The critique, the research addendum, and the prompt package are written. The index's numbered rows now reach 219, and later named prompt files sit beside it. Sketch-first design is in the tree. The Imagine to Grok Build transitions loop is in the tree as well. What is still ahead is a published npm package. A local bundle can be built and packed on this computer. That tarball is not published. The CLI version prepared for that publish is `0.1.0`. The list of changes is [CHANGELOG.md](CHANGELOG.md). The human checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md).
 
 ---
 
 ## Requirements
 
-- **A SuperGrok subscription.** Grok Build usage runs on your plan.
+- **A SuperGrok subscription.** Grok Build usage runs on your plan. The base workflow is that signed-in Grok CLI plus browser-operated Grok Imagine. Paid per-call xAI APIs stay opt-in.
 - **[Grok Build](https://x.ai) CLI** (`grok`), installed and logged in.
 - **Git**, and **Node.js**. Root `engines.node` is `>=22`. The quick start below uses Node >=22.18, which strips types without a flag. The `hh` bin also starts with `node --experimental-strip-types`. `packageManager` is `pnpm@10.32.1`.
 - **Optional extras:** an xAI API key for speech-to-text or Imagine API jobs, and a Hostinger API token (or Vercel, Netlify or Cloudflare) when you're ready to launch. A local preview of the built pages needs none of those accounts. Nothing that costs money ever runs without you setting a budget first, and a paid batch waits for a yes.
@@ -695,7 +713,7 @@ Six stages, in order. A blank note is not an approval. A change request on the s
 2. **Wireframe.** Written to `.hitchhiker/wireframe.md` once the sitemap is approved.
 3. **Style guide.** Writes `DESIGN.md` at the project root once the wireframe is approved. Approving it needs a picked direction and the reference images the project asks for. Once `DESIGN.md` is locked, that approval asks Imagine to draw the sketches. The draw uses your signed-in Grok. It does not start the queue.
 4. **Direction.** Pick one dealt pair and give a reason, then approve. The pick regenerates `DESIGN.md` from the brand kit and that pair, and the style-guide approval clears so you approve the guide again. The palette stays the kit. A direction hue does not replace it.
-5. **Look and feel.** The desk shows the sketches for each primary page: desktop first screen, tall page, and phone. **Use this one** approves a sketch. **Try again with these changes** redraws that view from your words. **Upload my own** adds a picture you made elsewhere. A short motion clip, when a section moves, can be approved with **Use this motion**. The build waits until every required sketch is approved. The stage record is `.hitchhiker/design-stages.json`. The picks are `.hitchhiker/comps.json`.
+5. **Look and feel.** The desk shows the sketches for each primary page: desktop first screen, tall page, and phone. **Use this one** approves a sketch. **Try again with these changes** redraws that view from your words. **Upload my own** adds a picture you made elsewhere. A short motion clip, when a section moves, can be approved with **Use this motion**. The build waits until every required sketch is approved. The stage record is `.hitchhiker/design-stages.json`. The picks are `.hitchhiker/comps.json`. After the same style guide is locked, the Blueprint Desk on Approvals can also lock scene and seam pictures. That path is in [docs/imagine-blueprints.md](docs/imagine-blueprints.md).
 6. **Pre-build checks.** A failing check blocks the build. A warning has to be acknowledged, then the stage approved.
 
 Start build is a separate button. It stays closed until `designReadyForBuild` is true: every stage approved, every required sketch approved, no failing check, warnings acknowledged when any exist. The button and `hh build --resume` both ask the phase lock. The build is legal from design, not from the interview. The sketch path, the compare that runs during the build, and the config are in [docs/imagine-first.md](docs/imagine-first.md).
@@ -971,7 +989,7 @@ hh imagine transitions generate --project <dir> --yes
 hh imagine export --project <dir>
 ```
 
-`--project` is required. Scene and transition draws print a cost estimate and refuse until `--yes`. Quick, Studio, and Cinematic change how many options Imagine draws. The hero is drawn first. Later sections wait until that hero is locked. Approvals stay manual. The export writes `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, `spec/LAYERS.md`, and numbered prompts for Grok Build. The key stays in `XAI_API_KEY` or the OS keychain. [docs/imagine-blueprints.md](docs/imagine-blueprints.md) is the full path.
+`--project` is required. Scene and transition draws print a cost estimate and refuse until `--yes`. Quick, Studio, and Cinematic change how many options Imagine draws. The hero is drawn first. Later sections wait until that hero is locked. Approvals stay manual. Approving the hero writes `.hitchhiker/visual-identity.json`. The export writes `spec/SPEC.md`, `spec/DESIGN.md`, `spec/STACK.md`, `spec/LAYERS.json`, `spec/LAYERS.md`, and numbered prompts for Grok Build. The signed-in Grok CLI stays the default. The key stays in `XAI_API_KEY` or the OS keychain, and a saved key alone does not start a paid call. [docs/imagine-blueprints.md](docs/imagine-blueprints.md) is the full path.
 
 ### hh tools
 
@@ -1128,7 +1146,7 @@ The Guide does not read a committed dotenv file. The root `.gitignore` ignores `
 
 `HH_E2E_SERVER`, `HH_E2E_PROJECT`, `HH_GUIDE_REPLAY`, `HH_GUIDE_CASSETTE`, and `HH_OPTIMISTIC` are harness switches for tests and the desk. Leave them unset when you are interviewing a real project. `HH_OPTIMISTIC=1` lets the first typed answer advance before the guide check returns. It does not publish, and it does not skip the phase lock.
 
-Page sketches on the desk use the signed-in Grok CLI. That runner always starts the CLI and does not attach the billed API, even when `api` is true in `.hitchhiker/assets/media.json`. The desk settings screen can turn the browser path on. It does not turn the API path on by itself. Section stills can use the key once `api` is true. The steps are in [docs/secrets.md](docs/secrets.md). The sketch config (`design.comps`, `design.motionRefs`, `design.compare`) is in [docs/imagine-first.md](docs/imagine-first.md).
+Page sketches on the desk use the signed-in Grok CLI. That runner always starts the CLI and does not attach the billed API, even when `api` is true in `.hitchhiker/assets/media.json`. The desk settings screen can turn the browser path on. It does not turn the API path on by itself. Section stills can use the key once `api` is true. The steps are in [docs/secrets.md](docs/secrets.md). The sketch config (`design.comps`, `design.motionRefs`, `design.compare`) is in [docs/imagine-first.md](docs/imagine-first.md). Scene and seam draws use the same signed-in Grok CLI and browser Imagine base. Paid per-call xAI APIs stay off until `media.json` sets `api` to true. `design.compare.maxRepairRounds` defaults to 2. The scene path is in [docs/imagine-blueprints.md](docs/imagine-blueprints.md).
 
 ### `.hitchhiker/config.json`
 
@@ -1165,10 +1183,17 @@ The Settings screen at `/settings` writes the model, the effort, and the voice c
 | `.hitchhiker/queue.json` | The Drive queue. |
 | `.hitchhiker/sitemap.md`, `.hitchhiker/wireframe.md`, `.hitchhiker/design-stages.json` | Design stages. |
 | `.hitchhiker/comps.json` | Sketch candidates, approvals, and motion clips. |
+| `.hitchhiker/blueprints.json` | Scene and seam candidates, approvals, approval history, and Transition Motion Style. |
+| `.hitchhiker/visual-identity.json` | Palette, lighting, materials, camera, motion, texture, and contrast from the locked hero. |
+| `.hitchhiker/blueprint-layers.json` | Per-section production layers and per-seam motion plans. |
 | `.hitchhiker/assets/media.json` | Imagine provider order. The API path stays off until `api` is true. |
 | `reference/renders/` | Approved sketches the build has to match. |
+| `reference/scenes/` | Scene options and the locked scene. |
+| `reference/transitions/` | Seam options, the locked clip, or a handover note. |
 | `VISUAL-TRUTH.md` | The same approved paths, written for the build prompts. |
 | `qa/compare/` | Side-by-side checks of a built page against its sketch. |
+| `.hitchhiker/qa/blueprint-compare-<promptId>.json` | Section and seam compare report, composites, and the owner-review summary. |
+| `spec/LAYERS.json` and `spec/LAYERS.md` | Production layer split for Grok Build. Words stay live HTML. |
 | `DESIGN.md` | Style guide. Regenerated when a direction is picked. |
 | `.hitchhiker/qa/GATES.json` | Quality check for one git commit. |
 | `.hitchhiker/deploy/DEPLOYS.md` | Publish rows, plus a `## Post-check` section when a checker ran. |
@@ -1293,9 +1318,9 @@ From the terminal, the same preview is `hh so-long --project <dir> --host previe
 - [x] **v0.6 So Long**: Hostinger, Vercel, Netlify and Cloudflare deploy clients, plus the launch kit, each behind a yes. `hh so-long` runs the quality check for this version first, recommends Hostinger, and waits for you to name the host and pass `--yes`. A local preview serves the built pages on this computer and writes a zip, with no account.
 - [x] **Companion app**: the local dashboard (`hh app`), knowledge packs, and golden evals. Not a 1.0 release. Not on npm. A local bundle can be packed from `packages/cli`. That tarball is still not published. CI pack-smokes it on Windows, macOS, and Linux, and fails the job when the tarball is over 25 MB. [`.github/workflows/release.yml`](.github/workflows/release.yml) can publish later, only from a hand start that types `publish` or from a `v` tag, and only after CI and the pack smoke. It has not been started from this repo's build sessions, and no version tag has been created for it. The CLI version prepared for that later publish is `0.1.0`. The checklist is [docs/RELEASE-v0.1.md](docs/RELEASE-v0.1.md). The notes are in [CHANGELOG.md](CHANGELOG.md).
 
-**The remaining push** (roughly a couple of weeks of focused work)
+**The remaining push**
 - [x] **Sketch-first design**: Imagine draws page sketches and optional motion clips, you approve a picture, and the compare gate can pause a build that does not match. The notes are in [docs/imagine-first.md](docs/imagine-first.md).
-- [ ] **Imagine to Grok Build transitions**: use Grok Imagine to make the pictures of the site you want, then use Grok Build to engineer the pages and wire the motion and page-to-page transitions so the built site keeps faith with those pictures, including the moving parts.
+- [x] **Imagine to Grok Build transitions**: use Grok Imagine to make the pictures of the site you want, then use Grok Build to engineer the pages and wire the motion and page-to-page transitions so the built site keeps faith with those pictures, including the moving parts. Quick, Studio, and Cinematic, visual identity, production layers, consistent or per-seam motion, reversible visual edits, bounded compare, and mobile choreography are in the tree. The notes are in [docs/imagine-blueprints.md](docs/imagine-blueprints.md).
 - [ ] **A published `0.1.0`**: the `v0.1.0` tag and the npm upload, each waiting on Matt's explicit yes.
 
 **Later, in a galaxy slightly further away**

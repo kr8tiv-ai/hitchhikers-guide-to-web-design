@@ -11,6 +11,9 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ### Added
 
+- Spec 023 inspected [open-gsd/gsd-core](https://github.com/open-gsd/gsd-core) at 1.26.0 and the `next` branch. No orchestration change was imported. The README now describes the finished V1 workflow, including the subscription-first Grok CLI and Grok Imagine base, Quick, Studio, and Cinematic, visual identity, production layers, consistent or per-seam transitions, reversible visual edits, bounded compare, mobile choreography, the Mostly Towels guided sample, and [ATTRIBUTION.md](ATTRIBUTION.md).
+
+
 - [docs/imagine-first.md](docs/imagine-first.md) describes the sketch flow: draw, pick, change, approve, motion clips, build to the approved sketch, and the compare that can pause the queue. It lists the files, the `design.comps`, `design.motionRefs`, and `design.compare` defaults, the provider order, and the API-path cost of one 5-page site.
 - `hh doctor` names the Imagine path that would draw comps. The default sentence is the Grok sign-in. A key in `XAI_API_KEY` or the OS keychain adds that the API is ready, and the key is not printed.
 - [docs/secrets.md](docs/secrets.md) says where that key lives, and that the desk settings checkbox does not turn the API path on. The switch is `"api": true` in `.hitchhiker/assets/media.json`.
