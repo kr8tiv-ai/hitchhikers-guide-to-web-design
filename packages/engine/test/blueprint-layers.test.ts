@@ -111,6 +111,48 @@ test("validateBlueprintLayers rejects an enabled shader with an empty fallback",
     writeFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), `${JSON.stringify(raw, null, 2)}\n`, "utf8");
     assert.equal(layers.sections[0]?.shader.enabled, false);
     assert.throws(() => validateBlueprintLayers(dir), /shader without a fallback/);
+    const stored = JSON.parse(readFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), "utf8")) as {
+      sections: { shader: { enabled: boolean; fallback: string } }[];
+    };
+    assert.equal(stored.sections[0]?.shader.enabled, true);
+    assert.equal(stored.sections[0]?.shader.fallback, "");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("exportBlueprintSpec rejects a malformed layer manifest without rewriting it", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    lockScenes(dir);
+    const broken = "{not-json";
+    writeFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), broken, "utf8");
+    assert.throws(() => exportBlueprintSpec(dir), /not valid JSON/);
+    assert.equal(readFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), "utf8"), broken);
+    assert.equal(existsSync(path.join(dir, "spec", "LAYERS.json")), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("exportBlueprintSpec rejects an enabled shader with an empty fallback before normalizing", () => {
+  const dir = tempDir();
+  try {
+    writeProject(dir);
+    lockScenes(dir);
+    ensureBlueprintLayers(dir);
+    const raw = JSON.parse(readFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), "utf8")) as {
+      sections: { shader: { enabled: boolean; fallback: string } }[];
+    };
+    const first = raw.sections[0];
+    assert.ok(first);
+    first.shader.enabled = true;
+    first.shader.fallback = "";
+    const stored = `${JSON.stringify(raw, null, 2)}\n`;
+    writeFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), stored, "utf8");
+    assert.throws(() => exportBlueprintSpec(dir), /shader without a fallback/);
+    assert.equal(readFileSync(path.join(dir, BLUEPRINT_LAYERS_REL), "utf8"), stored);
   } finally {
     removeTempDir(dir);
   }

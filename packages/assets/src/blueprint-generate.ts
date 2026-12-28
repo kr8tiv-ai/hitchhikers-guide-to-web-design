@@ -23,6 +23,7 @@ import {
   designSectionBody,
   ensureBlueprintLayers,
   isBlueprintMode,
+  isSafeSectionId,
   listOwnerReferences,
   motionCacheHit,
   paidApiOptedIn,
@@ -367,7 +368,7 @@ export async function generateAmbientAsset(
   const provider = await resolveImagineProvider(projectDir, deps);
   const caps = await provider.capabilities();
   const assetId = `ambient:${sectionId}`;
-  const holdId = assetId.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
+  const holdId = `${assetId}:${inputHash}`.replace(/[^A-Za-z0-9:_-]/g, "").slice(0, 120);
   const saved = await readGeneration(projectDir, assetId);
   if (completedAsset(projectDir, saved, rel, inputHash)) {
     const sha256 = sha256Hex(absFromRel(projectDir, rel));
@@ -375,13 +376,15 @@ export async function generateAmbientAsset(
     attachAmbientVideo(projectDir, sectionId, rel, { sha256, loop: true });
     return { file: rel, sha256 };
   }
-  let requestId = saved?.requestId ?? "";
+  const savedMatches = saved !== undefined && saved.inputHash === inputHash;
+  let requestId = savedMatches ? saved.requestId : "";
+  const settleId = savedMatches && saved.holdId !== "" ? saved.holdId : holdId;
   await saveGeneration(projectDir, {
     assetId,
     status: "queued",
     provider: caps.provider,
     requestId,
-    holdId,
+    holdId: caps.paid ? settleId : holdId,
     quoteUsd: caps.paid ? quote.usd : 0,
     inputHash,
     file: rel,
@@ -402,7 +405,14 @@ export async function generateAmbientAsset(
       }
     } else {
       if (caps.paid) {
-        await reservePaid(projectDir, holdId, quote.usd);
+        const reserved = await reservePaid(projectDir, holdId, quote.usd);
+        if (!reserved.fresh) {
+          throw new BlueprintError(
+            reserved.hold.status === "settled"
+              ? "That ambient clip is already settled and the file is missing."
+              : "That ambient clip already has a paid reservation. Reconcile the Imagine spend before drawing again.",
+          );
+        }
         await saveGeneration(projectDir, {
           assetId,
           status: "reserved",
@@ -457,13 +467,13 @@ export async function generateAmbientAsset(
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, bytes);
     const sha256 = sha256Hex(abs);
-    if (caps.paid) await settleHold(projectDir, holdId, quote.usd);
+    if (caps.paid) await settleHold(projectDir, settleId, quote.usd);
     await saveGeneration(projectDir, {
       assetId,
       status: "completed",
       provider: caps.provider,
       requestId,
-      holdId,
+      holdId: caps.paid ? settleId : holdId,
       quoteUsd: caps.paid ? quote.usd : 0,
       inputHash,
       file: rel,
@@ -479,14 +489,14 @@ export async function generateAmbientAsset(
       status: "failed",
       provider: caps.provider,
       requestId,
-      holdId,
+      holdId: caps.paid ? settleId : holdId,
       quoteUsd: caps.paid ? quote.usd : 0,
       inputHash,
       file: rel,
       kind: "video",
       updatedAt: new Date().toISOString(),
     });
-    if (caps.paid) await markPaidUnknown(projectDir, holdId);
+    if (caps.paid) await markPaidUnknown(projectDir, settleId);
     throw error;
   }
 }
@@ -496,6 +506,7 @@ export async function importSceneGlbAsset(
   sectionId: string,
   sourceAbsPath: string,
 ): Promise<{ file: string; sha256: string; triangles: number }> {
+  if (!isSafeSectionId(sectionId)) throw new BlueprintError("That section is not in the lineup.");
   requireApprovedScene(projectDir, sectionId);
   const ext = path.extname(sourceAbsPath).toLowerCase();
   if (ext !== ".glb") throw new BlueprintError("Upload a .glb model.");

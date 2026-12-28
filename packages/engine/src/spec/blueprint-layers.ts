@@ -240,9 +240,10 @@ export function attachAmbientVideo(
 
 export function validateBlueprintLayers(projectDir: string): BlueprintLayersFile {
   const rawProblems = rawLayerProblems(projectDir);
+  if (rawProblems.length > 0) throw new BlueprintError(rawProblems.join(" "));
   const doc = ensureBlueprintLayers(projectDir);
   const blueprints = readBlueprints(projectDir);
-  const problems: string[] = [...rawProblems];
+  const problems: string[] = [];
   for (const section of doc.sections) {
     problems.push(...sceneProblems(projectDir, section, blueprints));
   }

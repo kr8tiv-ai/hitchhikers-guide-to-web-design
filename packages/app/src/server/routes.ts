@@ -134,9 +134,11 @@ import {
   importBlueprintGlb,
   installBlueprintBuildQueue,
   readBlueprintLayers,
+  readSectionLineup,
   updateSceneLayers,
   reportBlueprintCapabilities,
   isBlueprintMode,
+  isSafeSectionId,
   isOwnerReferenceRole,
   moveLineupSection,
   removeLineupSection,
@@ -1972,9 +1974,15 @@ async function handleBlueprintUpload(
     } else if (kind === "glb") {
       const section = queryValue(req.url ?? "", "section") ?? "";
       if (section.trim() === "") throw new Error("Name the section for this GLB.");
-      const uploadDir = path.join(projectDir, ".hitchhiker", "uploads");
+      if (!isSafeSectionId(section)) throw new Error("That section is not in the lineup.");
+      if (!readSectionLineup(projectDir).some((item) => item.id === section)) {
+        throw new Error("That section is not in the lineup.");
+      }
+      const uploadDir = path.resolve(projectDir, ".hitchhiker", "uploads");
       await mkdir(uploadDir, { recursive: true });
-      const source = path.join(uploadDir, `${section}.glb`);
+      const source = path.resolve(uploadDir, `${section}.glb`);
+      const uploadRoot = uploadDir.endsWith(path.sep) ? uploadDir : `${uploadDir}${path.sep}`;
+      if (!source.startsWith(uploadRoot)) throw new Error("That section is not in the lineup.");
       await writeFile(source, part.data);
       await importBlueprintGlb(projectDir, section, source);
     } else {

@@ -62,7 +62,6 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   if (!blueprintsReadyForExport(projectDir)) {
     throw new BlueprintError("Approve every scene and every seam before exporting the build package.");
   }
-  ensureBlueprintLayers(projectDir);
   validateBlueprintLayers(projectDir);
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
