@@ -53,35 +53,38 @@ export function readWorkflow(filePath: string): {
   return { name, jobs };
 }
 
-test("unit workflow covers three operating systems and replays cassettes", () => {
+test("unit workflow covers Ubuntu and Windows and replays cassettes", () => {
   const filePath = path.join(workflowDir, "ci.yml");
   const raw = readFileSync(filePath, "utf8");
   const doc = parseYaml(raw);
   const workflow = readWorkflow(filePath);
 
   assert.equal(workflow.name, "CI");
-  assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
+  assert.deepEqual(triggerNames(doc), ["pull_request", "push", "schedule", "workflow_dispatch"]);
+  assertScheduleCron(doc, "0 6 * * *");
   assertContentsRead(doc);
+  assertConcurrency(doc);
+  assert.deepEqual(Object.keys(workflow.jobs), ["unit", "macos"]);
 
   const unit = workflow.jobs.unit;
   assert.ok(unit, "unit job");
   assert.equal(unit["runs-on"], "${{ matrix.os }}");
-  assert.deepEqual(matrixOs(doc, "unit").sort(), [
-    "macos-latest",
-    "ubuntu-latest",
-    "windows-latest",
-  ]);
+  assert.deepEqual(matrixOs(doc, "unit").sort(), ["ubuntu-latest", "windows-latest"]);
+  assert.equal(jobNumber(doc, "unit", "timeout-minutes"), 60);
+  assert.equal(jobFailFast(doc, "unit"), false);
+  assertCiSteps(unit.steps, true);
 
-  const runs = stepRuns(unit.steps);
-  assert.ok(runs.some((run) => run.includes("core.longpaths true")));
-  assert.ok(runs.some((run) => run.includes("pnpm install --frozen-lockfile")));
-  assert.ok(runs.some((run) => run.includes("pnpm install") && run.includes("warning")));
-  assert.ok(runs.some((run) => run.includes("pnpm -r run --if-present lint")));
-  assert.ok(runs.some((run) => run.includes("pnpm exec tsc -b")));
-  assert.ok(runs.some((run) => run.trim() === "pnpm -r test"));
-  assert.ok(runs.some((run) => run.includes("pnpm -r run --if-present eval")));
-  assert.equal(stepEnv(unit.steps, "Unit tests", "HH_CASSETTE"), "replay");
-  assert.equal(stepEnv(unit.steps, "Evals from cassettes", "HH_CASSETTE"), "replay");
+  const macos = workflow.jobs.macos;
+  assert.ok(macos, "macos job");
+  assert.equal(macos["runs-on"], "macos-latest");
+  assert.equal(jobName(doc, "macos"), "Lint, typecheck, unit tests, and pack smoke (macos-latest)");
+  assert.equal(jobNumber(doc, "macos", "timeout-minutes"), 60);
+  assert.equal(
+    jobIf(doc, "macos"),
+    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+  );
+  assertCiSteps(macos.steps, false);
+
   assertPinnedUses(raw, doc);
   assertNoSecretsOrRelease(raw, doc);
 });
@@ -95,6 +98,7 @@ test("e2e workflow stays on Ubuntu and does not require a package script yet", (
   assert.equal(workflow.name, "E2E");
   assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
   assertContentsRead(doc);
+  assertConcurrency(doc);
   const e2e = workflow.jobs.e2e;
   assert.ok(e2e, "e2e job");
   assert.equal(e2e["runs-on"], "ubuntu-latest");
@@ -116,6 +120,7 @@ test("audit workflow calls the prompt 156 licence audit and scans with pinned gi
   assert.equal(workflow.name, "Audit");
   assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
   assertContentsRead(doc);
+  assertConcurrency(doc);
 
   const licence = workflow.jobs.licence;
   const scan = workflow.jobs["secret-scan"];
@@ -194,6 +199,86 @@ function assertContentsRead(doc: YamlMap): void {
   assert.ok(isMap(permissions), "permissions");
   assert.deepEqual(Object.keys(permissions).sort(), ["contents"]);
   assert.equal(permissions.contents, "read");
+}
+
+function assertScheduleCron(doc: YamlMap, cron: string): void {
+  const on = doc.on;
+  if (!isMap(on)) throw new Error("workflow is missing on");
+  const schedule = on.schedule;
+  if (!Array.isArray(schedule) || schedule.length !== 1) throw new Error("schedule");
+  const entry = schedule[0];
+  if (!isMap(entry)) throw new Error("schedule entry");
+  assert.equal(entry.cron, cron);
+}
+
+function assertCiSteps(steps: unknown[], windowsLongpaths: boolean): void {
+  const runs = stepRuns(steps);
+  if (windowsLongpaths) {
+    assert.ok(runs.some((run) => run.includes("core.longpaths true")));
+  }
+  assert.ok(runs.some((run) => run.includes("pnpm install --frozen-lockfile")));
+  assert.ok(runs.some((run) => run.includes("pnpm install") && run.includes("warning")));
+  assert.ok(runs.some((run) => run.includes("pnpm -r run --if-present lint")));
+  assert.ok(runs.some((run) => run.includes("pnpm exec tsc -b")));
+  assert.ok(runs.some((run) => run.trim() === "pnpm -r test"));
+  assert.ok(runs.some((run) => run.includes("pnpm -r run --if-present eval")));
+  assert.ok(
+    runs.some((run) => run.trim() === "node --experimental-strip-types --test packages/cli/test/pack-243.test.ts"),
+  );
+  assert.equal(stepEnv(steps, "Unit tests", "HH_CASSETTE"), "replay");
+  assert.equal(stepEnv(steps, "Evals from cassettes", "HH_CASSETTE"), "replay");
+}
+
+function jobName(doc: YamlMap, jobId: string): string {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const name = job.name;
+  if (typeof name !== "string") throw new Error(`${jobId}.name`);
+  return name;
+}
+
+function jobIf(doc: YamlMap, jobId: string): string {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const condition = job.if;
+  if (typeof condition !== "string") throw new Error(`${jobId}.if`);
+  return condition;
+}
+
+function assertConcurrency(doc: YamlMap): void {
+  const concurrency = doc.concurrency;
+  assert.ok(isMap(concurrency), "concurrency");
+  assert.equal(
+    concurrency.group,
+    "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+  );
+  assert.equal(concurrency["cancel-in-progress"], "${{ github.ref != 'refs/heads/main' }}");
+}
+
+function jobNumber(doc: YamlMap, jobId: string, key: string): number {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const value = job[key];
+  if (typeof value !== "number") throw new Error(`${jobId}.${key}`);
+  return value;
+}
+
+function jobFailFast(doc: YamlMap, jobId: string): boolean {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const strategy = job.strategy;
+  if (!isMap(strategy)) throw new Error("strategy");
+  const failFast = strategy["fail-fast"];
+  if (typeof failFast !== "boolean") throw new Error("fail-fast");
+  return failFast;
 }
 
 function matrixOs(doc: YamlMap, jobId: string): string[] {

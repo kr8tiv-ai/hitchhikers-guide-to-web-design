@@ -1,23 +1,30 @@
-# Lint, typecheck, unit tests, and a local pack smoke. Cassette evals replay. No deploy. No publish.
+# Lint, typecheck, unit tests, cassette evals, and pack smoke. No deploy. No publish.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   unit:
-    name: Lint, typecheck, and unit tests
+    name: Lint, typecheck, unit tests, and pack smoke
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Enable long paths on Windows
         if: runner.os == 'Windows'
@@ -61,19 +68,15 @@ jobs:
         env:
           HH_CASSETTE: replay
 
-  pack-smoke:
-    name: Pack smoke
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    steps:
-      - name: Enable long paths on Windows
-        if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
+      - name: Pack smoke
+        run: node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
 
+  macos:
+    name: Lint, typecheck, unit tests, and pack smoke (macos-latest)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -95,6 +98,22 @@ jobs:
             echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
             pnpm install
           fi
+
+      - name: Lint
+        run: pnpm -r run --if-present lint
+
+      - name: Typecheck
+        run: pnpm exec tsc -b
+
+      - name: Unit tests
+        run: pnpm -r test
+        env:
+          HH_CASSETTE: replay
+
+      - name: Evals from cassettes
+        run: pnpm -r run --if-present eval
+        env:
+          HH_CASSETTE: replay
 
       - name: Pack smoke
         run: node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
