@@ -19,6 +19,8 @@ import {
   endCompareRun,
   extractFrames,
   ffmpegOnPath,
+  inspectLiveText,
+  recordSectionMotion,
   resetCompareBrowserLaunches,
   shootBuiltView,
   writeMotionSheet,
@@ -200,6 +202,54 @@ test("one comparison run of three views launches Chromium once", { skip: chromiu
       });
       await compareToComp({ shot, comp: shot, view: view.view, out: path.join(dir, `${view.view}.jpg`) });
     }
+    assert.equal(compareBrowserLaunches(), 1);
+  } finally {
+    await endCompareRun();
+    await preview.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("one gate run reuses Chromium across desktop, mobile, and motion", { skip: chromiumReady() ? false : MISSING, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-018-browser-"));
+  const preview = await servePage();
+  resetCompareBrowserLaunches();
+  await beginCompareRun();
+  try {
+    const desktop = path.join(dir, "desktop.png");
+    const mobile = path.join(dir, "mobile.png");
+    await shootBuiltView({
+      url: preview.url,
+      viewport: { width: 1440, height: 900 },
+      fullPage: false,
+      out: desktop,
+      timeoutMs: 20_000,
+    });
+    await shootBuiltView({
+      url: preview.url,
+      viewport: { width: 390, height: 844 },
+      fullPage: false,
+      out: mobile,
+      timeoutMs: 20_000,
+    });
+    await compareToComp({ shot: desktop, comp: desktop, view: "desktop", out: path.join(dir, "desktop.jpg") });
+    await compareToComp({
+      shot: mobile,
+      comp: desktop,
+      view: "mobile",
+      out: path.join(dir, "mobile.jpg"),
+      identityPalette: ["#224455"],
+    });
+    const live = await inspectLiveText({ url: preview.url, timeoutMs: 20_000 });
+    assert.equal(live.hasLiveText, false);
+    const recorded = await recordSectionMotion({
+      url: preview.url,
+      seconds: 1,
+      longHeight: 900,
+      outDir: path.join(dir, "record"),
+      timeoutMs: 20_000,
+    });
+    assert.equal(existsSync(recorded.video), true);
     assert.equal(compareBrowserLaunches(), 1);
   } finally {
     await endCompareRun();

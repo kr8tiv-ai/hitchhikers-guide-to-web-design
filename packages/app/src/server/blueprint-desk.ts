@@ -4,7 +4,7 @@
  * until the owner picks.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   TRANSITION_PRESETS,
@@ -19,7 +19,9 @@ import {
   listOwnerReferences,
   paidApiOptedIn,
   preflightBlueprintPlan,
+  readBlueprintCompareReport,
   readBlueprints,
+  readPendingTasteRule,
   readVisualIdentity,
   sceneApprovalHolds,
   seamApprovalHolds,
@@ -41,6 +43,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       ${renderModeAndPreflight(projectDir, csrf, doc)}
       ${renderTransitionMotion(csrf, doc)}
       ${renderVisualIdentity(projectDir)}
+      ${renderCompareReview(projectDir, csrf, doc)}
       ${renderReferences(projectDir, csrf, token)}
       ${renderLineup(projectDir, csrf)}
       ${renderScenes(projectDir, csrf, token, doc)}
@@ -212,6 +215,173 @@ function renderModeAndPreflight(
         <p data-preflight-cost>${escapeHtml(cost)}</p>
       </div>
     </div>`;
+}
+
+function renderCompareReview(
+  projectDir: string,
+  csrf: string,
+  doc: ReturnType<typeof readBlueprints>,
+): string {
+  const pause = readQueuePause(projectDir);
+  const reports = listCompareReports(projectDir);
+  if (pause?.reason !== "comp-mismatch" && reports.length === 0) return "";
+  const pausedId = pause?.reason === "comp-mismatch" ? pausedPromptId(projectDir) : "";
+  const latest =
+    (pausedId === "" ? undefined : reports.find((report) => report.promptId === pausedId)) ?? reports[0];
+  const summary =
+    pause?.reason === "comp-mismatch"
+      ? latest?.ownerReview ?? "The built page does not match the locked blueprint. Review the side-by-side pictures."
+      : latest?.ownerReview ?? "";
+  const promptId = latest?.promptId ?? pausedId;
+  const pairs = doc.sections
+    .filter((section) => sceneApprovalHolds(projectDir, section) && section.approved !== undefined)
+    .map((section) => {
+      const approved = section.approved?.file ?? "";
+      const shot = findBuiltShot(projectDir, section.id, promptId);
+      const composite = findComposite(projectDir, section.id, promptId);
+      return `<article data-compare-section="${escapeHtml(section.id)}">
+        <h4>${escapeHtml(section.title)}</h4>
+        <div class="hh-compare-pair" data-side-by-side="${escapeHtml(section.id)}">
+          <figure>
+            <img src="${sketchSrc(approved)}" alt="${escapeHtml(`${section.title} locked blueprint`)}" />
+            <figcaption>Approved blueprint</figcaption>
+          </figure>
+          <figure>
+            ${
+              shot === ""
+                ? "<p>No built screenshot yet.</p>"
+                : `<img src="${sketchSrc(shot)}" alt="${escapeHtml(`${section.title} built section`)}" />`
+            }
+            <figcaption>Built section</figcaption>
+          </figure>
+        </div>
+        ${composite === "" ? "" : `<p><img src="${sketchSrc(composite)}" alt="${escapeHtml(`${section.title} side by side`)}" /></p>`}
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${csrf}" />
+          <input type="hidden" name="action" value="blueprint-section-repair" />
+          <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
+          <label>Dimension
+            <select name="dimension">
+              <option value="composition">composition</option>
+              <option value="spacing">spacing</option>
+              <option value="typography">typography</option>
+              <option value="lighting">lighting</option>
+              <option value="color">color</option>
+              <option value="motion">motion</option>
+              <option value="responsiveness">responsiveness</option>
+            </select>
+          </label>
+          <label>Targeted correction
+            <textarea name="changes" rows="2" placeholder="Say what to change in this section only"></textarea>
+          </label>
+          <button class="hh-btn hh-btn--secondary" type="submit">Repair this section</button>
+        </form>
+      </article>`;
+    })
+    .join("");
+  const pending = readPendingTasteRule(projectDir);
+  const taste =
+    pending === null || pending.correction.note.trim() === ""
+      ? ""
+      : `<form method="post" action="/approve" data-learn-taste>
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="learn-taste-confirm" />
+        <p>Save this verified correction as a DESIGN.md rule? The note is stored as you wrote it.</p>
+        <p data-taste-note>${escapeHtml(pending.correction.note)}</p>
+        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this DESIGN.md rule</label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Save as DESIGN.md rule</button>
+      </form>`;
+  return `<div data-blueprint-compare>
+      <h3>Blueprint compare</h3>
+      ${pause?.reason === "comp-mismatch" ? `<p data-comp-mismatch>${escapeHtml(summary)}</p>` : ""}
+      ${latest === undefined ? "" : `<p data-compare-dimensions>Dimensions: ${escapeHtml(formatDimensions(latest.dimensions))}</p>`}
+      ${pairs}
+      ${taste}
+    </div>`;
+}
+
+function formatDimensions(dimensions: Record<string, string> | undefined): string {
+  if (dimensions === undefined) return "";
+  return Object.entries(dimensions)
+    .map(([name, value]) => `${name} ${value}`)
+    .join(", ");
+}
+
+function readQueuePause(projectDir: string): { reason?: string } | null {
+  const file = path.join(projectDir, ".hitchhiker", "queue.json");
+  if (!existsSync(file)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { pause?: { reason?: string } };
+    return raw.pause ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function pausedPromptId(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "queue.json");
+  if (!existsSync(file)) return "";
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+      items?: Array<{ id?: string; status?: string }>;
+    };
+    const paused = raw.items?.find((item) => item.status === "paused" && typeof item.id === "string");
+    return paused?.id ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function listCompareReports(projectDir: string): Array<NonNullable<ReturnType<typeof readBlueprintCompareReport>>> {
+  const dir = path.join(projectDir, ".hitchhiker", "qa");
+  if (!existsSync(dir)) return [];
+  const found: Array<{ report: NonNullable<ReturnType<typeof readBlueprintCompareReport>>; mtime: number }> = [];
+  for (const name of readdirSafe(dir)) {
+    const match = /^blueprint-compare-(.+)\.json$/.exec(name);
+    if (match?.[1] === undefined) continue;
+    const report = readBlueprintCompareReport(projectDir, match[1]);
+    if (report === null) continue;
+    let mtime = 0;
+    try {
+      mtime = statSync(path.join(dir, name)).mtimeMs;
+    } catch {
+      mtime = 0;
+    }
+    found.push({ report, mtime });
+  }
+  found.sort((left, right) => right.mtime - left.mtime || right.report.promptId.localeCompare(left.report.promptId));
+  return found.map((item) => item.report);
+}
+
+function readdirSafe(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+function findBuiltShot(projectDir: string, sectionId: string, promptId = ""): string {
+  return findCompareFile(projectDir, sectionId, promptId, `${sectionId}-desktop-shot.png`);
+}
+
+function findComposite(projectDir: string, sectionId: string, promptId = ""): string {
+  return findCompareFile(projectDir, sectionId, promptId, `${sectionId}-desktop.jpg`);
+}
+
+function findCompareFile(projectDir: string, sectionId: string, promptId: string, fileName: string): string {
+  if (sectionId === "") return "";
+  if (promptId !== "") {
+    const preferred = `qa/compare/${promptId}/${fileName}`;
+    if (existsSync(path.join(projectDir, preferred))) return preferred;
+  }
+  const root = path.join(projectDir, "qa", "compare");
+  if (!existsSync(root)) return "";
+  for (const folder of readdirSafe(root)) {
+    const rel = `qa/compare/${folder}/${fileName}`;
+    if (existsSync(path.join(projectDir, rel))) return rel;
+  }
+  return "";
 }
 
 function renderVisualIdentity(projectDir: string): string {

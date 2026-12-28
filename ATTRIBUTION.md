@@ -7,7 +7,7 @@ This project builds on open-source work. Each credit names the source, the autho
 - Source: [Nutlope/hallmark](https://github.com/Nutlope/hallmark)
 - Authors: Nutlope / Together AI
 - License: MIT
-- Used for: tiered Floor, Reflex, and Finish gates, the comp-versus-compliance rule, and fresh-eyes hero review.
+- Used for: tiered Floor, Reflex, and Finish gates, the extra visual tell detectors, the comp-versus-compliance rule, and fresh-eyes hero review.
 
 ## Impeccable
 
@@ -15,7 +15,7 @@ This project builds on open-source work. Each credit names the source, the autho
 - Author: Paul Bakaus
 - License: Apache-2.0. See the Apache License, Version 2.0, at [https://www.apache.org/licenses/LICENSE-2.0](https://www.apache.org/licenses/LICENSE-2.0).
 - Modifications: this repository extends the anti-slop detector rules for website builds. Those extensions are not the original Impeccable release.
-- Used for: extended anti-slop detector rules.
+- Used for: extended anti-slop detector rules, including eyebrow labels, nested cards, glow halos, and baked-image text.
 
 ## Taste Skill
 

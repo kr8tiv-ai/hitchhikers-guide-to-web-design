@@ -158,6 +158,8 @@ export interface OpticalConfig {
  * rounds is how many times the page is compared. A miss before the last round
  * is handed back as one fix, then the page is shot again. Still missing after
  * the last round pauses the queue.
+ * maxRepairRounds is how many targeted section repairs a locked blueprint
+ * compare may run. Default 2. After that the queue pauses for the owner.
  * motionBlocking false means a choreography note is written and does not pause.
  */
 export interface CompareConfig {
@@ -165,6 +167,7 @@ export interface CompareConfig {
   paletteMax: number;
   edgeMax: number;
   rounds: number;
+  maxRepairRounds: number;
   motionBlocking: boolean;
 }
 
@@ -244,7 +247,7 @@ const MOTION_MODES = ["animate", "guide", "loop"] as const;
 
 const OPTICAL_KEYS = ["enabled", "baselineUnit", "centringTolerance"] as const;
 
-const COMPARE_KEYS = ["layoutMin", "paletteMax", "edgeMax", "rounds", "motionBlocking"] as const;
+const COMPARE_KEYS = ["layoutMin", "paletteMax", "edgeMax", "rounds", "maxRepairRounds", "motionBlocking"] as const;
 
 /** Coarse layout similarity. Below this, the built page does not match the sketch. */
 const COMPARE_LAYOUT_MIN = 0.55;
@@ -254,6 +257,8 @@ const COMPARE_PALETTE_MAX = 18;
 const COMPARE_EDGE_MAX = 0.45;
 /** Compare attempts. A miss before the last one is one fix, then a reshoot. */
 const COMPARE_ROUNDS = 2;
+/** Targeted blueprint repairs. A miss after this many repairs pauses for the owner. */
+const COMPARE_MAX_REPAIR_ROUNDS = 2;
 
 /** A project with no design block still asks for six reference images. */
 const MIN_REFERENCE_IMAGES = 6;
@@ -562,6 +567,14 @@ function readCompare(value: unknown): CompareConfig {
     rounds: Object.hasOwn(checked, "rounds")
       ? readIntInRange("design.compare.rounds", rejectNull("design.compare.rounds", checked.rounds), 1, 5)
       : defaults.rounds,
+    maxRepairRounds: Object.hasOwn(checked, "maxRepairRounds")
+      ? readIntInRange(
+          "design.compare.maxRepairRounds",
+          rejectNull("design.compare.maxRepairRounds", checked.maxRepairRounds),
+          0,
+          5,
+        )
+      : defaults.maxRepairRounds,
     motionBlocking: Object.hasOwn(checked, "motionBlocking")
       ? readBoolean(
           "design.compare.motionBlocking",
@@ -779,6 +792,7 @@ export function defaultConfig(): GuideConfig {
         paletteMax: COMPARE_PALETTE_MAX,
         edgeMax: COMPARE_EDGE_MAX,
         rounds: COMPARE_ROUNDS,
+        maxRepairRounds: COMPARE_MAX_REPAIR_ROUNDS,
         motionBlocking: false,
       },
     },

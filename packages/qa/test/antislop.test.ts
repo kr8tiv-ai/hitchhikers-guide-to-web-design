@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BANNED_PHRASES, BANNED_WORDS } from "@hitchhiker/engine";
-import { lintSlop } from "../src/antislop.ts";
+import { judgeTieredSlop, lintSlop } from "../src/antislop.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packPath = path.join(here, "..", "..", "knowledge", "packs", "anti-slop", "SKILL.md");
@@ -183,4 +183,33 @@ test("an unknown mode throws", () => {
     () => lintSlop(CLEAN, "review" as "site"),
     /lintSlop mode must be "site" or "guide"/,
   );
+});
+
+test("tiered slop flags floor, reflex, and finish tells, and a written reflex reason waives only that tell", () => {
+  const html = [
+    '<p class="eyebrow">Studio</p><h1>Field notes</h1>',
+    '<div class="card"><div class="card">Nested</div></div>',
+    '<a href="/next">Continue →</a>',
+    '<p>Paris · 2024 · Studio</p>',
+    '<div class="browser-chrome">fake</div>',
+  ].join("");
+  const css = ".btn { transition: all 200ms; } .kicker { font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; }";
+  const failed = judgeTieredSlop({ html, css, sectionId: "hero" });
+  assert.equal(failed.pass, false);
+  assert.ok(failed.hits.some((hit) => hit.tell === "eyebrow-kicker" && hit.tier === "reflex"));
+  assert.ok(failed.hits.some((hit) => hit.tell === "nested-cards" && hit.tier === "reflex"));
+  assert.ok(failed.hits.some((hit) => hit.tell === "arrow-button" && hit.tier === "finish"));
+  assert.ok(failed.hits.some((hit) => hit.tell === "middot-meta" && hit.tier === "finish"));
+  const waived = judgeTieredSlop({
+    html,
+    css,
+    sectionId: "hero",
+    waivers: [{ rule: "eyebrow-kicker", sectionId: "hero", reason: "The owner asked for this kicker on the hero only." }],
+  });
+  assert.equal(waived.hits.find((hit) => hit.tell === "eyebrow-kicker")?.waived, true);
+  const floor = judgeTieredSlop({
+    html: '<img alt="Still water at the lake" src="hero.png" />',
+    css: "",
+  });
+  assert.ok(floor.hits.some((hit) => hit.tell === "baked-text" && hit.tier === "floor" && hit.waived === false));
 });

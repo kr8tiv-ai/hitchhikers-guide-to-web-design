@@ -75,6 +75,7 @@ The clip aspect is 16:9 and `generateAudio` is false. Those two are not config k
 | `paletteMax` | `18` | 0 to 100. Mean CIEDE2000 distance between two 5-colour palettes. |
 | `edgeMax` | `0.45` | 0 to 1. Mean per-band edge-density difference. Loose, because live text adds edges. |
 | `rounds` | `2` | Integer from 1 to 5. A miss before the last round is one fix, then a reshoot. |
+| `maxRepairRounds` | `2` | Integer from 0 to 5. Locked blueprint compares repair a failing section at most this many times, then pause for the owner. |
 | `motionBlocking` | `false` | `true` lets a motion miss pause the queue. `false` writes a note. |
 
 `design.minReferenceImages` stays 6. The sketch sender still keeps at most five pictures.
