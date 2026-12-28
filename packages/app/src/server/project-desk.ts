@@ -10,6 +10,7 @@ import path from "node:path";
 import { escapeHtml } from "../card.ts";
 import { renderFriendly, splitPublicError } from "../friendly.ts";
 import { SAMPLE_LABEL, sampleProjectFile } from "../sample.ts";
+import { renderGuidedSampleOffer } from "./guided-sample-desk.ts";
 import { formatSavedAt } from "../save-line.ts";
 import {
   createSiteProject,
@@ -344,6 +345,7 @@ function sampleOffer(token: string, empty: boolean): string {
         <input type="hidden" name="prefer" value="file" />
         <button class="hh-btn hh-btn--secondary" type="submit" data-tip="Opens the towel shop sample through the same project file the desk uses for every save.">${SAMPLE_LABEL}</button>
       </form>
+      ${renderGuidedSampleOffer(token)}
     </div>`;
 }
 

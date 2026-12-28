@@ -71,6 +71,7 @@ import {
   inventSignatureMoments,
   pickSignatureMoments,
   startSiteBuild,
+  siteBuildSettled,
   draftSiteBrief,
   planDraftInFlight,
   readBriefDesk,
@@ -218,6 +219,19 @@ import { deskImagineDeps } from "./desk-imagine.ts";
 import { approveDesignStage, presentDesignStage, renderDesignStagePanel, reviseDesignStage } from "./design-stage-desk.ts";
 import { issueToken, tokensMatch } from "./csrf.ts";
 import { applyProjectChrome, projectChrome, runProjectPost } from "./project-desk.ts";
+import {
+  bindGuidedSampleBuild,
+  drawGuidedSampleScenes,
+  drawGuidedSampleTransitions,
+  guidedPreviewFile,
+  guidedSampleDir,
+  isGuidedSampleProject,
+  markGuidedDescribeDone,
+  rememberGuidedSampleReturn,
+  seedGuidedSampleWorkspace,
+  takeGuidedSampleReturn,
+  tweakGuidedSampleScene,
+} from "../guided-sample.ts";
 import { blockingNotes, readGuideNotes, renderGuideNotes, upsertGuideNote, type GuideNote } from "./guide-notes.ts";
 import { restartInterview } from "./restart.ts";
 import {
@@ -476,6 +490,24 @@ export async function createDeskApp(opts: {
         { publish: (name, data) => hub.publish(name, data) },
       );
   };
+  const originDir = path.resolve(opts.projectDir);
+  const leaveGuidedSample = async (): Promise<void> => {
+    const back = takeGuidedSampleReturn();
+    if (back === null || back.holding) {
+      activeDir = originDir;
+      holding = isInsideDeskRepo(originDir);
+      if (holding) {
+        interview = idleInterview();
+        questions = [];
+        overlay = emptyOverlay();
+        rawTurn = async () => {
+          throw new Error("Start a project before answering.");
+        };
+        return;
+      }
+    }
+    await switchTo(back?.dir ?? originDir);
+  };
   const switchTo = async (dir: string): Promise<void> => {
     const next = path.resolve(dir);
     if (isInsideDeskRepo(next)) throw new Error(DESK_REPO_REFUSAL);
@@ -603,6 +635,7 @@ export async function createDeskApp(opts: {
           guideThink,
           switchTo,
           holding,
+          leaveGuidedSample,
         );
         return;
       }
@@ -1055,7 +1088,15 @@ async function handlePost(
   guideThink: GuideThink,
   switchProject: (dir: string) => Promise<void> = async () => undefined,
   holding = false,
+  leaveGuidedSample: () => Promise<void> = async () => undefined,
 ): Promise<void> {
+  if (
+    pathname === "/api/project/guided-sample" ||
+    pathname === "/api/project/guided-sample-exit"
+  ) {
+    await handleGuidedSampleRoute(req, res, pathname, token, projectDir, switchProject, leaveGuidedSample, holding);
+    return;
+  }
   if (pathname === "/settings") {
     await handleSettingsPost(req, res, token, projectDir, enqueue, notice);
     return;
@@ -1196,6 +1237,83 @@ async function handlePost(
     return;
   }
   sendJson(req, res, 404, { error: "That route is not on the desk." });
+}
+
+function spendConfirmed(projectDir: string, confirmSpend: boolean): boolean {
+  return confirmSpend || isGuidedSampleProject(projectDir);
+}
+
+function sendGuidedSamplePreview(
+  req: IncomingMessage,
+  res: ServerResponse,
+  projectDir: string,
+  pathname: string,
+): void {
+  if (!isGuidedSampleProject(projectDir)) {
+    sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview is not on the desk.\n"));
+    return;
+  }
+  const rel =
+    pathname === "/guided-sample/preview" || pathname === "/guided-sample/preview/"
+      ? "index.html"
+      : pathname.slice("/guided-sample/preview/".length);
+  const file = guidedPreviewFile(projectDir, rel);
+  if (file === null) {
+    sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
+    return;
+  }
+  sendBytes(req, res, 200, file.type, file.body, {
+    "content-security-policy":
+      "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+  });
+}
+
+async function handleGuidedSampleRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  token: string,
+  projectDir: string,
+  switchProject: (dir: string) => Promise<void>,
+  leaveGuidedSample: () => Promise<void>,
+  holding: boolean,
+): Promise<void> {
+  if (contentLengthExceeds(req.headers["content-length"], JSON_LIMIT)) {
+    sendJson(req, res, 413, { error: "That request is too large." });
+    dropRequest(req);
+    return;
+  }
+  const capped = await readCapped(req, JSON_LIMIT);
+  if (!capped.ok) {
+    sendJson(req, res, 413, { error: "That request is too large." });
+    dropRequest(req);
+    return;
+  }
+  const raw = capped.body.toString("utf8");
+  const type = headerOne(req.headers["content-type"]);
+  if (!settingsTokenOk(token, req.headers["x-hh-csrf"], raw, type)) {
+    sendJson(req, res, 403, { error: "The desk refused this request. Reload the page." });
+    return;
+  }
+  try {
+    if (pathname === "/api/project/guided-sample-exit") {
+      await leaveGuidedSample();
+      res.writeHead(303, { location: "/" });
+      res.end();
+      return;
+    }
+    if (!isGuidedSampleProject(projectDir)) {
+      rememberGuidedSampleReturn({ holding, dir: projectDir });
+    }
+    const dir = seedGuidedSampleWorkspace(guidedSampleDir());
+    await switchProject(dir);
+    bindGuidedSampleBuild(dir);
+    res.writeHead(303, { location: "/approve" });
+    res.end();
+  } catch (error: unknown) {
+    const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The guided sample did not start.";
+    sendJson(req, res, 400, { error: message });
+  }
 }
 
 async function handleProjectRoute(
@@ -2473,7 +2591,8 @@ async function handleApproveForm(
       action === "blueprint-export" ||
       action === "blueprint-build" ||
       action === "blueprint-section-repair" ||
-      action === "learn-taste-confirm"
+      action === "learn-taste-confirm" ||
+      action === "guided-describe"
     ) {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
       try {
@@ -2500,38 +2619,55 @@ async function handleApproveForm(
         } else if (action === "blueprint-mode") {
           if (!isBlueprintMode(blueprintMode)) throw new Error("Choose Quick, Studio, or Cinematic.");
           setBlueprintMode(projectDir, blueprintMode);
+        } else if (action === "guided-describe") {
+          if (!isGuidedSampleProject(projectDir)) throw new Error("Describe is already done.");
+          markGuidedDescribeDone(projectDir);
         } else if (action === "blueprint-next") {
-          if (!confirmSpend) throw new Error("Confirm the spend before Imagine draws.");
+          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the spend before Imagine draws.");
           const next = blueprintNextAction(projectDir);
-          const imagine = await deskImagineDeps(projectDir);
-          if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
-            await drawBlueprintTransitions(projectDir, {
-              confirmed: true,
-              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-              ...(imagine.env === undefined ? {} : { env: imagine.env }),
-              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-            });
-          } else if (next.stage === "imagine") {
-            await drawBlueprintScenes(projectDir, {
-              confirmed: true,
-              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-              ...(imagine.env === undefined ? {} : { env: imagine.env }),
-              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-            });
+          if (isGuidedSampleProject(projectDir)) {
+            if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
+              drawGuidedSampleTransitions(projectDir);
+            } else if (next.stage === "imagine") {
+              drawGuidedSampleScenes(projectDir);
+            } else {
+              throw new Error(next.detail);
+            }
           } else {
-            throw new Error(next.detail);
+            const imagine = await deskImagineDeps(projectDir);
+            if (next.stage === "imagine" && next.label.startsWith("Draw ") && next.label.includes(" to ")) {
+              await drawBlueprintTransitions(projectDir, {
+                confirmed: true,
+                ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+                ...(imagine.env === undefined ? {} : { env: imagine.env }),
+                ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+              });
+            } else if (next.stage === "imagine") {
+              await drawBlueprintScenes(projectDir, {
+                confirmed: true,
+                ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+                ...(imagine.env === undefined ? {} : { env: imagine.env }),
+                ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+              });
+            } else {
+              throw new Error(next.detail);
+            }
           }
         } else if (action === "scenes-generate") {
-          if (!confirmSpend) throw new Error("Confirm the scene spend before Imagine draws.");
-          const imagine = await deskImagineDeps(projectDir);
-          await drawBlueprintScenes(projectDir, {
-            confirmed: true,
-            explore: exploreMore,
-            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-            ...(imagine.env === undefined ? {} : { env: imagine.env }),
-            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-            ...(sectionId.trim() === "" ? {} : { sectionId }),
-          });
+          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the scene spend before Imagine draws.");
+          if (isGuidedSampleProject(projectDir)) {
+            drawGuidedSampleScenes(projectDir, sectionId, exploreMore);
+          } else {
+            const imagine = await deskImagineDeps(projectDir);
+            await drawBlueprintScenes(projectDir, {
+              confirmed: true,
+              explore: exploreMore,
+              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+              ...(imagine.env === undefined ? {} : { env: imagine.env }),
+              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+              ...(sectionId.trim() === "" ? {} : { sectionId }),
+            });
+          }
         } else if (action === "scene-approve") {
           if (candidate.trim() === "") throw new Error("Pick a scene first.");
           approveScene(projectDir, sectionId, candidate);
@@ -2539,27 +2675,35 @@ async function handleApproveForm(
           if (sectionId.trim() === "") throw new Error("Name the section to restore.");
           revertSceneApproval(projectDir, sectionId);
         } else if (action === "scene-tweak") {
-          if (!confirmSpend) throw new Error("Confirm the tweak spend before Imagine draws.");
+          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the tweak spend before Imagine draws.");
           if (candidate.trim() === "") throw new Error("Pick a scene first.");
-          const imagine = await deskImagineDeps(projectDir);
-          await tweakBlueprintScene(projectDir, sectionId, candidate, changes, {
-            confirmed: true,
-            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-            ...(imagine.env === undefined ? {} : { env: imagine.env }),
-            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-          });
+          if (isGuidedSampleProject(projectDir)) {
+            tweakGuidedSampleScene(projectDir, sectionId, candidate, changes);
+          } else {
+            const imagine = await deskImagineDeps(projectDir);
+            await tweakBlueprintScene(projectDir, sectionId, candidate, changes, {
+              confirmed: true,
+              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+              ...(imagine.env === undefined ? {} : { env: imagine.env }),
+              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+            });
+          }
         } else if (action === "transitions-generate") {
-          if (!confirmSpend) throw new Error("Confirm the transition spend before Imagine draws.");
-          const imagine = await deskImagineDeps(projectDir);
-          await drawBlueprintTransitions(projectDir, {
-            confirmed: true,
-            explore: exploreMore,
-            ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
-            ...(imagine.env === undefined ? {} : { env: imagine.env }),
-            ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
-            ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
-            ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
-          });
+          if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the transition spend before Imagine draws.");
+          if (isGuidedSampleProject(projectDir)) {
+            drawGuidedSampleTransitions(projectDir, seamFrom, seamTo, exploreMore);
+          } else {
+            const imagine = await deskImagineDeps(projectDir);
+            await drawBlueprintTransitions(projectDir, {
+              confirmed: true,
+              explore: exploreMore,
+              ...(imagine.spawn === undefined ? {} : { spawn: imagine.spawn }),
+              ...(imagine.env === undefined ? {} : { env: imagine.env }),
+              ...(imagine.browserDriver === undefined ? {} : { browserDriver: imagine.browserDriver }),
+              ...(resolution === "720p" || resolution === "480p" ? { resolution } : {}),
+              ...(seamFrom.trim() === "" || seamTo.trim() === "" ? {} : { from: seamFrom, to: seamTo }),
+            });
+          }
         } else if (action === "transition-approve") {
           if (candidate.trim() === "") throw new Error("Pick a transition first.");
           approveTransition(projectDir, seamFrom, seamTo, candidate);
@@ -2590,7 +2734,10 @@ async function handleApproveForm(
             ambientVideo: { enabled: layerAmbient && ambientFile !== "" },
           });
           if (layerAmbient && ambientFile === "") {
-            if (!confirmSpend) throw new Error("Confirm the ambient spend before Imagine draws.");
+            if (!spendConfirmed(projectDir, confirmSpend)) throw new Error("Confirm the ambient spend before Imagine draws.");
+            if (isGuidedSampleProject(projectDir)) {
+              throw new Error("The guided sample keeps ambient clips off.");
+            }
             const imagine = await deskImagineDeps(projectDir);
             await generateBlueprintAmbient(projectDir, sectionId, {
               confirmed: true,
@@ -2611,9 +2758,11 @@ async function handleApproveForm(
         } else if (action === "learn-taste-confirm") {
           confirmTasteRule(projectDir, confirmSpend);
         } else {
+          if (isGuidedSampleProject(projectDir)) bindGuidedSampleBuild(projectDir);
           exportBlueprintSpec(projectDir);
           installBlueprintBuildQueue(projectDir);
           await startSiteBuild(projectDir);
+          if (isGuidedSampleProject(projectDir)) await siteBuildSettled(projectDir);
         }
       } catch (error: unknown) {
         const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "That blueprint step did not save.";
@@ -2631,7 +2780,9 @@ async function handleApproveForm(
     }
     if (action === "start-build") {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "build"))) return;
+      if (isGuidedSampleProject(projectDir)) bindGuidedSampleBuild(projectDir);
       await startSiteBuild(projectDir);
+      if (isGuidedSampleProject(projectDir)) await siteBuildSettled(projectDir);
       res.writeHead(303, { location: "/approve" });
       res.end();
       return;
@@ -3317,6 +3468,10 @@ async function handleGet(
   }
   if (pathname === "/client/tile.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(TILE_SOURCE)));
+    return;
+  }
+  if (pathname === "/guided-sample/preview" || pathname.startsWith("/guided-sample/preview/")) {
+    sendGuidedSamplePreview(req, res, projectDir, pathname);
     return;
   }
   if (pathname === "/desk/sketch") {

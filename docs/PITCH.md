@@ -16,7 +16,7 @@ You need Node.js 22 or newer. From a fresh clone:
 node scripts/start.mjs
 ```
 
-That command installs the workspace with corepack and opens the desk. On the empty desk, choose Open the sample. Mostly Towels is a short project file in the same format as a real save. The first-five-minutes tour walks the desk, the sample, the brief, Suggest, the approval step, and where saves live. Skip tour puts it away. Replay tour, in the menu, brings it back.
+That command installs the workspace with corepack and opens the desk. On the empty desk, choose Try the Guided Sample (Mostly Towels) to walk the whole V1 path with no credentials and $0 spend. Open the sample still loads Mostly Towels as a short project file in the same format as a real save. The first-five-minutes tour walks the desk, the sample, the brief, Suggest, the approval step, and where saves live. Skip tour puts it away. Replay tour, in the menu, brings it back.
 
 If something is missing, `pnpm exec hh doctor` says what it means, why it matters, and the fix for your operating system.
 

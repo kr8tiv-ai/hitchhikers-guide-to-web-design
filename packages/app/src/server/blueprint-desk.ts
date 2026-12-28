@@ -29,17 +29,22 @@ import {
   visualIdentityHolds,
 } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
+import { isGuidedSampleProject, readGuidedSampleState } from "../guided-sample.ts";
+import { renderGuidedSampleChrome } from "./guided-sample-desk.ts";
 
 export function renderBlueprintDesk(projectDir: string, token: string): string {
   if (!designLockMatches(projectDir)) return "";
   ensureSectionLineup(projectDir);
   const doc = syncBlueprintLineup(projectDir);
   const csrf = escapeHtml(token);
+  const guided = isGuidedSampleProject(projectDir);
+  const describeDone = readGuidedSampleState(projectDir)?.describeDone === true;
   return `<section data-blueprint-desk>
+      ${renderGuidedSampleChrome(projectDir, token)}
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
-      <p data-imagine-connection>${escapeHtml(imagineConnectionLine(projectDir))}</p>
-      ${renderNextAction(projectDir, csrf)}
+      <p data-imagine-connection>${escapeHtml(guided ? "Guided sample stills. No Grok login, no API key, and no network." : imagineConnectionLine(projectDir))}</p>
+      ${guided && !describeDone ? "" : renderNextAction(projectDir, csrf, guided)}
       ${renderModeAndPreflight(projectDir, csrf, doc)}
       ${renderTransitionMotion(csrf, doc)}
       ${renderVisualIdentity(projectDir)}
@@ -52,9 +57,9 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
     </section>`;
 }
 
-function renderNextAction(projectDir: string, csrf: string): string {
+function renderNextAction(projectDir: string, csrf: string, guided = false): string {
   const next = blueprintNextAction(projectDir);
-  const button = nextActionButton(next.stage, csrf, next.label);
+  const button = nextActionButton(next.stage, csrf, next.label, guided);
   return `<div data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
       <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
       <p>${escapeHtml(next.detail)}</p>
@@ -62,12 +67,12 @@ function renderNextAction(projectDir: string, csrf: string): string {
     </div>`;
 }
 
-function nextActionButton(stage: string, csrf: string, label: string): string {
+function nextActionButton(stage: string, csrf: string, label: string, guided = false): string {
   if (stage === "imagine") {
     return `<form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="blueprint-next" />
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        ${guided ? `<input type="hidden" name="confirm" value="yes" />` : `<label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>`}
         <button class="hh-btn hh-btn--primary" type="submit">${escapeHtml(label)}</button>
       </form>`;
   }
@@ -191,7 +196,7 @@ function renderModeAndPreflight(
   const plan = preflightBlueprintPlan(projectDir);
   const quote = estimatePreflightCost(projectDir);
   const paid = paidApiOptedIn(projectDir);
-  const cost = paid ? `Estimated API cost: $${quote.usd.toFixed(2)}` : "$0 API cost (Grok subscription)";
+  const cost = guidedSampleCost(projectDir, paid, quote.usd);
   const modeLabel = doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick";
   return `<div data-blueprint-mode>
       <h3>Imagine mode</h3>
@@ -428,14 +433,14 @@ function renderScenes(
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scenes-generate" />
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        ${spendConfirm(projectDir, "I confirm this spend")}
         <button class="hh-btn hh-btn--primary" type="submit">${batchLabel}</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="scenes-generate" />
         <input type="hidden" name="explore" value="yes" />
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        ${spendConfirm(projectDir, "I confirm this spend")}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
       ${blocks}
@@ -472,7 +477,7 @@ function renderSceneSection(
         <input type="hidden" name="action" value="scenes-generate" />
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
         <p>${escapeHtml(sceneCostLine(projectDir, quote?.usd ?? 0, quote?.lines ?? []))}</p>
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this section spend</label>
+        ${spendConfirm(projectDir, "I confirm this section spend")}
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this section</button>
       </form>
       <form method="post" action="/approve">
@@ -481,7 +486,7 @@ function renderSceneSection(
         <input type="hidden" name="section" value="${escapeHtml(section.id)}" />
         <input type="hidden" name="explore" value="yes" />
         <p>${escapeHtml(sceneCostLine(projectDir, exploreQuote?.usd ?? 0, exploreQuote?.lines ?? []))}</p>
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this section spend</label>
+        ${spendConfirm(projectDir, "I confirm this section spend")}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>`;
   const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=scene&section=${encodeURIComponent(section.id)}`;
@@ -527,9 +532,11 @@ function renderProductionLayers(projectDir: string, csrf: string, token: string,
   const glb = plan?.threeD.glbFile ?? "";
   const ambientFile = plan?.ambientVideo.file ?? "";
   const upload = `/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=glb&section=${encodeURIComponent(sectionId)}`;
-  const cost = paidApiOptedIn(projectDir)
-    ? "Estimated API cost applies if the signed-in CLI cannot draw."
-    : "$0 API cost (Grok subscription)";
+  const cost = isGuidedSampleProject(projectDir)
+    ? "$0, no credentials required"
+    : paidApiOptedIn(projectDir)
+      ? "Estimated API cost applies if the signed-in CLI cannot draw."
+      : "$0 API cost (Grok subscription)";
   return `<details class="hh-production-layers" data-production-layers="${escapeHtml(sectionId)}">
         <summary>Production layers</summary>
         <p>Optional. Defaults keep live HTML, CSS, and GSAP. Blueprint pictures stay visual truth, not page assets.</p>
@@ -541,7 +548,7 @@ function renderProductionLayers(projectDir: string, csrf: string, token: string,
           <label><input type="checkbox" name="shader" value="yes"${shader ? " checked" : ""} /> Shader with CSS fallback</label>
           <label><input type="checkbox" name="ambient" value="yes"${ambient ? " checked" : ""} /> Ambient video</label>
           <p>${escapeHtml(cost)}</p>
-          <label><input type="checkbox" name="confirm" value="yes" /> I confirm this ambient spend</label>
+          ${spendConfirm(projectDir, "I confirm this ambient spend")}
           <button class="hh-btn hh-btn--secondary" type="submit">Save layers</button>
         </form>
         ${ambientFile === "" ? "" : `<p data-ambient-file="${escapeHtml(ambientFile)}">Ambient clip: ${escapeHtml(ambientFile)}</p>`}
@@ -588,7 +595,11 @@ function renderSceneTweak(
           <textarea name="changes" rows="3" placeholder="Describe what to change, e.g. warmer rim light and cleaner headline space"${empty ? " disabled" : ""}></textarea>
         </label>
         <p>${escapeHtml(tweakCostLine(projectDir))}</p>
-        <label><input type="checkbox" name="confirm" value="yes"${empty ? " disabled" : ""} /> I confirm this tweak spend</label>
+        ${
+          isGuidedSampleProject(projectDir)
+            ? `<input type="hidden" name="confirm" value="yes"${empty ? " disabled" : ""} />`
+            : `<label><input type="checkbox" name="confirm" value="yes"${empty ? " disabled" : ""} /> I confirm this tweak spend</label>`
+        }
         <button class="hh-btn hh-btn--secondary" type="submit"${empty ? " disabled" : ""}>Tweak this option</button>
       </form>`;
 }
@@ -639,14 +650,14 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
             <option value="720p"${doc.transitionResolution === "720p" ? " selected" : ""}>720p</option>
           </select>
         </label>
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        ${spendConfirm(projectDir, "I confirm this spend")}
         <button class="hh-btn hh-btn--primary" type="submit">Draw ${doc.mode === "cinematic" ? "Cinematic" : doc.mode === "studio" ? "Studio" : "Quick"} transitions</button>
       </form>
       <form method="post" action="/approve">
         <input type="hidden" name="csrf" value="${csrf}" />
         <input type="hidden" name="action" value="transitions-generate" />
         <input type="hidden" name="explore" value="yes" />
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this spend</label>
+        ${spendConfirm(projectDir, "I confirm this spend")}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more transitions</button>
       </form>
       ${blocks}
@@ -678,7 +689,7 @@ function renderSeam(
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <p>${escapeHtml(seamCostLine(projectDir, seam.from, seam.to))}</p>
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
+        ${spendConfirm(projectDir, "I confirm this seam spend")}
         <button class="hh-btn hh-btn--secondary" type="submit">Draw this seam</button>
       </form>
       <form method="post" action="/approve">
@@ -688,7 +699,7 @@ function renderSeam(
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <input type="hidden" name="explore" value="yes" />
         <p>${escapeHtml(seamCostLine(projectDir, seam.from, seam.to, true))}</p>
-        <label><input type="checkbox" name="confirm" value="yes" /> I confirm this seam spend</label>
+        ${spendConfirm(projectDir, "I confirm this seam spend")}
         <button class="hh-btn hh-btn--secondary" type="submit">Explore more</button>
       </form>
       <form method="post" action="/approve">
@@ -781,6 +792,9 @@ function providerStatusLine(projectDir: string): string {
   } catch {
     // Default connection stays on the signed-in CLI.
   }
+  if (isGuidedSampleProject(projectDir)) {
+    return "Provider: guided sample stills. Paid API off. No credentials required.";
+  }
   return `Provider: signed-in Grok CLI; browser handoff ${browser}; paid API ${api}. ${imagineConnectionLine(projectDir)}`;
 }
 
@@ -803,7 +817,18 @@ function imagineConnectionLine(projectDir: string): string {
   return "Signed-in Grok CLI. Last-frame pins stay off. Paid API generation stays off until you choose it.";
 }
 
+function spendConfirm(projectDir: string, label: string): string {
+  if (isGuidedSampleProject(projectDir)) return `<input type="hidden" name="confirm" value="yes" />`;
+  return `<label><input type="checkbox" name="confirm" value="yes" /> ${label}</label>`;
+}
+
+function guidedSampleCost(projectDir: string, paid: boolean, usd: number): string {
+  if (isGuidedSampleProject(projectDir)) return "$0, no credentials required";
+  return paid ? `Estimated API cost: $${usd.toFixed(2)}` : "$0 API cost (Grok subscription)";
+}
+
 function sceneCostLine(projectDir: string, usd: number, lines: readonly string[]): string {
+  if (isGuidedSampleProject(projectDir)) return "$0, no credentials required";
   if (paidApiOptedIn(projectDir)) {
     return `Estimated API cost: $${usd.toFixed(2)}. ${lines.join(" ")}`;
   }
@@ -811,11 +836,13 @@ function sceneCostLine(projectDir: string, usd: number, lines: readonly string[]
 }
 
 function tweakCostLine(projectDir: string): string {
+  if (isGuidedSampleProject(projectDir)) return "$0, no credentials required";
   if (paidApiOptedIn(projectDir)) return "Estimated API cost applies. Confirm before Imagine draws.";
   return "$0 API cost (Grok subscription)";
 }
 
 function seamCostLine(projectDir: string, from: string, to: string, explore = false): string {
+  if (isGuidedSampleProject(projectDir)) return "$0, no credentials required";
   if (paidApiOptedIn(projectDir)) {
     const quote = estimateTransitionBatch(projectDir, undefined, explore, from, to);
     return `Estimated API cost: $${quote.usd.toFixed(2)}. ${quote.lines.join(" ")}`;

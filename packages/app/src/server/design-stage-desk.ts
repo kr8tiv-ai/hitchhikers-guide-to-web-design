@@ -21,6 +21,7 @@ import {
   type DesignStageName,
 } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
+import { isGuidedSampleProject } from "../guided-sample.ts";
 import { renderBlueprintDesk } from "./blueprint-desk.ts";
 import { renderDirectionPicker } from "./direction-desk.ts";
 import { renderCompsDesk, renderReferenceDesk } from "./reference-desk.ts";
@@ -124,10 +125,12 @@ function stageForm(token: string, stage: DesignStageName, title: string, enabled
     </form>`;
 }
 
-function startBuildForm(token: string, enabled: boolean, reason: string): string {
+function startBuildForm(token: string, enabled: boolean, reason: string, projectDir = ""): string {
   const disabled = enabled ? "" : " disabled";
   const note = enabled
-    ? "This step starts billed work. Grok builds the site from the approved design."
+    ? isGuidedSampleProject(projectDir)
+      ? "This step builds the guided sample locally. No credentials and $0 spend."
+      : "This step starts billed work. Grok builds the site from the approved design."
     : reason;
   return `<section data-design-stage="start-build">
       <h2>Start build</h2>
@@ -228,7 +231,7 @@ function renderDesignStageBody(projectDir: string, token: string, briefMarkdown 
     ${renderBlueprintDesk(projectDir, token)}`;
   }
   const gate = designReadyForBuild(projectDir, brief);
-  const start = startBuildForm(token, gate.ok, gate.reason);
+  const start = startBuildForm(token, gate.ok, gate.reason, projectDir);
   const blueprints = renderBlueprintDesk(projectDir, token);
   if (waiting.length === 0) return `${start}\n${blueprints}`;
   return `${start}\n${renderCompsDesk(projectDir, token)}\n${blueprints}`;
