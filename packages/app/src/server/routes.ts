@@ -1330,10 +1330,41 @@ function sendSitePreview(
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
     return;
   }
-  sendBytes(req, res, 200, file.type, file.body, {
-    "content-security-policy":
-      "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
-  });
+  sendSitePreviewFile(req, res, file);
+}
+
+const SITE_PREVIEW_CSP =
+  "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
+
+function rewritePreviewUrls(text: string): string {
+  return text
+    .replace(/\b(href|src|action|poster)=("|')\/(?!\/|site-preview(?:\/|$))/g, "$1=$2/site-preview/")
+    .replace(/\bsrcset=("|')([^"']*)\1/g, (_all, quote: string, value: string) => {
+      const rewritten = value.replace(/(^|[\s,])\/(?!\/|site-preview(?:\/|$))/g, "$1/site-preview/");
+      return `srcset=${quote}${rewritten}${quote}`;
+    })
+    .replace(/url\((['"]?)\/(?!\/|site-preview(?:\/|$))/g, "url($1/site-preview/");
+}
+
+function sendSitePreviewFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  file: { type: string; body: Buffer },
+): void {
+  const textual = file.type.startsWith("text/html") || file.type.startsWith("text/css");
+  const body = textual ? Buffer.from(rewritePreviewUrls(file.body.toString("utf8")), "utf8") : file.body;
+  sendBytes(req, res, 200, file.type, body, { "content-security-policy": SITE_PREVIEW_CSP });
+}
+
+function previewRefererPath(req: IncomingMessage): boolean {
+  const referer = req.headers.referer;
+  if (typeof referer !== "string" || referer.trim() === "") return false;
+  try {
+    const pathname = new URL(referer).pathname;
+    return pathname === "/site-preview" || pathname.startsWith("/site-preview/");
+  } catch {
+    return false;
+  }
 }
 
 function sendGuidedSamplePreview(
@@ -3628,6 +3659,13 @@ async function handleGet(
   if (pathname.startsWith("/api/")) {
     sendJson(req, res, 404, { error: "That route is not on the desk." });
     return;
+  }
+  if (previewRefererPath(req)) {
+    const file = sitePreviewFile(projectDir, pathname);
+    if (file !== null) {
+      sendSitePreviewFile(req, res, file);
+      return;
+    }
   }
   await deliverHtml(req, res, 404, renderMissing(token, notice), projectDir, token, false);
 }

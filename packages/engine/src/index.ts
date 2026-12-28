@@ -353,7 +353,7 @@ export {
   setChromiumProbe,
 } from "./spec/build-revision.ts";
 export type { BuildRevisionRecord, SiteBuildView } from "./spec/build-revision.ts";
-export { resolveSiteOutputDir, siteOutputReady, sitePreviewFile, sitePreviewMime } from "./spec/site-output.ts";
+export { resolvePreviewOutputDir, resolveSiteOutputDir, siteOutputReady, sitePreviewFile, sitePreviewMime } from "./spec/site-output.ts";
 export type { SiteOutputDir } from "./spec/site-output.ts";
 export { startApprovedBuild } from "./guide/approved-build.ts";
 export type { BlueprintExport } from "./spec/blueprint-export.ts";

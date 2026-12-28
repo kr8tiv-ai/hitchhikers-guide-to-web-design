@@ -63,7 +63,7 @@ export function activeBuildGeneration(projectDir: string): number {
   return generations.get(path.resolve(projectDir)) ?? readBuildRevision(projectDir).generation;
 }
 
-async function runApprovedBuild(projectDir: string, _source: ApprovedBuildSource): Promise<void> {
+async function runApprovedBuild(projectDir: string, source: ApprovedBuildSource): Promise<void> {
   const brief = readBriefMarkdown(projectDir);
   const missing = missingBuildApprovals(projectDir, brief);
   if (missing.length > 0) throw new Error(missing[0] ?? "Approve the remaining design steps before the build.");
@@ -100,18 +100,24 @@ async function runApprovedBuild(projectDir: string, _source: ApprovedBuildSource
   const digest = approvedRevisionDigest(projectDir);
   const record = readBuildRevision(projectDir);
   const invalidated = isBlueprintProject(projectDir) ? invalidatedBuildTasks(projectDir) : [];
+  const resumeFailed = source === "resume" && (await queueHasFailed(projectDir));
+  if (resumeFailed) await requeueFailedForResume(projectDir);
+
   const unchanged =
     isBlueprintProject(projectDir) &&
     record.built !== "" &&
     record.built === digest &&
     siteOutputReady(projectDir) &&
-    invalidated.length === 0;
+    invalidated.length === 0 &&
+    !resumeFailed;
   if (unchanged) return;
 
   const running = await loadQueue(projectDir);
   if (running?.items.some((item) => item.status === "running")) return;
 
-  if (siteOutputReady(projectDir)) snapshotLastGood(projectDir);
+  if (siteOutputReady(projectDir) && (record.verified !== "" || !lastGoodReady(projectDir))) {
+    snapshotLastGood(projectDir);
+  }
   const generation = record.generation + 1;
   generations.set(path.resolve(projectDir), generation);
   const hashes = currentTaskHashes(projectDir);
@@ -138,6 +144,21 @@ function needsChromium(projectDir: string): boolean {
   return isLiveBuildRunner(projectDir);
 }
 
+async function queueHasFailed(projectDir: string): Promise<boolean> {
+  const queue = await loadQueue(projectDir);
+  return queue?.items.some((item) => item.status === "failed" || item.status === "interrupted") === true;
+}
+
+async function requeueFailedForResume(projectDir: string): Promise<void> {
+  const queue = await loadQueue(projectDir);
+  if (queue === null) return;
+  const items = queue.items.map((item) => {
+    if (item.status === "failed" || item.status === "interrupted") return { ...item, status: "queued" as const };
+    return item;
+  });
+  await saveQueue(projectDir, queue.pause === undefined ? { items } : { items, pause: queue.pause });
+}
+
 async function requeueInvalidated(projectDir: string, ids: readonly string[]): Promise<void> {
   const queue = await loadQueue(projectDir);
   if (queue === null) return;
@@ -161,10 +182,18 @@ export async function finalizeApprovedBuild(projectDir: string, startedGeneratio
   }
   const queue = await loadQueue(projectDir);
   if (queue?.pause !== undefined) return;
-  if (queue?.items.some((item) => item.status === "failed" || item.status === "queued" || item.status === "running")) {
+  if (queue?.items.some((item) => item.status === "failed")) {
+    restoreLastGood(projectDir);
+    return;
+  }
+  if (queue?.items.some((item) => item.status === "queued" || item.status === "running")) {
     return;
   }
   if (!isBlueprintProject(projectDir) && record.queued === "" && record.exported === "") return;
+  if (record.queued !== "" && approvedRevisionDigest(projectDir) !== record.queued) {
+    restoreLastGood(projectDir);
+    return;
+  }
 
   await ensureOutputEntry(projectDir);
   if (!siteOutputReady(projectDir)) return;
@@ -223,6 +252,14 @@ function runProjectBuild(projectDir: string): Promise<void> {
     child.on("exit", () => resolve());
     child.on("error", () => resolve());
   });
+}
+
+function lastGoodReady(projectDir: string): boolean {
+  try {
+    return statSync(path.join(projectDir, LAST_GOOD_OUTPUT_REL, "index.html")).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function snapshotLastGood(projectDir: string): void {

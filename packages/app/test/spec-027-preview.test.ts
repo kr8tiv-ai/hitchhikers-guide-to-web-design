@@ -179,6 +179,83 @@ test("an older revision is labelled beside Open live preview", () => {
   }
 });
 
+test("Open live preview keeps root-relative pages, assets, and inline styles", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-027-root-"));
+  seedLocked(dir);
+  const root = path.join(dir, "dist");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(
+    path.join(root, "index.html"),
+    `<!doctype html><html><head><link rel="icon" href="/favicon.svg"><style>body{color:#123}</style></head><body><a href="/credits">Credits</a><img src="/hero-still.webp" alt=""></body></html>\n`,
+    "utf8",
+  );
+  writeFileSync(path.join(root, "credits.html"), `<!doctype html><html><body><a href="/">Home</a><p>Credits page</p></body></html>\n`, "utf8");
+  writeFileSync(path.join(root, "favicon.svg"), `<svg xmlns="http://www.w3.org/2000/svg"></svg>\n`, "utf8");
+  writeFileSync(path.join(root, "hero-still.webp"), Buffer.from("webp"));
+  let handle: ServerHandle | undefined;
+  try {
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await request(handle.port, "GET", "/site-preview/");
+    assert.equal(page.status, 200);
+    const html = page.body.toString("utf8");
+    assert.match(html, /href="\/site-preview\/credits"/);
+    assert.match(html, /href="\/site-preview\/favicon\.svg"/);
+    assert.match(html, /src="\/site-preview\/hero-still\.webp"/);
+    assert.equal(html.includes('href="/credits"'), false);
+    const policy = String(page.headers["content-security-policy"] ?? "");
+    assert.match(policy, /style-src[^;]*'unsafe-inline'/);
+    const credits = await request(handle.port, "GET", "/site-preview/credits");
+    assert.equal(credits.status, 200);
+    assert.match(credits.body.toString("utf8"), /Credits page/);
+    const icon = await request(handle.port, "GET", "/site-preview/favicon.svg");
+    assert.equal(icon.status, 200);
+    const fromPreview = await request(handle.port, "GET", "/credits", {
+      referer: `http://127.0.0.1:${handle.port}/site-preview/`,
+    });
+    assert.equal(fromPreview.status, 200);
+    assert.match(fromPreview.body.toString("utf8"), /Credits page/);
+  } finally {
+    await handle?.close();
+    removeTempDir(dir);
+  }
+});
+
+test("live preview keeps the last successful site while a candidate is unverified", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-027-last-good-"));
+  seedLocked(dir);
+  writeOutput(dir, "dist", "Revision A");
+  const lastGood = path.join(dir, ".hitchhiker", "last-good-output");
+  mkdirSync(lastGood, { recursive: true });
+  writeFileSync(path.join(lastGood, "index.html"), `<!doctype html><html><body><h1>Revision A</h1></body></html>\n`, "utf8");
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "build-revision.json"),
+    `${JSON.stringify({
+      exported: "aaa",
+      queued: "bbb",
+      built: "aaa",
+      verified: "",
+      outputDigest: "old",
+      outputDir: "dist",
+      generation: 2,
+      taskHashes: {},
+      builtTaskHashes: {},
+    })}\n`,
+    "utf8",
+  );
+  writeOutput(dir, "dist", "Revision B candidate");
+  let handle: ServerHandle | undefined;
+  try {
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await request(handle.port, "GET", "/site-preview/");
+    assert.equal(page.status, 200);
+    assert.match(page.body.toString("utf8"), /Revision A/);
+    assert.equal(page.body.toString("utf8").includes("Revision B candidate"), false);
+  } finally {
+    await handle?.close();
+    removeTempDir(dir);
+  }
+});
+
 test("POST with a mismatched Origin is rejected and same-origin or absent Origin still works", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-027-origin-"));
   mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });

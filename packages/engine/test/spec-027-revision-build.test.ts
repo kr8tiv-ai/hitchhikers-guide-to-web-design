@@ -674,6 +674,83 @@ test("a newer out build wins over a stale dist folder", () => {
   }
 });
 
+test("hh build resume requeues a failed blueprint task", async () => {
+  const dir = tempDir("hh-027-resume-fail-");
+  const seen: string[] = [];
+  let fail = true;
+  setProjectBuildRunner(dir, (request) => {
+    seen.push(request.promptId);
+    if (fail) {
+      return { pid: 27011, done: Promise.resolve({ code: 1, stdout: "", stderr: "boom", errorCode: null }) };
+    }
+    writeBuiltSite(dir, "resumed");
+    return { pid: 27011, done: Promise.resolve({ code: 0, stdout: "built", stderr: "", errorCode: null }) };
+  });
+  passCompare(dir);
+  try {
+    await readyBlueprintProject(dir);
+    await startApprovedBuild(dir);
+    await waitSettled(dir);
+    const failed = (await loadQueue(dir))?.items.find((item) => item.status === "failed");
+    assert.ok(failed);
+    const failedId = failed.id;
+    fail = false;
+    seen.length = 0;
+    await startApprovedBuild(dir, { source: "resume" });
+    await waitSettled(dir);
+    assert.equal(seen.includes(failedId), true);
+    assert.equal((await loadQueue(dir))?.items.some((item) => item.status === "failed"), false);
+  } finally {
+    setCompGateDeps(dir, null);
+    clearProjectBuildRunner(dir);
+    await waitSettled(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a build does not verify a revision that changed while it was running", async () => {
+  const dir = tempDir("hh-027-mid-edit-");
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  setProjectBuildRunner(dir, (request) => {
+    if (request.promptId === "001") {
+      return {
+        pid: 27012,
+        done: gate.then(() => {
+          writeBuiltSite(dir, "stale-A");
+          return { code: 0, stdout: "built", stderr: "", errorCode: null };
+        }),
+      };
+    }
+    writeBuiltSite(dir, "stale-A");
+    return { pid: 27012, done: Promise.resolve({ code: 0, stdout: "built", stderr: "", errorCode: null }) };
+  });
+  passCompare(dir);
+  try {
+    await readyBlueprintProject(dir);
+    writeBuiltSite(dir, "Revision A");
+    const started = startApprovedBuild(dir);
+    await started;
+    const replacement = addSceneCandidateBytes(dir, "story", Buffer.from([0x89, 0x50, 0x4e, 0x47, 4, 5, 6]), ".png");
+    approveScene(dir, "story", replacement.file, WHEN);
+    chooseHandoverFallback(dir, "hero", "story", WHEN);
+    chooseHandoverFallback(dir, "story", "offer", WHEN);
+    release();
+    await waitSettled(dir);
+    const view = readSiteBuildView(dir);
+    assert.equal(view.verified, false);
+    assert.notEqual(readBuildRevision(dir).verified, approvedRevisionDigest(dir));
+    assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /Revision A/);
+  } finally {
+    setCompGateDeps(dir, null);
+    clearProjectBuildRunner(dir);
+    await waitSettled(dir);
+    removeTempDir(dir);
+  }
+});
+
 test("startSiteBuild uses the shared approved build path", async () => {
   const dir = tempDir("hh-027-shared-");
   const seen: string[] = [];
