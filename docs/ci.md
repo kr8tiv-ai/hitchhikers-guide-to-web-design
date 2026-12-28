@@ -8,7 +8,9 @@ These pages tell you how to run the same commands on your machine.
 
 ## ci.yml
 
-Job `unit` runs on `ubuntu-latest`, `windows-latest`, and `macos-latest` with Node.js 22. Job `pack-smoke` runs on those same three operating systems. It is a separate job so a normal unit run does not pack.
+Job `unit` runs on `ubuntu-latest`, `windows-latest`, and `macos-latest` with Node.js 22. Each operating system gets one job. That job installs dependencies once, then runs lint, typecheck, unit tests, cassette evals, and the pack smoke. `fail-fast` is off, and the job timeout is 60 minutes.
+
+CI, E2E, and Audit share one concurrency rule. A newer pull-request run cancels the older run for that pull request. A push to `main` is never cancelled.
 
 The `unit` job:
 
@@ -19,6 +21,7 @@ The `unit` job:
 5. `pnpm exec tsc -b`.
 6. `pnpm -r test` with `HH_CASSETTE=replay`.
 7. `pnpm -r run --if-present eval` with `HH_CASSETTE=replay`, so cassette evals replay once a package defines `eval`.
+8. Pack smoke: `node --experimental-strip-types --test packages/cli/test/pack-243.test.ts`.
 
 ### Local equivalent (Windows PowerShell)
 
@@ -37,11 +40,12 @@ pnpm exec tsc -b
 $env:HH_CASSETTE = "replay"
 pnpm -r test
 pnpm -r run --if-present eval
+node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
 ```
 
 ### Pack smoke
 
-Job `pack-smoke` uses the same checkout, pnpm, Node 22, and frozen install as `unit`. Its last step runs one file, and only that file:
+The pack smoke is the last step of the `unit` job. It runs one file, and only that file:
 
 ```
 node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
@@ -126,6 +130,6 @@ Use gitleaks 8.30.1 so the local scan matches CI. If `gitleaks` is not on `PATH`
 
 A hand start has to type `publish` in the confirm box. Any other word fails the confirm job before lint, tests, or the pack smoke, and npm is not called. A `v*` tag skips that refusal and continues.
 
-The CI job then runs the same lint, typecheck, `pnpm -r test`, and cassette eval as the `unit` job above, on Windows, macOS, and Linux. The pack smoke job runs the same one file as the `pack-smoke` job above. The publish job needs both. Its only publish command is `npm publish --provenance --access public`, with `working-directory: packages/cli`. Provenance uses GitHub's short-lived token (`id-token: write` on that job only). The file has no npm token.
+The CI job then runs the same lint, typecheck, `pnpm -r test`, and cassette eval as the `unit` job above, on Windows, macOS, and Linux. The pack smoke job runs the same one file as the pack smoke step above. The publish job needs both. Its only publish command is `npm publish --provenance --access public`, with `working-directory: packages/cli`. Provenance uses GitHub's short-lived token (`id-token: write` on that job only). The file has no npm token.
 
 The workflow does not create a version tag and does not open a GitHub release. Do not start it from a build session, and do not create a tag from one. The local checks are `node --experimental-strip-types --test packages/engine/test/release-workflow.test.ts` and the doctor file named in the README. Neither command publishes.

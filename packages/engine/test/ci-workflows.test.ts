@@ -62,6 +62,8 @@ test("unit workflow covers three operating systems and replays cassettes", () =>
   assert.equal(workflow.name, "CI");
   assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
   assertContentsRead(doc);
+  assertConcurrency(doc);
+  assert.deepEqual(Object.keys(workflow.jobs), ["unit"]);
 
   const unit = workflow.jobs.unit;
   assert.ok(unit, "unit job");
@@ -71,6 +73,8 @@ test("unit workflow covers three operating systems and replays cassettes", () =>
     "ubuntu-latest",
     "windows-latest",
   ]);
+  assert.equal(jobNumber(doc, "unit", "timeout-minutes"), 60);
+  assert.equal(jobFailFast(doc, "unit"), false);
 
   const runs = stepRuns(unit.steps);
   assert.ok(runs.some((run) => run.includes("core.longpaths true")));
@@ -80,6 +84,9 @@ test("unit workflow covers three operating systems and replays cassettes", () =>
   assert.ok(runs.some((run) => run.includes("pnpm exec tsc -b")));
   assert.ok(runs.some((run) => run.trim() === "pnpm -r test"));
   assert.ok(runs.some((run) => run.includes("pnpm -r run --if-present eval")));
+  assert.ok(
+    runs.some((run) => run.trim() === "node --experimental-strip-types --test packages/cli/test/pack-243.test.ts"),
+  );
   assert.equal(stepEnv(unit.steps, "Unit tests", "HH_CASSETTE"), "replay");
   assert.equal(stepEnv(unit.steps, "Evals from cassettes", "HH_CASSETTE"), "replay");
   assertPinnedUses(raw, doc);
@@ -95,6 +102,7 @@ test("e2e workflow stays on Ubuntu and does not require a package script yet", (
   assert.equal(workflow.name, "E2E");
   assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
   assertContentsRead(doc);
+  assertConcurrency(doc);
   const e2e = workflow.jobs.e2e;
   assert.ok(e2e, "e2e job");
   assert.equal(e2e["runs-on"], "ubuntu-latest");
@@ -116,6 +124,7 @@ test("audit workflow calls the prompt 156 licence audit and scans with pinned gi
   assert.equal(workflow.name, "Audit");
   assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
   assertContentsRead(doc);
+  assertConcurrency(doc);
 
   const licence = workflow.jobs.licence;
   const scan = workflow.jobs["secret-scan"];
@@ -194,6 +203,38 @@ function assertContentsRead(doc: YamlMap): void {
   assert.ok(isMap(permissions), "permissions");
   assert.deepEqual(Object.keys(permissions).sort(), ["contents"]);
   assert.equal(permissions.contents, "read");
+}
+
+function assertConcurrency(doc: YamlMap): void {
+  const concurrency = doc.concurrency;
+  assert.ok(isMap(concurrency), "concurrency");
+  assert.equal(
+    concurrency.group,
+    "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+  );
+  assert.equal(concurrency["cancel-in-progress"], "${{ github.ref != 'refs/heads/main' }}");
+}
+
+function jobNumber(doc: YamlMap, jobId: string, key: string): number {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const value = job[key];
+  if (typeof value !== "number") throw new Error(`${jobId}.${key}`);
+  return value;
+}
+
+function jobFailFast(doc: YamlMap, jobId: string): boolean {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const strategy = job.strategy;
+  if (!isMap(strategy)) throw new Error("strategy");
+  const failFast = strategy["fail-fast"];
+  if (typeof failFast !== "boolean") throw new Error("fail-fast");
+  return failFast;
 }
 
 function matrixOs(doc: YamlMap, jobId: string): string[] {

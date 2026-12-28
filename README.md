@@ -847,7 +847,7 @@ Run it once from the repo root:
 node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
 ```
 
-The CLI package test script skips this file. `pnpm --filter hitchhikers-guide test` and the root `pnpm test` do not pack. Continuous integration runs the file as the `pack-smoke` job on Windows, macOS, and Linux. The job is described in [docs/ci.md](docs/ci.md).
+The CLI package test script skips this file. `pnpm --filter hitchhikers-guide test` and the root `pnpm test` do not pack. Continuous integration runs the file as the pack smoke step of the CI job on Windows, macOS, and Linux. The job is described in [docs/ci.md](docs/ci.md).
 
 To install the same tarball yourself, still without publishing, pack into a folder that is not this clone, then install that file with npm. On Windows, from the repo root:
 
