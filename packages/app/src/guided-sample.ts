@@ -892,7 +892,7 @@ function approvedSeamClip(projectDir: string, seam: GuidedSeamView): Buffer | nu
 function sectionMarkup(section: GuidedSectionView, hero: boolean): string {
   const tweakClass = section.tweak ? ` ${section.id}-tweak` : "";
   const note = editNoteMarkup(section);
-  const image = `<img src="./${escapeHtml(section.imageRel)}" alt="${escapeHtml(`${section.title} towel still`)}" data-asset="${escapeHtml(section.id)}" onerror="this.onerror=null;this.src='./assets/fallback.png';">`;
+  const image = `<img class="section-still" src="./${escapeHtml(section.imageRel)}" alt="${escapeHtml(`${section.title} towel still`)}" data-asset="${escapeHtml(section.id)}" onerror="this.onerror=null;this.src='./assets/fallback.png';">`;
   if (hero) {
     return `<section id="hero" data-section="hero" data-hero-variant="${section.variant}" data-hero-digest="${escapeHtml(section.digest)}" class="hero-${escapeHtml(section.layout)}${tweakClass}">
       <div class="hero-layout" data-hero-layout="${escapeHtml(section.layout)}" data-hero-crop="${escapeHtml(section.crop)}" data-hero-tone="${escapeHtml(section.tone)}">

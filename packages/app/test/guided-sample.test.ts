@@ -386,6 +386,9 @@ test("clip and handover seams, named motion, reduced motion, and missing assets 
     const clipJs = readFileSync(path.join(clipDir, "dist", "site.js"), "utf8");
     assert.match(clipHtml, /<video[\s\S]*seam/);
     assert.match(clipHtml, /data-seam-kind="video"/);
+    assert.match(clipHtml, /id="shop"[\s\S]*class="section-still"/);
+    assert.match(clipHtml, /id="visit"[\s\S]*class="section-still"/);
+    assert.match(clipCss, /\.section-still \{ width: min\(100%, 28rem\)/);
     assert.match(clipHtml, /refractive-glass|Refractive Glass Wipe/);
     assert.match(clipCss, /prefers-reduced-motion/);
     assert.match(clipJs, /prefers-reduced-motion|reducedMotion/);
