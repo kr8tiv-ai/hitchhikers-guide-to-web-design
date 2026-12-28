@@ -183,3 +183,43 @@ test("the desk offers revert after a second scene approval", () => {
   assert.match(html, /Revert to previous version/);
   assert.match(html, /scene-revert/);
 });
+
+test("a compare pause shows the owner review, side-by-side pictures, and a targeted repair", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-blueprint-desk-compare-"));
+  mkdirSync(path.join(dir, ".hitchhiker", "qa"), { recursive: true });
+  writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n", "utf8");
+  writeDesignLock(dir, "quiet", "2026-12-27T12:00:00.000Z");
+  writeSectionLineup(dir, [{ id: "hero", title: "Hero", purpose: "Open" }]);
+  const uploaded = addSceneCandidateBytes(dir, "hero", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ".png");
+  approveScene(dir, "hero", uploaded.file, "2026-12-27T12:00:00.000Z");
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "queue.json"),
+    `${JSON.stringify({ items: [{ id: "003", kind: "build", status: "paused" }], pause: { at: "2026-12-28T12:00:00.000Z", after: "", reason: "comp-mismatch" } }, null, 2)}\n`,
+  );
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "qa", "blueprint-compare-003.json"),
+    `${JSON.stringify({
+      promptId: "003",
+      clean: false,
+      repairRounds: 2,
+      dimensions: { composition: "fail", spacing: "pass", typography: "pass", lighting: "pass", color: "fail", motion: "pass", responsiveness: "fail" },
+      faults: [],
+      composites: ["qa/compare/003/hero-desktop.jpg"],
+      identity: null,
+      ownerReview: "The built page does not match the locked blueprint. Failing dimensions: color, composition, responsiveness.",
+    }, null, 2)}\n`,
+  );
+  mkdirSync(path.join(dir, "qa", "compare", "003"), { recursive: true });
+  writeFileSync(path.join(dir, "qa", "compare", "003", "hero-desktop-shot.png"), Buffer.from("shot"));
+  writeFileSync(path.join(dir, "qa", "compare", "003", "hero-desktop.jpg"), Buffer.from("pair"));
+  const html = renderBlueprintDesk(dir, "token");
+  assert.match(html, /data-blueprint-compare/);
+  assert.match(html, /data-comp-mismatch/);
+  assert.match(html, /does not match the locked blueprint/);
+  assert.match(html, /data-side-by-side="hero"/);
+  assert.match(html, /Approved blueprint/);
+  assert.match(html, /Built section/);
+  assert.match(html, /Repair this section/);
+  assert.match(html, /blueprint-section-repair/);
+  assert.match(html, /composition/);
+});

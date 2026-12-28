@@ -29,6 +29,7 @@ export interface ComparePicture {
   shotWidth: number;
   leftInk: number;
   rightInk: number;
+  identityDelta?: number;
 }
 
 export interface ShootRequest {
@@ -37,6 +38,19 @@ export interface ShootRequest {
   fullPage: boolean;
   out: string;
   timeoutMs: number;
+  sectionId?: string;
+}
+
+export interface LiveTextRequest {
+  url: string;
+  timeoutMs: number;
+  sectionId?: string;
+}
+
+export interface LiveTextReport {
+  hasLiveText: boolean;
+  bakedOnly: boolean;
+  sample: string;
 }
 
 export interface MotionRecordRequest {
@@ -51,10 +65,12 @@ export interface MotionRecordRequest {
 interface MeasureInput {
   shot: string;
   comp: string;
+  identityPalette?: string[];
 }
 
 interface MeasureOutput extends ComparePicture {
   jpeg: string;
+  identityDelta?: number;
 }
 
 const relay = new Function(
@@ -306,7 +322,31 @@ const MEASURE_SOURCE = `return (async () => {
   const shotGrid = gridOf(shot);
   const compGrid = gridOf(comp);
   const layout = layoutScore(compGrid.luma, shotGrid.luma);
-  const palette = meanDelta(paletteOf(compGrid.color), paletteOf(shotGrid.color));
+  const shotPalette = paletteOf(shotGrid.color);
+  const palette = meanDelta(paletteOf(compGrid.color), shotPalette);
+  function hexLab(hex) {
+    const raw = String(hex || "").replace("#", "");
+    const full = raw.length === 3 ? raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2] : raw.slice(0, 6);
+    if (full.length !== 6) return null;
+    return srgbToLab(parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16));
+  }
+  let identityDelta = 0;
+  const identity = Array.isArray(input.identityPalette) ? input.identityPalette : [];
+  if (identity.length > 0) {
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < identity.length; i++) {
+      const lab = hexLab(identity[i]);
+      if (lab === null) continue;
+      let best = Infinity;
+      for (let j = 0; j < shotPalette.length; j++) best = Math.min(best, deltaE(lab, shotPalette[j]));
+      if (best < Infinity) {
+        sum += best;
+        n += 1;
+      }
+    }
+    identityDelta = n === 0 ? 0 : sum / n;
+  }
   const compEdge = edgeBands(compGrid.luma);
   const shotEdge = edgeBands(shotGrid.luma);
   const edge = compEdge.map(function (value, index) { return Math.abs(value - shotEdge[index]); });
@@ -351,6 +391,7 @@ const MEASURE_SOURCE = `return (async () => {
   return {
     layout: layout,
     palette: palette,
+    identityDelta: identityDelta,
     edge: edge,
     width: canvas.width,
     height: canvas.height,
@@ -578,7 +619,13 @@ function readMeasure(value: unknown): MeasureOutput {
     numbers[field] = item;
   }
   if (typeof record.jpeg !== "string" || record.jpeg === "") throw new Error("The compare did not return a picture.");
-  return { ...numbers, edge: edges, jpeg: record.jpeg };
+  const identityDelta = record.identityDelta;
+  return {
+    ...numbers,
+    edge: edges,
+    jpeg: record.jpeg,
+    ...(typeof identityDelta === "number" && Number.isFinite(identityDelta) ? { identityDelta } : {}),
+  };
 }
 
 /** Labelled COMP / BUILD composite plus coarse layout, palette, and edge scores. */
@@ -587,6 +634,7 @@ export async function compareToComp(input: {
   comp: string;
   view: string;
   out: string;
+  identityPalette?: readonly string[];
 }): Promise<ComparePicture> {
   const shotBytes = await readFile(input.shot);
   const compBytes = await readFile(input.comp);
@@ -602,6 +650,7 @@ export async function compareToComp(input: {
         shot: dataUrl(input.shot, shotBytes),
         comp: dataUrl(input.comp, compBytes),
         view: input.view,
+        ...(input.identityPalette === undefined ? {} : { identityPalette: [...input.identityPalette] }),
       } satisfies MeasureInput & { view: string },
     });
     const measured = readMeasure(raw);
@@ -616,6 +665,7 @@ export async function compareToComp(input: {
       shotWidth: measured.shotWidth,
       leftInk: measured.leftInk,
       rightInk: measured.rightInk,
+      ...(measured.identityDelta === undefined ? {} : { identityDelta: measured.identityDelta }),
     };
   } finally {
     await pageClose(browser);
@@ -651,14 +701,42 @@ export async function shootBuiltView(req: ShootRequest): Promise<{ width: number
     await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
     await page.evaluate(relay, { source: WAIT_SOURCE, input: Date.now() + req.timeoutMs });
     await mkdir(path.dirname(req.out), { recursive: true });
-    const bytes = await page.screenshot({
-      path: req.out,
-      fullPage: req.fullPage,
-      type: "png",
-      animations: "disabled",
-      timeout: req.timeoutMs,
-    });
-    const size = pngSize(Buffer.from(bytes));
+    const sectionId = req.sectionId?.trim() ?? "";
+    let bytes: Buffer;
+    if (sectionId !== "") {
+      const locator = page.locator(`#${cssEscape(sectionId)}, [data-section="${cssEscape(sectionId)}"], section[id="${cssEscape(sectionId)}"]`).first();
+      if ((await locator.count()) > 0) {
+        bytes = Buffer.from(
+          await locator.screenshot({
+            path: req.out,
+            type: "png",
+            animations: "disabled",
+            timeout: req.timeoutMs,
+          }),
+        );
+      } else {
+        bytes = Buffer.from(
+          await page.screenshot({
+            path: req.out,
+            fullPage: req.fullPage,
+            type: "png",
+            animations: "disabled",
+            timeout: req.timeoutMs,
+          }),
+        );
+      }
+    } else {
+      bytes = Buffer.from(
+        await page.screenshot({
+          path: req.out,
+          fullPage: req.fullPage,
+          type: "png",
+          animations: "disabled",
+          timeout: req.timeoutMs,
+        }),
+      );
+    }
+    const size = pngSize(bytes);
     return { width: size.width, height: size.height, file: req.out };
   } finally {
     await context.close().catch(() => undefined);
@@ -671,6 +749,69 @@ const scroll = new Function("arg", SCROLL_SOURCE) as (arg: {
   band: { y: number; height: number } | null;
   longHeight: number;
 }) => Promise<void>;
+
+function cssEscape(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+const LIVE_TEXT_SOURCE = `return (() => {
+  const root = arg.sectionId
+    ? document.querySelector("#" + CSS.escape(arg.sectionId) + ", [data-section='" + arg.sectionId.replace(/'/g, "") + "'], section[id='" + arg.sectionId.replace(/'/g, "") + "']") || document.body
+    : document.body;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let sample = "";
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const parent = node.parentElement;
+    if (!parent) continue;
+    const tag = parent.tagName;
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") continue;
+    const text = (node.textContent || "").replace(/\\s+/g, " ").trim();
+    if (text !== "") {
+      sample = text.slice(0, 80);
+      break;
+    }
+  }
+  const images = root.querySelectorAll("img");
+  let baked = 0;
+  for (let i = 0; i < images.length; i++) {
+    const alt = (images[i].getAttribute("alt") || "").trim();
+    if (alt.length >= 8) baked += 1;
+  }
+  return { hasLiveText: sample !== "", bakedOnly: sample === "" && baked > 0, sample: sample };
+})();`;
+
+const liveText = new Function("arg", LIVE_TEXT_SOURCE) as (arg: { sectionId: string }) => {
+  hasLiveText: boolean;
+  bakedOnly: boolean;
+  sample: string;
+};
+
+/** Live HTML text in the section. Words baked into an image do not count. */
+export async function inspectLiveText(req: LiveTextRequest): Promise<LiveTextReport> {
+  assertNotDesk(req.url);
+  const held = await borrowBrowser();
+  const browser = held.browser;
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(req.timeoutMs);
+    await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+    await page.evaluate(relay, { source: WAIT_SOURCE, input: Date.now() + req.timeoutMs });
+    const raw = await page.evaluate(liveText, { sectionId: req.sectionId?.trim() ?? "" });
+    return {
+      hasLiveText: raw.hasLiveText === true,
+      bakedOnly: raw.bakedOnly === true,
+      sample: typeof raw.sample === "string" ? raw.sample : "",
+    };
+  } finally {
+    await context.close().catch(() => undefined);
+    await releaseBrowser(browser, held.owned);
+  }
+}
 
 /** 1280 by 720 scroll through the section, matching the motion clip length. */
 export async function recordSectionMotion(req: MotionRecordRequest): Promise<{ video: string }> {

@@ -151,6 +151,8 @@ import {
   setTransitionMotionStyle,
   tweakBlueprintScene,
   upsertLineupSection,
+  recordSectionRepair,
+  confirmTasteRule,
 } from "@hitchhiker/engine";
 import {
   ANSWER_HINT,
@@ -2156,6 +2158,7 @@ async function handleApproveForm(
   let direction = "";
   let lineupTitle = "";
   let lineupPurpose = "";
+  let compareDimension = "";
   let momentIds: string[] = [];
   if (mime === "application/json") {
     try {
@@ -2183,6 +2186,7 @@ async function handleApproveForm(
         if (typeof body.direction === "string") direction = body.direction;
         if (typeof body.title === "string") lineupTitle = body.title;
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
+        if (typeof body.dimension === "string") compareDimension = body.dimension;
         confirmSpend = body.confirm === true || body.confirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
         momentIds = momentList(body.moment);
@@ -2215,6 +2219,7 @@ async function handleApproveForm(
     direction = params.get("direction") ?? "";
     lineupTitle = params.get("title") ?? "";
     lineupPurpose = params.get("purpose") ?? "";
+    compareDimension = params.get("dimension") ?? "";
     confirmSpend = params.get("confirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
     momentIds = params.getAll("moment");
@@ -2466,7 +2471,9 @@ async function handleApproveForm(
       action === "transition-fallback" ||
       action === "blueprint-layers" ||
       action === "blueprint-export" ||
-      action === "blueprint-build"
+      action === "blueprint-build" ||
+      action === "blueprint-section-repair" ||
+      action === "learn-taste-confirm"
     ) {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
       try {
@@ -2595,6 +2602,14 @@ async function handleApproveForm(
         } else if (action === "blueprint-export") {
           exportBlueprintSpec(projectDir);
           installBlueprintBuildQueue(projectDir);
+        } else if (action === "blueprint-section-repair") {
+          recordSectionRepair(projectDir, {
+            sectionId,
+            dimension: compareDimension,
+            note: changes,
+          });
+        } else if (action === "learn-taste-confirm") {
+          confirmTasteRule(projectDir, confirmSpend);
         } else {
           exportBlueprintSpec(projectDir);
           installBlueprintBuildQueue(projectDir);

@@ -240,6 +240,7 @@ test("compare floors fill in when design only sets the reference count", () => {
   assert.equal(parsed.design.compare.paletteMax, 18);
   assert.equal(parsed.design.compare.edgeMax, 0.45);
   assert.equal(parsed.design.compare.rounds, 2);
+  assert.equal(parsed.design.compare.maxRepairRounds, 2);
   assert.equal(parsed.design.compare.motionBlocking, false);
   assert.throws(() => parseConfig({ design: { compare: { nope: true } } }), ConfigError);
 });

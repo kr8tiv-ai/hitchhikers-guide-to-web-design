@@ -600,3 +600,176 @@ function dedupeFamilies(values: readonly string[]): string[] {
   }
   return out;
 }
+
+/**
+ * Tiered anti-slop gates.
+ * Adapted from Hallmark (Nutlope / Together AI, MIT) and Impeccable
+ * (Paul Bakaus, Apache-2.0). Floor never waives. Reflex waives only with a
+ * page-specific written reason. Finish is advisory.
+ */
+export type SlopTier = "floor" | "reflex" | "finish";
+
+export interface ReflexWaiver {
+  rule: string;
+  sectionId: string;
+  reason: string;
+}
+
+export interface TieredSlopHit {
+  tell: string;
+  tier: SlopTier;
+  detail: string;
+  waived: boolean;
+}
+
+export interface TieredSlopInput {
+  html: string;
+  css: string;
+  sectionId?: string;
+  waivers?: readonly ReflexWaiver[];
+}
+
+export interface TieredSlopResult {
+  pass: boolean;
+  hits: readonly TieredSlopHit[];
+}
+
+const FLOOR_TELLS = new Set([
+  "baked-text",
+  "invisible-until-js",
+  "occluded-text",
+  "empty-gradient-box",
+]);
+
+const REFLEX_TELLS = new Set([
+  "eyebrow-kicker",
+  "tiny-tracked-uppercase",
+  "nested-cards",
+  "single-sided-accent",
+  "icon-tile-heading",
+  "dark-glow-halo",
+  "cream-serif-terracotta",
+  "fake-browser-chrome",
+  "transition-all",
+  "bounce-easing",
+  "grey-on-colour",
+  "cramped-padding",
+  "heading-too-close",
+]);
+
+function waiverFor(rule: string, input: TieredSlopInput): boolean {
+  const sectionId = input.sectionId ?? "";
+  for (const waiver of input.waivers ?? []) {
+    if (waiver.rule !== rule) continue;
+    if (waiver.reason.trim() === "") continue;
+    if (sectionId !== "" && waiver.sectionId !== "" && waiver.sectionId !== sectionId) continue;
+    return true;
+  }
+  return false;
+}
+
+function pushTiered(hits: TieredSlopHit[], tell: string, detail: string, input: TieredSlopInput): void {
+  const tier: SlopTier = FLOOR_TELLS.has(tell) ? "floor" : REFLEX_TELLS.has(tell) ? "reflex" : "finish";
+  const waived = tier === "reflex" && waiverFor(tell, input);
+  hits.push({ tell, tier, detail, waived });
+}
+
+function visibleText(html: string): string {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Floor, Reflex, and Finish tells on built HTML and CSS.
+ * Copy lint stays in `lintSlop`. Cluster chrome stays in `judgeAiCluster`.
+ */
+export function judgeTieredSlop(input: TieredSlopInput): TieredSlopResult {
+  const hits: TieredSlopHit[] = [];
+  const html = input.html;
+  const css = `${input.css}\n${embeddedCss(html)}`;
+  const text = visibleText(html);
+
+  if (/<img\b[^>]*(?:alt|aria-label)\s*=\s*["'][^"']{8,}["'][^>]*>/i.test(html) && text.length < 8) {
+    pushTiered(hits, "baked-text", "Words appear only inside an image.", input);
+  }
+  if (
+    /(?:visibility\s*:\s*hidden|opacity\s*:\s*0|display\s*:\s*none)/i.test(css) &&
+    /(?:DOMContentLoaded|addEventListener\(\s*["']load["']|classList\.remove\(\s*["'](?:hidden|invisible))/i.test(html)
+  ) {
+    pushTiered(hits, "invisible-until-js", "Content stays invisible until JavaScript runs.", input);
+  }
+  if (/overflow\s*:\s*hidden/i.test(css) && /(?:position\s*:\s*absolute|z-index\s*:\s*[1-9])/i.test(css) && /<(?:h1|h2|p)\b/i.test(html)) {
+    if (/<(?:div|span)[^>]*(?:overlay|scrim|badge)[^>]*>/i.test(html)) {
+      pushTiered(hits, "occluded-text", "Text is covered by another layer.", input);
+    }
+  }
+  if (
+    /(?:linear|radial|conic)-gradient\(/i.test(css) &&
+    /<(?:div|section)[^>]*(?:hero|media|photo|image)[^>]*>\s*<\/(?:div|section)>/i.test(html)
+  ) {
+    pushTiered(hits, "empty-gradient-box", "An empty gradient box sits where an image belongs.", input);
+  }
+
+  if (/<(?:p|span|div)[^>]*(?:eyebrow|kicker|overline)[^>]*>[\s\S]{0,80}<\/(?:p|span|div)>\s*<h[1-3]\b/i.test(html)) {
+    pushTiered(hits, "eyebrow-kicker", "An eyebrow or kicker label sits above the heading.", input);
+  }
+  if (/letter-spacing\s*:\s*(?:0\.[1-9]\d*|[1-9]\d*(?:\.\d+)?)(?:em|px)/i.test(css) && /text-transform\s*:\s*uppercase/i.test(css) && /font-size\s*:\s*(?:0\.\d+|1[0-2](?:\.\d+)?)(?:px|rem)/i.test(css)) {
+    pushTiered(hits, "tiny-tracked-uppercase", "A tiny wide-tracked uppercase label is present.", input);
+  }
+  if (/class\s*=\s*["'][^"']*\bcard\b[^"']*["'][^>]*>[\s\S]{0,400}class\s*=\s*["'][^"']*\bcard\b/i.test(html)) {
+    pushTiered(hits, "nested-cards", "A card is nested inside another card.", input);
+  }
+  if (/border-(?:left|right)\s*:\s*[^;]*(?:solid|#[0-9a-f]{3,8})/i.test(css) && /\bcard\b/i.test(html)) {
+    pushTiered(hits, "single-sided-accent", "A card uses a single-sided accent border.", input);
+  }
+  if (/<(?:div|span)[^>]*(?:icon-tile|icon-box|feature-icon)[^>]*>[\s\S]{0,120}<\/(?:div|span)>\s*<h[1-3]\b/i.test(html)) {
+    pushTiered(hits, "icon-tile-heading", "An icon tile sits above the heading.", input);
+  }
+  if (/radial-gradient\([^)]*(?:rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+|#[0-9a-f]{3,8})/i.test(css) && /(?:glow|halo|blur\()/i.test(css)) {
+    pushTiered(hits, "dark-glow-halo", "A dark glow or radial halo is present.", input);
+  }
+  if (
+    /(?:#f[4-9a-f]{5}|#f4f1ea|#f6f3ee|cream)/i.test(css) &&
+    /font-family\s*:[^;]*(?:serif|georgia|garamond|playfair)/i.test(css) &&
+    /(?:#c4[0-6][0-9a-f]{3}|terracotta|#c46b4a)/i.test(css)
+  ) {
+    pushTiered(hits, "cream-serif-terracotta", "The cream, serif, and terracotta safe default is present.", input);
+  }
+  if (/(?:browser-chrome|fake-browser|traffic-lights|window-dots)/i.test(html) || /(?:browser-chrome|fake-browser)/i.test(css)) {
+    pushTiered(hits, "fake-browser-chrome", "Fake browser chrome is present.", input);
+  }
+  if (/transition\s*:\s*all\b/i.test(css)) {
+    pushTiered(hits, "transition-all", "A transition uses `all`.", input);
+  }
+  if (/cubic-bezier\(\s*0\. *[68]|bounce|elastic/i.test(css)) {
+    pushTiered(hits, "bounce-easing", "Bounce or elastic easing is present.", input);
+  }
+  if (/color\s*:\s*(?:#9[0-9a-f]{5}|#a[0-9a-f]{5}|grey|gray|rgb\(\s*1[2-6]\d)/i.test(css) && /background(?:-color)?\s*:\s*(?!#fff|#ffffff|white|transparent)/i.test(css)) {
+    pushTiered(hits, "grey-on-colour", "Grey text sits on a coloured background.", input);
+  }
+  if (/padding\s*:\s*(?:[0-4](?:\.\d+)?px|0\.[0-4]rem)/i.test(css)) {
+    pushTiered(hits, "cramped-padding", "Padding is cramped.", input);
+  }
+  if (/h[1-3][^{]*\{[^}]*margin-top\s*:\s*(?:0|[0-4]px)/i.test(css) && /p[^{]*\{[^}]*margin-top\s*:\s*(?:1[2-9]|[2-9]\d)px/i.test(css)) {
+    pushTiered(hits, "heading-too-close", "A heading sits closer to previous content than to its own body.", input);
+  }
+
+  if (/\w\s+·\s+\w/.test(text) || /\w\s+&middot;\s+\w/i.test(html)) {
+    pushTiered(hits, "middot-meta", "Meta strings are joined with middots.", input);
+  }
+  if (/<(?:a|button)\b[^>]*>[^<]*[→➜➔⟶>]\s*<\/(?:a|button)>/i.test(html) || /<(?:a|button)\b[^>]*>[^<]*\s→/i.test(html)) {
+    pushTiered(hits, "arrow-button", "An arrow is glued to the button text.", input);
+  }
+
+  const blocking = hits.filter((hit) => !hit.waived && (hit.tier === "floor" || hit.tier === "reflex"));
+  return { pass: blocking.length === 0, hits };
+}
+
+/** True when a compare fault only asks the build to copy a slop tell from the blueprint. */
+export function isComplianceSlopFault(text: string): boolean {
+  return /eyebrow|kicker|glassmorphism|violet halo|purple halo|fake browser|icon tile|middot/i.test(text);
+}

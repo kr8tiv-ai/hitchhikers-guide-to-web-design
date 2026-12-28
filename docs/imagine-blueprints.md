@@ -14,6 +14,7 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 6. Pick one clip, change the motion words and redraw, swap a scene, revert a seam, or lock a designed handover.
 7. Optional: open Production layers on an approved scene to turn on glass, a shader with a CSS fallback, an ambient clip, or a GLB. Blueprint pictures stay visual truth.
 8. Export `spec/`. Grok Build reads `SPEC.md`, `DESIGN.md`, `STACK.md`, `LAYERS.md`, and the numbered prompts. Each prompt names the exact locked files, the visual identity, and the layer split. A miss is a redo of that prompt. Unchanged inputs skip a second export.
+9. After a section is built, the compare gate scores the locked scene at 1440×900 and 390×844, checks live HTML text, colour against the blueprint and `visual-identity.json`, and motion against the locked seam clip. A miss repairs only that section, at most `design.compare.maxRepairRounds` times (default 2). Still off, the queue pauses with reason `comp-mismatch` and the desk shows the side-by-side pictures for owner review.
 
 ## Files
 
@@ -21,7 +22,8 @@ Page sketches in [imagine-first.md](imagine-first.md) stay as they are. This pat
 |---|---|
 | `sections.md` | Ordered section lineup. |
 | `references/` | Owner pictures and `index.json` roles. |
-| `.hitchhiker/blueprints.json` | Candidates, notes, approvals, approval history, stale flags, the saved mode, and Transition Motion Style. |
+| `.hitchhiker/blueprints.json` | Candidates, notes, approvals, approval history, stale flags, the saved mode, Transition Motion Style, and Reflex waiver reasons. |
+| `.hitchhiker/qa/blueprint-compare-<promptId>.json` | Seven-dimension compare report, faults, composites, and the owner-review summary. |
 | `.hitchhiker/visual-identity.json` | Palette, lighting, materials, camera, motion, texture, and contrast from the locked hero. |
 | `.hitchhiker/blueprint-cache.json` | Content hashes for scenes, seams, motion clips, and the export. |
 | `.hitchhiker/blueprint-layers.json` | Per-section production layers and per-seam motion plans. |

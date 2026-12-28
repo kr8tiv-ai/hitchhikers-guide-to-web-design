@@ -231,6 +231,7 @@ export {
   plannedBlueprintOutputs,
   preflightBlueprintPlan,
   readBlueprints,
+  recordReflexWaiver,
   recordSceneCandidates,
   recordSeamCandidates,
   revertSceneApproval,
@@ -710,14 +711,28 @@ export type {
   StoredCompApproval,
 } from "./spec/comps.ts";
 export {
+  readBlueprintCompareReport,
   runCompGate,
 } from "./spec/comp-gate.ts";
 export type {
+  BlueprintCompareReport,
+  CompDimension,
   CompFault,
   CompFixTurn,
   CompGateDeps,
   CompGateResult,
 } from "./spec/comp-gate.ts";
+export { reviewHeroFreshEyes, writeHeroReview, readHeroReview, HERO_REVIEW_REL } from "./spec/hero-review.ts";
+export type { HeroReview, HeroReviewFinding, HeroReviewRequest } from "./spec/hero-review.ts";
+export {
+  confirmTasteRule,
+  offerTasteRule,
+  readPendingTasteRule,
+  recordSectionRepair,
+  LEARN_TASTE_PENDING_REL,
+  SECTION_REPAIR_REL,
+} from "./spec/learn-taste.ts";
+export type { PendingTasteRule, TasteCorrection } from "./spec/learn-taste.ts";
 export { isCompCompareCloseReason } from "./spec/visible-copy.ts";
 export {
   BUILD_EFFORT,

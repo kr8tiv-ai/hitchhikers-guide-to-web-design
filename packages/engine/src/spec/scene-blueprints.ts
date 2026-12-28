@@ -111,6 +111,12 @@ export interface SeamState {
   motion?: SeamMotionOverride;
 }
 
+export interface ReflexWaiverRecord {
+  rule: string;
+  sectionId: string;
+  reason: string;
+}
+
 export interface BlueprintFile {
   version: 1;
   sceneOptions: number;
@@ -121,6 +127,8 @@ export interface BlueprintFile {
   transitionMotion: TransitionMotionStyle;
   sections: SceneSectionState[];
   seams: SeamState[];
+  /** Page-specific written reasons that waive a Reflex anti-slop tell. */
+  reflexWaivers?: ReflexWaiverRecord[];
 }
 
 export type BlueprintStage = "describe" | "imagine" | "approve" | "build" | "preview";
@@ -1038,6 +1046,7 @@ function emptyBlueprints(): BlueprintFile {
     transitionMotion: { ...DEFAULT_TRANSITION_MOTION },
     sections: [],
     seams: [],
+    reflexWaivers: [],
   };
 }
 
@@ -1062,7 +1071,33 @@ function parseBlueprints(raw: unknown): BlueprintFile {
     transitionMotion: parseTransitionMotion(raw.transitionMotion),
     sections,
     seams,
+    reflexWaivers: parseReflexWaivers(raw.reflexWaivers),
   };
+}
+
+function parseReflexWaivers(value: unknown): ReflexWaiverRecord[] {
+  if (!Array.isArray(value)) return [];
+  const rows: ReflexWaiverRecord[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    if (typeof item.rule !== "string" || typeof item.sectionId !== "string" || typeof item.reason !== "string") continue;
+    if (item.rule.trim() === "" || item.reason.trim() === "") continue;
+    rows.push({ rule: item.rule.trim(), sectionId: item.sectionId.trim(), reason: item.reason.trim() });
+  }
+  return rows;
+}
+
+/** Record a page-specific written reason that waives one Reflex tell. */
+export function recordReflexWaiver(projectDir: string, waiver: ReflexWaiverRecord): BlueprintFile {
+  if (waiver.reason.trim() === "") throw new BlueprintError("Write the reason before waiving a Reflex check.");
+  const doc = readBlueprints(projectDir);
+  const next = [...(doc.reflexWaivers ?? [])].filter(
+    (item) => !(item.rule === waiver.rule && item.sectionId === waiver.sectionId),
+  );
+  next.push({ rule: waiver.rule.trim(), sectionId: waiver.sectionId.trim(), reason: waiver.reason.trim() });
+  doc.reflexWaivers = next;
+  writeBlueprints(projectDir, doc);
+  return doc;
 }
 
 function parseMode(value: unknown, explore: boolean): BlueprintMode {

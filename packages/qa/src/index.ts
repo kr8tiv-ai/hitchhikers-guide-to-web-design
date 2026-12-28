@@ -118,8 +118,19 @@ export type {
   ReducedSample,
   TierZeroStill,
 } from "./reduced-motion.ts";
-export { AI_CLUSTER_VISION_KEYS, judgeAiCluster, lintSlop } from "./antislop.ts";
-export type { AiClusterHit, AiClusterInput, AiClusterResult, AiClusterVisionKey, SlopHit } from "./antislop.ts";
+export { AI_CLUSTER_VISION_KEYS, isComplianceSlopFault, judgeAiCluster, judgeTieredSlop, lintSlop } from "./antislop.ts";
+export type {
+  AiClusterHit,
+  AiClusterInput,
+  AiClusterResult,
+  AiClusterVisionKey,
+  ReflexWaiver,
+  SlopHit,
+  SlopTier,
+  TieredSlopHit,
+  TieredSlopInput,
+  TieredSlopResult,
+} from "./antislop.ts";
 export { rankBeautyIssues } from "./beauty-gate.ts";
 export type { RankedBeautyIssue } from "./beauty-gate.ts";
 export {
@@ -277,6 +288,11 @@ export type {
   RunCdpAssertionsInput,
 } from "./cdp-runner.ts";
 export { checkVariantStructure } from "@hitchhiker/engine";
-export { compareToComp, chromiumReady, runCompGate } from "./comp-compare.ts";
+export {
+  compareToComp,
+  chromiumReady,
+  inspectLiveText,
+  runCompGate,
+} from "./comp-compare.ts";
 export { probeVariantStructure, structureProbeExpression } from "./variant-structure-probe.ts";
 export type { ProbeVariantStructureInput, StructureDomReading } from "./variant-structure-probe.ts";
