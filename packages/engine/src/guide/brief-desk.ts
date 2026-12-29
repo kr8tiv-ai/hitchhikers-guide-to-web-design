@@ -32,7 +32,8 @@ import { approveComp, compsWaiting } from "../spec/comps.ts";
 import { PlanCoverageError } from "../spec/plan-coverage.ts";
 import { markChatSiteBuild, writeChatDesignTokens } from "./chat-site-build.ts";
 import { writeDesignLock } from "../spec/design-lock.ts";
-import { writeApprovedBuildInputs } from "./approved-build-inputs.ts";
+import { readFlowBuildJob, writeApprovedBuildInputs, writeFlowBuildJob } from "./approved-build-inputs.ts";
+import { readSectionFlow } from "../spec/section-design-flow.ts";
 import {
   assertSiteBuildReady,
   BuildRunnerMissingError,
@@ -405,6 +406,9 @@ function buildHasStarted(projectDir: string, nextAction: string): boolean {
   const hitch = path.join(projectDir, ".hitchhiker");
   if (existsSync(path.join(hitch, "queue.json"))) return true;
   if (existsSync(path.join(hitch, "build-run.json"))) return true;
+  if (existsSync(path.join(hitch, "chat-site-build.json")) && nextAction.trim() === "The build is started.") {
+    return false;
+  }
   return nextAction.trim() === "The build is started.";
 }
 
@@ -522,7 +526,13 @@ async function runStartBuild(projectDir: string): Promise<BriefDeskView> {
   const current = readBriefDesk(projectDir);
   const { isBlueprintProject } = await import("../spec/build-revision.ts");
   const blueprint = isBlueprintProject(projectDir);
-  if (current.buildStarted && !blueprint) return current;
+  if (current.buildStarted && !blueprint) {
+    const run = readBuildRun(projectDir);
+    const chatStuck =
+      existsSync(path.join(projectDir, ".hitchhiker", "chat-site-build.json")) &&
+      (run === null || run.status === "failed" || run.status === "interrupted");
+    if (!chatStuck) return current;
+  }
   const file = readPending(projectDir);
   if (file.draft === null || file.planApproved !== true) {
     throw new Error("Approve the plan before the build.");
@@ -600,22 +610,77 @@ export function ensureChatBrief(projectDir: string): void {
 }
 
 export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskView> {
-  ensureChatBrief(projectDir);
-  const ready = readBriefDesk(projectDir);
-  if (ready.planApproved !== true) await approveSitePlan(projectDir);
-  markChatSiteBuild(projectDir);
-  writeApprovedBuildInputs(projectDir);
-  ensureChatReferences(projectDir);
-  writeChatDesignTokens(projectDir);
-  writeDesignLock(projectDir, "chat-flow");
-  approveChatDesignStages(projectDir);
-  const run = readBuildRun(projectDir);
-  if (run !== null && (run.status === "failed" || run.status === "interrupted")) {
-    await markChatPromptFailed(projectDir, run.promptId);
-    await retrySiteBuild(projectDir, run.promptId);
+  try {
+    ensureChatBrief(projectDir);
+    const ready = readBriefDesk(projectDir);
+    if (ready.planApproved !== true) await approveSitePlan(projectDir);
+    markChatSiteBuild(projectDir);
+    writeApprovedBuildInputs(projectDir);
+    ensureChatReferences(projectDir);
+    copyChatFlowReferences(projectDir);
+    writeChatDesignTokens(projectDir);
+    writeDesignLock(projectDir, "chat-flow");
+    approveChatDesignStages(projectDir);
+    const run = readBuildRun(projectDir);
+    if (run !== null && (run.status === "failed" || run.status === "interrupted")) {
+      await markChatPromptFailed(projectDir, run.promptId);
+      await retrySiteBuild(projectDir, run.promptId);
+      return readBriefDesk(projectDir);
+    }
+    const started = await startSiteBuild(projectDir);
+    if (started.buildStarted !== true && started.error.trim() !== "") {
+      recordChatStartFailure(projectDir, started.error);
+    }
     return readBriefDesk(projectDir);
+  } catch (error) {
+    recordChatStartFailure(projectDir, error);
+    throw error;
   }
-  return startSiteBuild(projectDir);
+}
+
+function copyChatFlowReferences(projectDir: string): void {
+  const dest = path.join(projectDir, "reference", "flow");
+  mkdirSync(dest, { recursive: true });
+  const flow = readSectionFlow(projectDir);
+  for (const pick of flow.picks) {
+    for (const ext of ["png", "jpg", "jpeg", "webp"]) {
+      const source = path.join(projectDir, ".hitchhiker", "section-design", `${pick.optionId}.${ext}`);
+      if (!existsSync(source)) continue;
+      copyFileSync(source, path.join(dest, `chosen-${pick.sectionId}-${pick.optionId}.${ext}`));
+      break;
+    }
+  }
+}
+
+function recordChatStartFailure(projectDir: string, error: unknown): void {
+  const raw = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  const message = plainChatStartError(raw);
+  const pending = readPending(projectDir);
+  writePending(projectDir, {
+    status: pending.draft === null ? pending.status : "approved",
+    draft: pending.draft,
+    buildStarted: false,
+    planApproved: pending.planApproved === true,
+    error: message,
+    note: pending.note ?? "",
+    fallback: pending.fallback === true,
+  });
+  const job = readFlowBuildJob(projectDir);
+  writeFlowBuildJob(projectDir, {
+    jobId: "",
+    revision: job?.revision ?? "",
+    preview: job?.preview ?? "",
+    error: message,
+  });
+}
+
+function plainChatStartError(message: string): string {
+  if (message === "") return "The site build could not start. Press Build again.";
+  if (/tap targets|type scale|safe-area|viewport-fit|44px/i.test(message)) {
+    return "The site build could not start. Press Build again.";
+  }
+  if (/Run hh doctor\./.test(message)) return message.replace(/\s*Run hh doctor\./g, "").trim() || "The site build could not start. Press Build again.";
+  return message;
 }
 
 async function markChatPromptFailed(projectDir: string, promptId: string): Promise<void> {

@@ -19,6 +19,7 @@ import {
   readBriefDesk,
   readDirectionDeal,
   readSectionFlow,
+  readyForBuild,
   readSiteBrief,
   saveDirectionDeal,
   savedLogoFile,
@@ -41,9 +42,12 @@ export async function prepareFlowBuild(projectDir: string): Promise<void> {
   const markdown = readSiteBrief(projectDir) ?? brief.markdown;
   if (markdown.trim() === "") throw new Error("The Site Brief is not ready.");
   copyFlowImages(projectDir);
-  ensureDirection(projectDir);
+  const flow = readSectionFlow(projectDir);
+  const chatReady = readyForBuild(flow);
+  if (!chatReady) ensureDirection(projectDir);
   approveStages(projectDir, markdown);
   approveWaitingComps(projectDir);
+  if (chatReady) return;
   const gate = designReadyForBuild(projectDir, markdown);
   if (!gate.ok) throw new Error(gate.reason);
 }

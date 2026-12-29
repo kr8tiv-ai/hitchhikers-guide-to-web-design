@@ -9,9 +9,11 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { contrastRatio } from "../brand/kit-from-interview.ts";
 import { TYPE_LIBRARY } from "../brand/type-library.ts";
 import { packagedPackage } from "../packaged-dir.ts";
 import { writeDesignExports } from "../spec/design-export.ts";
+import { readDesignLock, writeDesignLock } from "../spec/design-lock.ts";
 import { lintDesignMd } from "../spec/design-md-lint.ts";
 import { writeChosenSitemap } from "../spec/design-stages.ts";
 import { planFromBrief, type BriefAnswer } from "../spec/brief-plan.ts";
@@ -209,6 +211,9 @@ export function writeChatDesignTokens(projectDir: string): ChatPalette {
   if (lintDesignMd(markdown).ok) writeDesignExports(projectDir, markdown);
   else writeTokenExports(projectDir, display, body, palette);
   writeBrandFamilies(projectDir, display, body, palette);
+  patchBaseLayout(projectDir);
+  const lock = readDesignLock(projectDir);
+  if (lock !== null) writeDesignLock(projectDir, lock.pickedId === "" ? "chat-flow" : lock.pickedId);
   return palette;
 }
 
@@ -326,11 +331,33 @@ export function chatCloseFindings(projectDir: string, promptId: string, files: r
     const text = readFileSync(abs, "utf8");
     if (/\b(lorem ipsum|TODO|placeholder copy)\b/i.test(text)) findings.push(`${rel} still has placeholder copy.`);
   }
+  if (step?.kind === "shell" || step?.kind === "quality" || step?.kind === "check") {
+    findings.push(...chatShellFindings(projectDir));
+  }
   if (step?.kind === "check") {
     for (const section of inputs.sections) {
       const component = path.join(projectDir, "src", "components", `Section${pascal(section.id)}.astro`);
       if (!existsSync(component)) findings.push(`Section ${sectionLabel(section)} is missing.`);
     }
+    if (!existsSync(path.join(projectDir, "dist", "index.html"))) {
+      findings.push("dist/index.html is missing. Build the site before this check closes.");
+    }
+  }
+  return findings;
+}
+
+function chatShellFindings(projectDir: string): string[] {
+  const findings: string[] = [];
+  const layout = path.join(projectDir, "src", "layouts", "Base.astro");
+  if (existsSync(layout)) {
+    const text = readFileSync(layout, "utf8");
+    if (!/viewport-fit\s*=\s*cover/i.test(text)) findings.push("Base.astro must set viewport-fit=cover.");
+  }
+  const tokens = path.join(projectDir, "src", "styles", "tokens.css");
+  if (existsSync(tokens)) {
+    const text = readFileSync(tokens, "utf8");
+    if (!/44px/.test(text)) findings.push("tokens.css must keep a 44px tap target.");
+    if (!/safe-area-inset/i.test(text)) findings.push("tokens.css must pad the safe-area inset.");
   }
   return findings;
 }
@@ -688,9 +715,47 @@ function writeTokensCss(projectDir: string, display: string, body: string, palet
   --color-leaf: ${palette.leaf};
 }
 
+html {
+  font-size: 100%;
+}
+
 body {
   background: var(--color-paper);
   color: var(--color-ink);
+  font-size: 1.125rem;
+  line-height: 1.5;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+h1, h2, h3, .display {
+  font-family: var(--font-display);
+  line-height: 1.05;
+}
+
+a, button, input, select, textarea, summary, [role="button"] {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (max-width: 390px) {
+  html { font-size: 100%; }
+  h1 { font-size: 2.25rem; }
+}
+
+@media (min-width: 360px) and (max-width: 767px) {
+  body { font-size: 1.0625rem; }
+}
+
+@media (min-width: 768px) {
+  body { font-size: 1.125rem; }
+  h1 { font-size: 3rem; }
+}
+
+@media (min-width: 1440px) {
+  body { font-size: 1.1875rem; }
+  h1 { font-size: 3.5rem; }
 }
 `;
   writeFileSync(path.join(projectDir, "src", "styles", "tokens.css"), css, "utf8");
@@ -760,12 +825,18 @@ Paper ${palette.paper} carries ink ${palette.ink}. Accent ${palette.accent}. Sur
 
 ## Typography
 
-Families: ${display}, ${body}.
+Families: ${display} and ${body}.
 Ratio: 1.25 (major third).
+Type scale holds at 360, 390, 768, and 1440.
 
 ## Layout
 
 The page keeps an equal inset and a clear first frame.
+Viewport: width=device-width, initial-scale=1, viewport-fit=cover.
+Safe-area inset: padding uses env(safe-area-inset-*).
+Tap targets are at least 44px. No interaction is hover-only.
+Hero image budget: 200KB.
+Reduced motion keeps a still poster fallback.
 
 ## Elevation
 
@@ -860,22 +931,75 @@ function sampleChatPalette(projectDir: string, inputs: ApprovedBuildInputs): Cha
   const ranked = [...colors].sort((left, right) => right.count - left.count);
   const paper = ranked.find((row) => row.light > 0.72)?.hex ?? ranked[0]?.hex ?? fallback.paper;
   const ink = [...ranked].sort((left, right) => left.light - right.light).find((row) => row.light < 0.35)?.hex ?? fallback.ink;
-  const accent =
-    [...ranked].sort((left, right) => right.sat - left.sat).find((row) => row.sat > 0.18 && row.hex !== paper && row.hex !== ink)?.hex ??
-    fallback.accent;
+  const accent = pickChatAccent(ranked, paper, ink, fallback.accent);
   const muted = ranked.find((row) => row.sat < 0.2 && row.light > 0.3 && row.light < 0.7)?.hex ?? fallback.muted;
   const surface = ranked.find((row) => row.hex !== paper && row.light > 0.7)?.hex ?? paper;
   const band = ranked.find((row) => row.hex !== paper && row.hex !== surface && row.light > 0.62)?.hex ?? surface;
-  const leaf = ranked.find((row) => row.g > row.r && row.g > row.b)?.hex ?? muted;
+  const leaf =
+    ranked.find((row) => row.g > row.r && row.g > row.b && row.sat >= 0.08 && row.light < 0.78 && row.hex !== paper)?.hex ?? muted;
   return { paper, ink, accent, muted, surface, band, leaf };
+}
+
+type SampledColor = { hex: string; count: number; light: number; sat: number; r: number; g: number; b: number };
+
+/** Prefer a real design color that stays distinct from ink and paper and readable on paper. */
+function pickChatAccent(ranked: readonly SampledColor[], paper: string, ink: string, fallback: string): string {
+  const candidates = [...ranked]
+    .filter((row) => row.hex !== paper && row.hex !== ink)
+    .filter((row) => row.sat >= 0.28 && row.light >= 0.24 && row.light <= 0.65)
+    .filter((row) => colorDistance(row.hex, ink) >= 48 && colorDistance(row.hex, paper) >= 48)
+    .sort((left, right) => right.sat * Math.log2(right.count + 2) - left.sat * Math.log2(left.count + 2));
+  for (const floor of [4.5, 3]) {
+    for (const row of candidates) {
+      const readable = readableAccent(row.hex, paper, ink, floor);
+      if (readable !== "") return readable;
+    }
+  }
+  return readableAccent(fallback, paper, ink, 3) || fallback;
+}
+
+function readableAccent(hex: string, paper: string, ink: string, floor: number): string {
+  let current = hex;
+  for (let step = 0; step < 8; step += 1) {
+    if (
+      contrastRatio(current, paper) >= floor &&
+      colorDistance(current, ink) >= 48 &&
+      colorDistance(current, paper) >= 48
+    ) {
+      return current;
+    }
+    current = darkenHex(current, 0.12);
+  }
+  return "";
+}
+
+function colorDistance(left: string, right: string): number {
+  const a = rgbOf(left);
+  const b = rgbOf(right);
+  if (a === null || b === null) return 0;
+  return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+}
+
+function darkenHex(hex: string, amount: number): string {
+  const rgb = rgbOf(hex);
+  if (rgb === null) return hex;
+  const scale = Math.max(0, 1 - amount);
+  return hexOf(Math.round(rgb.r * scale), Math.round(rgb.g * scale), Math.round(rgb.b * scale));
+}
+
+function rgbOf(hex: string): { r: number; g: number; b: number } | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (match?.[1] === undefined) return null;
+  const value = Number.parseInt(match[1], 16);
+  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
 }
 
 function sampleImageColors(file: string): Array<{ hex: string; count: number; light: number; sat: number; r: number; g: number; b: number }> {
   if (file === "" || !existsSync(file)) return [];
   const result = spawnSync(
     "ffmpeg",
-    ["-hide_banner", "-loglevel", "error", "-i", file, "-vf", "scale=32:32:force_original_aspect_ratio=decrease", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
-    { encoding: "buffer", maxBuffer: 2_000_000 },
+    ["-hide_banner", "-loglevel", "error", "-i", file, "-vf", "scale=64:64:force_original_aspect_ratio=decrease", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+    { encoding: "buffer", maxBuffer: 4_000_000 },
   );
   if (result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length < 3) return [];
   const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
@@ -988,6 +1112,12 @@ function patchBaseLayout(projectDir: string): void {
   let text = readFileSync(file, "utf8");
   if (!text.includes("fonts.css")) {
     text = text.replace('import "../styles/blank.css";', 'import "../styles/blank.css";\nimport "../styles/fonts.css";\nimport "../styles/tokens.css";');
+  }
+  if (!/viewport-fit\s*=\s*cover/i.test(text)) {
+    text = text.replace(
+      /<meta\s+name="viewport"\s+content="[^"]*"\s*\/>/i,
+      '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />',
+    );
   }
   writeFileSync(file, text, "utf8");
 }

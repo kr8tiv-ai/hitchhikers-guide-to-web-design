@@ -2,7 +2,8 @@
  * Chat-flow build plan: short queue, chosen sections, Q-09 routes, image attach.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -18,15 +19,18 @@ import {
   readBuildRun,
   readChatBuildPlan,
   readChatBuildProgress,
+  readBriefDesk,
   readDesignLock,
   readFlowBuildJob,
   routesFromPagesAnswer,
   setProjectBuildRunner,
   siteBuildSettled,
+  startChatSiteBuild,
   writeApprovedBuildInputs,
   writeFlowBuildJob,
   type BuildSpawn,
 } from "../src/index.ts";
+import { contrastRatio } from "../src/brand/kit-from-interview.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const PNG = Buffer.from(
@@ -302,7 +306,11 @@ function writeShell(dir: string): void {
   mkdirSync(path.join(dir, "src", "layouts"), { recursive: true });
   mkdirSync(path.join(dir, "src", "components"), { recursive: true });
   mkdirSync(path.join(dir, "src", "pages"), { recursive: true });
-  writeFileSync(path.join(dir, "src", "layouts", "Base.astro"), "<html><body><slot /></body></html>\n", "utf8");
+  writeFileSync(
+    path.join(dir, "src", "layouts", "Base.astro"),
+    '<html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /></head><body><slot /></body></html>\n',
+    "utf8",
+  );
   writeFileSync(path.join(dir, "src", "components", "Nav.astro"), "<nav>Home</nav>\n", "utf8");
   writeFileSync(
     path.join(dir, "src", "components", "Logo.astro"),
@@ -450,6 +458,211 @@ test("a dead chat build is marked failed so the desk can offer the build again",
     assert.match(run?.reason ?? "", /stopped before it finished/);
     assert.match(readFlowBuildJob(dir)?.error ?? "", /stopped before it finished/);
   } finally {
+    removeTempDir(dir);
+  }
+});
+
+function bakeryProject(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-chat-bakery-"));
+  const fixture = bakeryFixtureDir();
+  if (fixture !== "") {
+    cpSync(fixture, dir, { recursive: true });
+  } else {
+    cpSync(project(), dir, { recursive: true });
+    writeBakeryImages(dir);
+  }
+  for (const rel of [
+    "DESIGN.md",
+    "VISUAL-CONSTITUTION.md",
+    "VISUAL-TRUTH.md",
+    "src",
+    "public",
+    "dist",
+    ".hitchhiker/queue.json",
+    ".hitchhiker/prompts",
+    ".hitchhiker/build-run.json",
+    ".hitchhiker/flow-build-job.json",
+    ".hitchhiker/design-lock.json",
+    ".hitchhiker/chat-build-plan.json",
+    ".hitchhiker/chat-build-progress.json",
+  ]) {
+    rmSync(path.join(dir, rel), { recursive: true, force: true });
+  }
+  const pendingPath = path.join(dir, ".hitchhiker", "brief-pending.json");
+  if (existsSync(pendingPath)) {
+    const pending = JSON.parse(readFileSync(pendingPath, "utf8")) as Record<string, unknown>;
+    pending.buildStarted = false;
+    pending.error = "";
+    writeFileSync(pendingPath, `${JSON.stringify(pending, null, 2)}\n`, "utf8");
+  } else {
+    writeFileSync(
+      pendingPath,
+      `${JSON.stringify({
+        status: "approved",
+        draft: {
+          goal: "Neighbourhood sourdough bakery and morning cafe in Edmonton",
+          visitor: "Neighbourhood locals",
+          action: "Order bread for pickup",
+          offer: "Pastries laminated and baked before the cafe opens",
+          vibe: "Warm, Natural Bright and airy",
+          references: "https://tartinebakery.com/\nhttps://www.poilane.com/",
+          exists: "I am starting from nothing",
+          protected: "The field is not stated yet.",
+          motion: "Slow drift",
+          limits: "Privacy, Terms",
+          hosting: "The field is not stated yet.",
+          maintainer: "The field is not stated yet.",
+          pages: "Home, Menu, Order, About, Contact",
+          features: "Online pre-order for pickup and weekly bake-list newsletter",
+          cadence: "No",
+          languages: "English",
+          imagery: "Make videos with Grok Imagine Fresh sourdough loaves",
+          budget: "The field is not stated yet.",
+          session: "Sunrise Bakery",
+          logo: "Yes, make logo ideas",
+          palette: "Suggest colors for me",
+          coverage: "Covered: Q-01, Q-09.",
+        },
+        buildStarted: false,
+        planApproved: true,
+        error: "",
+        fallback: true,
+      })}\n`,
+      "utf8",
+    );
+  }
+  return dir;
+}
+
+function bakeryFixtureDir(): string {
+  const candidates = [
+    "/tmp/bakery-fixture",
+    "/home/ubuntu/.cursor/projects/agent-repos-hitchhikers-guide-to-web-design/uploads/bakery-fixture_4a15.zip",
+  ];
+  if (existsSync("/tmp/bakery-fixture/.hitchhiker/interview.json")) return "/tmp/bakery-fixture";
+  const zip = candidates[1] ?? "";
+  if (zip !== "" && existsSync(zip)) {
+    const dest = mkdtempSync(path.join(tmpdir(), "hh-bakery-fixture-"));
+    const unzip = spawnSync("unzip", ["-q", zip, "-d", dest], { encoding: "utf8" });
+    if (unzip.status === 0 && existsSync(path.join(dest, ".hitchhiker", "interview.json"))) return dest;
+    const nested = path.join(dest, "bakery-fixture");
+    if (existsSync(path.join(nested, ".hitchhiker", "interview.json"))) return nested;
+  }
+  return "";
+}
+
+function writeBakeryImages(dir: string): void {
+  const files = [
+    path.join(dir, ".hitchhiker", "brand", "logo.png"),
+    path.join(dir, ".hitchhiker", "section-design", "opening-1-a-edit-2.png"),
+    path.join(dir, ".hitchhiker", "section-design", "menu-1-b.png"),
+  ];
+  for (const file of files) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    const made = spawnSync(
+      "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xfef9f3:s=96x96",
+        "-vf",
+        "drawbox=x=0:y=0:w=28:h=96:color=0x190200:t=fill,drawbox=x=68:y=0:w=28:h=96:color=0x5e6548:t=fill",
+        "-frames:v",
+        "1",
+        file,
+      ],
+      { encoding: "utf8" },
+    );
+    if (made.status !== 0) writeFileSync(file, PNG);
+  }
+}
+
+function hexDistance(left: string, right: string): number {
+  const parse = (hex: string) => {
+    const value = Number.parseInt(hex.slice(1), 16);
+    return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+}
+
+function chatSpawn(): BuildSpawn {
+  return (request) => {
+    if (request.promptId === "001") writeShell(request.cwd);
+    if (request.promptId === "002") {
+      writeFileSync(path.join(request.cwd, "src", "components", "SectionOpening.astro"), "<section>Fresh loaves this morning</section>\n", "utf8");
+    }
+    if (request.promptId === "003") {
+      writeFileSync(path.join(request.cwd, "src", "components", "SectionMenu.astro"), "<section>Today on the counter</section>\n", "utf8");
+    }
+    if (request.promptId === "004") {
+      mkdirSync(path.join(request.cwd, "src", "scripts"), { recursive: true });
+      writeFileSync(path.join(request.cwd, "src", "scripts", "motion.ts"), "export const motion = true;\n", "utf8");
+      writeFileSync(path.join(request.cwd, "src", "styles", "motion.css"), "html { scroll-behavior: auto; }\n", "utf8");
+    }
+    if (request.promptId === "005") {
+      writeFileSync(path.join(request.cwd, "src", "data", "copy.ts"), `export const copy = "Order a loaf for pickup.";\n`, "utf8");
+    }
+    if (request.promptId === "007") {
+      mkdirSync(path.join(request.cwd, "dist"), { recursive: true });
+      writeFileSync(path.join(request.cwd, "dist", "index.html"), "<main>Sunrise Bakery</main>\n", "utf8");
+    }
+    request.onOutput?.("Wrote the step files");
+    return { pid: 424242, done: Promise.resolve({ code: 0, stdout: "", stderr: "", errorCode: null }) };
+  };
+}
+
+test("chat build starts from a bakery project with no DESIGN.md and finishes the queue", async () => {
+  const dir = bakeryProject();
+  try {
+    assert.equal(existsSync(path.join(dir, "DESIGN.md")), false);
+    const blocked = await startChatSiteBuild(dir);
+    assert.equal(blocked.buildStarted, false);
+    assert.match(blocked.error, /could not start|not ready|Press Build again|Grok|runner|build/i);
+    assert.equal(existsSync(path.join(dir, ".hitchhiker", "queue.json")), false);
+    assert.match(readFlowBuildJob(dir)?.error ?? "", /could not start|not ready|Press Build again|Grok|runner|build/i);
+    assert.equal(readBriefDesk(dir).buildStarted, false);
+
+    setProjectBuildRunner(dir, chatSpawn());
+    const started = await startChatSiteBuild(dir);
+    assert.equal(started.error, "");
+    assert.equal(started.buildStarted, true);
+    const design = readFileSync(path.join(dir, "DESIGN.md"), "utf8");
+    assert.match(design, /44px/);
+    assert.match(design, /viewport-fit=cover/);
+    assert.match(design, /safe-area/);
+    assert.match(design, /360/);
+    assert.match(design, /390/);
+    assert.match(design, /768/);
+    assert.match(design, /1440/);
+    const paper = /paper:\s*"(#[0-9a-fA-F]{6})"/.exec(design)?.[1]?.toLowerCase() ?? "";
+    const ink = /ink:\s*"(#[0-9a-fA-F]{6})"/.exec(design)?.[1]?.toLowerCase() ?? "";
+    const accent = /accent:\s*"(#[0-9a-fA-F]{6})"/.exec(design)?.[1]?.toLowerCase() ?? "";
+    assert.notEqual(accent, "");
+    assert.notEqual(accent, "#2c0d00");
+    assert.ok(hexDistance(accent, ink) >= 48);
+    assert.ok(hexDistance(accent, paper) >= 48);
+    assert.ok(contrastRatio(accent, paper) >= 3);
+    const layout = readFileSync(path.join(dir, "src", "layouts", "Base.astro"), "utf8");
+    assert.match(layout, /viewport-fit=cover/);
+    const tokens = readFileSync(path.join(dir, "src", "styles", "tokens.css"), "utf8");
+    assert.match(tokens, /44px/);
+    assert.match(tokens, /safe-area-inset/);
+    assert.match(tokens, /360/);
+    assert.match(tokens, /1440/);
+    assert.equal(readDesignLock(dir)?.pickedId, "chat-flow");
+    await siteBuildSettled(dir);
+    const queue = await loadQueue(dir);
+    assert.equal(queue?.items.every((item) => item.status === "passed"), true);
+    assert.equal(readBuildRun(dir)?.status, "passed");
+    assert.equal(existsSync(path.join(dir, "dist", "index.html")), true);
+  } finally {
+    clearProjectBuildRunner(dir);
     removeTempDir(dir);
   }
 });
