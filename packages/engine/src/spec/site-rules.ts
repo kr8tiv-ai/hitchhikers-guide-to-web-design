@@ -82,6 +82,7 @@ export const SITE_RULES = [
   "The full motion toolkit is available. Any appropriate library may be used (GSAP, Three.js or React Three Fiber, Motion, Lenis, Astro, vanilla JS, Howler and others). Pick what serves the art direction and go beyond the references. One scroll owner, one ticker and one WebGL context per page.",
   MOTION_COMPOSE_RULE,
   "Reduced motion stays visible and complete.",
+  "Keep a distinctive display face for titles. Use one quiet variable sans for UI and body text. Use sentence case for UI and body. Use at most 3 weights of the UI and body face. Body text is 16-18px. Navigation is 14-16px. Do not add decorative lines, rules, or dividers without meaning. A brand the owner approved in DESIGN.md overrides these defaults, and the override is recorded.",
   "Phone Lighthouse is at least 90 in performance, accessibility, best practices, and SEO.",
   "Anti-slop: no purple-to-blue gradients, no magnetic buttons, no default Tailwind indigo look, no invented testimonials, no lorem, and no exclamation marks in copy.",
   `No invented facts, numbers, names, quotes, prices or testimonials. ${MISSING_FACT_RULE}`,
