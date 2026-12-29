@@ -152,6 +152,10 @@ import {
   upsertLineupSection,
   recordSectionRepair,
   confirmTasteRule,
+  startOwnerSectionRepair,
+  acceptSectionRepair,
+  revertSectionRepair,
+  designLockMatches,
 } from "@hitchhiker/engine";
 import {
   ANSWER_HINT,
@@ -2411,6 +2415,7 @@ async function handleApproveForm(
   let lineupTitle = "";
   let lineupPurpose = "";
   let compareDimension = "";
+  let repairId = "";
   let momentIds: string[] = [];
   if (mime === "application/json") {
     try {
@@ -2443,6 +2448,7 @@ async function handleApproveForm(
         if (typeof body.title === "string") lineupTitle = body.title;
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
         if (typeof body.dimension === "string") compareDimension = body.dimension;
+        if (typeof body.repair === "string") repairId = body.repair;
         confirmSpend = body.confirm === true || body.confirm === "yes";
         paidConfirm = body.paidConfirm === true || body.paidConfirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
@@ -2481,6 +2487,7 @@ async function handleApproveForm(
     lineupTitle = params.get("title") ?? "";
     lineupPurpose = params.get("purpose") ?? "";
     compareDimension = params.get("dimension") ?? "";
+    repairId = params.get("repair") ?? "";
     confirmSpend = params.get("confirm") === "yes";
     paidConfirm = params.get("paidConfirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
@@ -2736,6 +2743,8 @@ async function handleApproveForm(
       action === "blueprint-export" ||
       action === "blueprint-build" ||
       action === "blueprint-section-repair" ||
+      action === "blueprint-section-repair-accept" ||
+      action === "blueprint-section-repair-revert" ||
       action === "learn-taste-confirm" ||
       action === "guided-describe"
     ) {
@@ -2912,13 +2921,21 @@ async function handleApproveForm(
           exportBlueprintSpec(projectDir);
           installBlueprintBuildQueue(projectDir);
         } else if (action === "blueprint-section-repair") {
-          recordSectionRepair(projectDir, {
+          const recorded = recordSectionRepair(projectDir, {
             sectionId,
             dimension: compareDimension,
             note: changes,
           });
+          await startOwnerSectionRepair(projectDir, recorded.id);
+        } else if (action === "blueprint-section-repair-accept") {
+          await acceptSectionRepair(projectDir, repairId);
+        } else if (action === "blueprint-section-repair-revert") {
+          await revertSectionRepair(projectDir, repairId);
         } else if (action === "learn-taste-confirm") {
           confirmTasteRule(projectDir, confirmSpend);
+          if (!designLockMatches(projectDir)) {
+            throw new Error("Approve the design before the Blueprint Desk can use this rule.");
+          }
         } else {
           if (isGuidedSampleProject(projectDir)) bindGuidedSampleBuild(projectDir);
           await startSiteBuild(projectDir);

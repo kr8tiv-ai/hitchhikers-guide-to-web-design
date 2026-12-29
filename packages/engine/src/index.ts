@@ -166,7 +166,8 @@ export { missingRequired, renderBrief, requiredIds } from "./required.ts";
 export type { AnswerRecord } from "./required.ts";
 export { InterviewError, emitDesignStages, openInterview, readRevisitId, writeRevisitId } from "./interview.ts";
 export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
-export { writeDesignLock } from "./spec/design-lock.ts";
+export { readDesignLock, writeDesignLock } from "./spec/design-lock.ts";
+export type { DesignLockRecord } from "./spec/design-lock.ts";
 export {
   OWNER_REFERENCES_DIR,
   OWNER_REFERENCES_INDEX,
@@ -361,11 +362,13 @@ export {
   exportFilesHold,
   invalidatedBuildTasks,
   compareEvidenceHolds as revisionCompareEvidenceHolds,
+  outputDigest,
   readBuildRevision,
   readSiteBuildView,
   isBlueprintProject,
   setCandidateQaHook,
   setChromiumProbe,
+  writeBuildRevision,
 } from "./spec/build-revision.ts";
 export type { BuildRevisionRecord, SiteBuildView } from "./spec/build-revision.ts";
 export { resolveSiteOutputDir, siteOutputReady, sitePreviewFile, sitePreviewMime } from "./spec/site-output.ts";
@@ -784,11 +787,21 @@ export {
   confirmTasteRule,
   offerTasteRule,
   readPendingTasteRule,
+  readSectionRepair,
+  readSectionRepairHistory,
+  readSectionRepairLatest,
   recordSectionRepair,
   LEARN_TASTE_PENDING_REL,
+  SECTION_REPAIR_HISTORY_REL,
   SECTION_REPAIR_REL,
 } from "./spec/learn-taste.ts";
-export type { PendingTasteRule, TasteCorrection } from "./spec/learn-taste.ts";
+export type {
+  PendingTasteRule,
+  SectionRepairEvidence,
+  SectionRepairRequest,
+  SectionRepairStatus,
+  TasteCorrection,
+} from "./spec/learn-taste.ts";
 export { isCompCompareCloseReason } from "./spec/visible-copy.ts";
 export {
   BUILD_EFFORT,
@@ -832,6 +845,11 @@ export {
   setSiteBuildGate,
   setSignatureClose,
   renderBuildPrompt,
+  acceptSectionRepair,
+  revertSectionRepair,
+  runOwnerSectionRepair,
+  sectionRepairSettled,
+  startOwnerSectionRepair,
   siteBuildSettled,
   siteBuildWatchConfig,
 } from "./guide/site-build.ts";

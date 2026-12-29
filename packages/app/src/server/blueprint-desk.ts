@@ -28,6 +28,7 @@ import {
   readBlueprintCompareReport,
   readBlueprints,
   readPendingTasteRule,
+  readSectionRepairLatest,
   readSiteBuildView,
   readVisualIdentity,
   sceneApprovalHolds,
@@ -438,8 +439,67 @@ function renderCompareReview(
       <h3>Blueprint compare</h3>
       ${pause?.reason === "comp-mismatch" ? `<p data-comp-mismatch>${escapeHtml(summary)}</p>` : ""}
       ${latest === undefined ? "" : `<p data-compare-dimensions>Dimensions: ${escapeHtml(formatDimensions(latest.dimensions))}</p>`}
+      ${renderSectionRepairReview(projectDir, csrf)}
       ${pairs}
       ${taste}
+    </div>`;
+}
+
+function renderSectionRepairReview(projectDir: string, csrf: string): string {
+  const repair = readSectionRepairLatest(projectDir);
+  if (repair === null) return "";
+  const statusLine =
+    repair.status === "running" || repair.status === "requested"
+      ? "Repair in progress"
+      : repair.status === "failed"
+        ? "Repair failed"
+        : repair.status === "repaired"
+          ? "Review the repair before you accept or revert."
+          : repair.status === "accepted"
+            ? "Repair accepted"
+            : repair.status === "reverted"
+              ? "Repair reverted"
+              : "";
+  const beforeDims = formatDimensions(repair.before?.dimensions);
+  const afterDims = formatDimensions(repair.after?.dimensions);
+  const beforeShot = repair.before?.desktopShot ?? "";
+  const afterShot = repair.after?.desktopShot ?? "";
+  const beforeMobile = repair.before?.mobileShot ?? "";
+  const afterMobile = repair.after?.mobileShot ?? "";
+  const review =
+    repair.status === "repaired"
+      ? `<div class="hh-compare-pair" data-repair-before-after="${escapeHtml(repair.sectionId)}">
+          <figure>
+            ${beforeShot === "" ? "<p>No before picture yet.</p>" : `<img src="${sketchSrc(beforeShot)}" alt="${escapeHtml(`${repair.sectionId} before the repair`)}" />`}
+            <figcaption>Before</figcaption>
+            ${beforeMobile === "" ? "" : `<img src="${sketchSrc(beforeMobile)}" alt="${escapeHtml(`${repair.sectionId} before the repair on a phone`)}" />`}
+            ${beforeDims === "" ? "" : `<p data-repair-before-dimensions>Before dimensions: ${escapeHtml(beforeDims)}</p>`}
+          </figure>
+          <figure>
+            ${afterShot === "" ? "<p>No after picture yet.</p>" : `<img src="${sketchSrc(afterShot)}" alt="${escapeHtml(`${repair.sectionId} after the repair`)}" />`}
+            <figcaption>After</figcaption>
+            ${afterMobile === "" ? "" : `<img src="${sketchSrc(afterMobile)}" alt="${escapeHtml(`${repair.sectionId} after the repair on a phone`)}" />`}
+            ${afterDims === "" ? "" : `<p data-repair-after-dimensions>After dimensions: ${escapeHtml(afterDims)}</p>`}
+          </figure>
+        </div>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${csrf}" />
+          <input type="hidden" name="action" value="blueprint-section-repair-accept" />
+          <input type="hidden" name="repair" value="${escapeHtml(repair.id)}" />
+          <button class="hh-btn hh-btn--primary" type="submit">Accept repair</button>
+        </form>
+        <form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${csrf}" />
+          <input type="hidden" name="action" value="blueprint-section-repair-revert" />
+          <input type="hidden" name="repair" value="${escapeHtml(repair.id)}" />
+          <button class="hh-btn hh-btn--secondary" type="submit">Revert repair</button>
+        </form>`
+      : "";
+  return `<div data-section-repair data-section-repair-status="${escapeHtml(repair.status)}">
+      <p data-section-repair-state>${escapeHtml(statusLine)}</p>
+      <p>Section ${escapeHtml(repair.sectionId)}, ${escapeHtml(repair.dimension === "" ? "composition" : repair.dimension)}.</p>
+      ${repair.reason === undefined || repair.reason === "" ? "" : `<p data-section-repair-reason>${escapeHtml(repair.reason)}</p>`}
+      ${review}
     </div>`;
 }
 
