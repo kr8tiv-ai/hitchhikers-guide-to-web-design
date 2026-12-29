@@ -34,21 +34,31 @@ function portOf(options: RequestOptions): number {
   return matched === null ? 80 : Number(matched[1]);
 }
 
-function readSession(port: number): Promise<string> {
+function readSessionOnce(port: number): Promise<string> {
   return new Promise((resolve) => {
-    const req = originalRequest({ hostname: "127.0.0.1", port, path: "/", method: "GET" }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on("data", (chunk: Buffer) => chunks.push(chunk));
-      res.on("end", () => {
-        const html = Buffer.concat(chunks).toString("utf8");
-        const matched =
-          /name="hh-project-session" content="([^"]+)"/.exec(html) ?? /name="projectSession" value="([^"]+)"/.exec(html);
-        resolve(matched?.[1] ?? "");
-      });
-    });
+    const req = originalRequest(
+      { hostname: "127.0.0.1", port, path: "/", method: "GET", agent: false, headers: { connection: "close" } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => {
+          const html = Buffer.concat(chunks).toString("utf8");
+          const matched =
+            /name="hh-project-session" content="([^"]+)"/.exec(html) ?? /name="projectSession" value="([^"]+)"/.exec(html);
+          resolve(matched?.[1] ?? "");
+        });
+        res.on("error", () => resolve(""));
+      },
+    );
     req.on("error", () => resolve(""));
     req.end();
   });
+}
+
+async function readSession(port: number): Promise<string> {
+  const first = await readSessionOnce(port);
+  if (first !== "") return first;
+  return readSessionOnce(port);
 }
 
 function asBuffer(chunk: unknown): Buffer | null {
@@ -67,10 +77,13 @@ function alreadyBound(options: RequestOptions, body: Buffer): boolean {
 }
 
 http.request = ((...args: unknown[]) => {
-  const req = originalRequest(...(args as Parameters<typeof http.request>));
   const options = requestOptions(args);
   const host = String(options?.hostname ?? options?.host ?? "");
-  if (options === null || String(options.method ?? "GET").toUpperCase() !== "POST" || !isLocalHost(host)) {
+  const localPost =
+    options !== null && String(options.method ?? "GET").toUpperCase() === "POST" && isLocalHost(host);
+  if (localPost) stampFreshSocket(args);
+  const req = originalRequest(...(args as Parameters<typeof http.request>));
+  if (!localPost || options === null) {
     return req;
   }
   const originalWrite = req.write.bind(req);
@@ -133,6 +146,25 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
   if (session !== "") headers.set("x-hh-project", session);
   return originalFetch(input, { ...init, headers });
 }) as typeof fetch;
+
+/** Keep-alive reuse after the desk idle timeout resets the socket on Windows. */
+function stampFreshSocket(args: unknown[]): void {
+  const first = args[0];
+  if (typeof first === "string" || first instanceof URL) {
+    if (typeof args[1] === "function") {
+      args[2] = args[1];
+      args[1] = { agent: false };
+      return;
+    }
+    const extra = typeof args[1] === "object" && args[1] !== null ? (args[1] as RequestOptions) : {};
+    if (extra.agent === undefined) extra.agent = false;
+    args[1] = extra;
+    return;
+  }
+  if (typeof first === "object" && first !== null && (first as RequestOptions).agent === undefined) {
+    (first as RequestOptions).agent = false;
+  }
+}
 
 function requestOptions(args: unknown[]): RequestOptions | null {
   const first = args[0];
