@@ -21,6 +21,7 @@ import { lintMotionSource } from "./motion.ts";
 import { OPACITY_KEEP_MS } from "../tier-zero-still.ts";
 import { renderTokensSection, tokensFor, type BrandFill, type StyleWorld } from "@hitchhiker/design-system";
 import { deriveMotionConstitution, renderMotionConstitution, writeMotionTokens } from "./motion-constitution.ts";
+import { idsFor } from "../guide/answer-ids.ts";
 
 export const DESIGN_MD_PATH = "DESIGN.md";
 export const MOTION_TS_PATH = "src/scripts/motion.ts";
@@ -432,8 +433,19 @@ export function derivedSiteName(
 }
 
 function styleGuideName(brief: string, answers: readonly BrandAnswer[], projectName?: string | null): string {
+  const named = interviewProjectName(answers);
+  if (named !== "") return named;
   const corpus = documentText(brief, answers);
   return wordmarkName(corpus) ?? disclaimerName(corpus) ?? taglineName(corpus) ?? usableProjectName(projectName) ?? "Site";
+}
+
+/** The public name from the interview. A later business-name follow-up wins. */
+function interviewProjectName(answers: readonly BrandAnswer[]): string {
+  const follow = answeredValue(answers, "Q-01a");
+  const named = follow !== "" ? follow : answeredValue(answers, "Q-01");
+  const clean = named.replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
+  if (clean === "" || /^name not given yet$/i.test(clean) || /^use the name already given$/i.test(clean)) return "";
+  return clean;
 }
 
 function wordmarkName(corpus: string): string | null {
@@ -852,7 +864,11 @@ function ratioText(value: number): string {
 }
 
 function answeredValue(answers: readonly BrandAnswer[], id: string): string {
-  const found = answers.find((answer) => answer.id === id);
+  const wanted = new Set(idsFor(id));
+  let found: BrandAnswer | undefined;
+  for (const answer of answers) {
+    if (answer.id !== undefined && wanted.has(answer.id)) found = answer;
+  }
   if (found === undefined) return "";
   if (found.status === "SKIPPED" || found.status === "NOT_APPLICABLE" || found.status === "UNANSWERED") return "";
   return found.value.trim();

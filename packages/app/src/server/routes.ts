@@ -30,6 +30,12 @@ import {
   judgePushback,
   loadConfig,
   loadFacts,
+  interviewSummary,
+  suggestedButtons,
+  markDependentsForReview,
+  readAnswerReview,
+  deterministicBrief,
+  renderSiteBrief,
   loadSessionState,
   applyGalleryWalk,
   dealFontSamples,
@@ -86,7 +92,6 @@ import {
   projectPlanCoverage,
   readPromptTasks,
   readSiteBrief,
-  renderSiteBrief,
   briefHostingText,
   namedHostFromBrief,
   type CoverageRequirement,
@@ -108,7 +113,7 @@ import {
   type VerdictInput,
   type WalkQuery,
   type WalkState,
-  interviewTreeFile,
+  interviewTreeFileFor,
   packagedPackage,
   addCompCandidate,
   approveComp,
@@ -3921,6 +3926,10 @@ function buildSession(
       if (found !== undefined) question = { ...found, ask: pending.ask };
     }
   }
+  if (question !== null && projectDir !== "") {
+    const buttons = suggestedButtons(question, readAnswers(projectDir));
+    if (buttons !== null) question = { ...question, buttons };
+  }
   const saved = loadState(projectDir);
   const notes = readGuideNotes(projectDir);
   const blocked = blockingNotes(notes);
@@ -3929,7 +3938,9 @@ function buildSession(
     question === null && blocked.length > 0
       ? `The Guide still wants a look at ${blocked.map((note) => note.questionId).join(", ")}.`
       : question === null
-        ? "Approve the Site Brief."
+        ? questions.some((item) => item.id === "Q-01")
+          ? "Choose the sections of your site"
+          : "Approve the Site Brief."
         : `Answer ${question.id}.`;
   const state: GuideState = saved ?? {
     phase: "Don't Panic",
@@ -4047,7 +4058,7 @@ function buildSession(
   if (
     question !== null &&
     projectDir !== "" &&
-    (question.id === "DP-1.1" || question.id === "DP-1.2" || question.id === "DP-4.3")
+    (question.id === "DP-1.1" || question.id === "Q-04a" || question.id === "DP-1.2" || question.id === "Q-17" || question.id === "DP-4.3")
   ) {
     const gate = gateQuestion(question, loadSessionState(projectDir, questions), questions);
     if (gate.action === "confirm") {
@@ -4066,7 +4077,7 @@ function buildSession(
     .join(" ");
   const saveStatus = sessionSaveStatus(projectDir);
   const fontSamples =
-    question !== null && /pick a style from these examples/i.test(question.ask)
+    question !== null && /pick a style from these examples|sample pairings/i.test(question.ask)
       ? dealFontSamples(typeMood)
       : undefined;
   const card: CardState = {
@@ -4087,6 +4098,15 @@ function buildSession(
     ...(help !== "" ? { help } : {}),
     ...(briefDesk !== null
       ? { brief: { status: briefDesk.status, buildStarted: briefDesk.buildStarted, planApproved: briefDesk.planApproved } }
+      : {}),
+    ...(done && questions.some((item) => item.id === "Q-01")
+      ? {
+          summary: interviewSummary(answers).text,
+          nextAction: interviewSummary(answers).nextAction,
+        }
+      : {}),
+    ...(projectDir !== "" && readAnswerReview(projectDir) !== null
+      ? { reviewNote: readAnswerReview(projectDir)?.note ?? "" }
       : {}),
   };
   const compact = depthTouched(questions, answers);
@@ -5807,9 +5827,7 @@ function buildTheatreBundle(): string {
 }
 
 function treeFile(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 function readAnswers(projectDir: string): AnswerRecord[] {
@@ -6490,6 +6508,12 @@ async function editStoredAnswer(
     );
   }
   await reviseStoredAnswer(projectDir, input.questionId, input.text, input.assumed === true);
+  markDependentsForReview(projectDir, input.questionId, input.text);
+  const briefFile = path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md");
+  if (existsSync(briefFile)) {
+    const brief = deterministicBrief(loadFacts(projectDir), "en");
+    await writeFile(briefFile, renderSiteBrief(brief), "utf8");
+  }
   return true;
 }
 

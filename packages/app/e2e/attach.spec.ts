@@ -39,17 +39,19 @@ test("drop, attach, paste, and a failed upload keep the draft", async ({ page })
     const url = await readUrl(child);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(url);
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     await expect(page.locator("[data-attach-zone]")).toHaveCount(0);
     await expect(page.locator("[data-attach-button]")).toHaveCount(0);
 
     await page.locator("#hh-card-draft").fill("For myself.");
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
+    await expect(page.locator("[data-attach-zone]")).toHaveCount(0);
+    await skipUntil(page, "Q-04");
     await expect(page.locator("[data-attach-zone]")).toBeVisible();
     await expect(page.locator("[data-attach-button]")).toBeVisible();
-    await expect(page.locator("[data-attach-zone] .hh-attach__fine")).toHaveText("Paste a link, or drop one here.");
-    await expect(page.locator("[data-attach-zone] .hh-attach__coarse")).toHaveText("Paste a link");
+    await expect(page.locator("[data-attach-zone] .hh-attach__fine")).toHaveText("Drop images or files here, or paste a link.");
+    await expect(page.locator("[data-attach-zone] .hh-attach__coarse")).toHaveText("Attach images or files");
     await expect(page.locator("[data-attach-file]")).toHaveAttribute("multiple", "");
     await expect(page.locator("[data-attach-file]")).not.toHaveAttribute("capture", /.+/);
 
@@ -93,9 +95,9 @@ test("drop, attach, paste, and a failed upload keep the draft", async ({ page })
     await expect(page.locator("[data-attach-zone] .hh-attach__name", { hasText: "example.com/old" })).toBeVisible();
 
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toHaveCount(0);
+    await expect(page.locator("[data-question-id='Q-04']")).toHaveCount(0);
 
-    await skipUntil(page, "DP-1.1");
+    await skipUntil(page, "Q-04a");
     await expect(page.locator("[data-attach-zone] .hh-attach__fine")).toHaveText("Drop images here, or use Attach.");
     await expect(page.locator("[data-attach-zone] .hh-attach__coarse")).toHaveText("Attach images");
 
@@ -126,7 +128,7 @@ test("drop, attach, paste, and a failed upload keep the draft", async ({ page })
     await expect(page.locator("[data-attach-zone] .hh-attach__name", { hasText: /^pasted-image-/ })).toBeVisible();
     await expect(page.locator("[data-attach-zone] .hh-attach__thumb").first()).toHaveAttribute("src", /^blob:/);
 
-    const names = await savedFiles(projectDir, "DP-1.1");
+    const names = await savedFiles(projectDir, "Q-04a");
     expect(names.some((name) => name.endsWith(".png"))).toBe(true);
     expect(names.some((name) => name.endsWith(".svg"))).toBe(true);
 

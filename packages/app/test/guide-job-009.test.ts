@@ -105,7 +105,7 @@ test("a 30s Guide call leaves GET / and the session route under a second", async
     const page = await raw(handle.port, "GET", "/");
     const token = tokenFrom(page.body);
     const headers = { "content-type": "application/json", "x-hh-csrf": token };
-    const payload = JSON.stringify({ questionId: "DP-0.1", text: "For myself." });
+    const payload = JSON.stringify({ questionId: "Q-01", text: "For myself." });
     const started = Date.now();
     const posted = await raw(handle.port, "POST", "/api/answer", headers, payload);
     assert.ok(Date.now() - started < 1000, `answer POST took ${Date.now() - started}ms`);
@@ -118,7 +118,7 @@ test("a 30s Guide call leaves GET / and the session route under a second", async
     const homeStarted = Date.now();
     const home = await raw(handle.port, "GET", "/");
     assert.equal(home.status, 200);
-    assert.match(home.body, /data-question-id="DP-0\.1"/);
+    assert.match(home.body, /data-question-id="Q-01"/);
     assert.ok(Date.now() - homeStarted < 1000, `GET / took ${Date.now() - homeStarted}ms`);
 
     const statusStarted = Date.now();
@@ -129,7 +129,7 @@ test("a 30s Guide call leaves GET / and the session route under a second", async
       guideJob?: { id?: string; status?: string };
       question?: { id?: string };
     };
-    assert.equal(during.question?.id, "DP-0.1");
+    assert.equal(during.question?.id, "Q-01");
     assert.equal(during.guideJob?.id, accepted.jobId);
     assert.equal(during.guideJob?.status, "running");
 
@@ -142,7 +142,7 @@ test("a 30s Guide call leaves GET / and the session route under a second", async
     const settled = await settleRaw(handle.port, posted);
     assert.equal(settled.status, 200);
     const done = JSON.parse(settled.body) as { session?: { question?: { id?: string } } };
-    assert.equal(done.session?.question?.id, "DP-0.2");
+    assert.equal(done.session?.question?.id, "Q-02");
     assert.equal(judges, 1);
   } finally {
     clearTimeout(backstop);

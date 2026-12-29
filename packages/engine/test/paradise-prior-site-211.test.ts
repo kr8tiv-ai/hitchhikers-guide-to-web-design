@@ -19,10 +19,11 @@ import {
   noPriorSite,
 } from "../src/guide/session-state.ts";
 import { loadTree, type Question } from "../src/tree.ts";
+import { installLegacyTree } from "./legacy-tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 const BANNED = [/\bthat site\b/i, /\byour current site\b/i, /\byour site\b/i];
 const DRIFT =
   "So the question is about that one. What do you love about that site, and what makes you wince?";
@@ -64,6 +65,9 @@ test("no prior site rewords DP-0.2a, and a real site keeps the love and wince as
   const none = mkdtempSync(path.join(tmpdir(), "hh-211-nosite-"));
   const some = mkdtempSync(path.join(tmpdir(), "hh-211-hassite-"));
   const skipped = mkdtempSync(path.join(tmpdir(), "hh-211-skipsite-"));
+  installLegacyTree(none);
+  installLegacyTree(some);
+  installLegacyTree(skipped);
   try {
     withAnswer(none, "DP-0.2", "No. This is the first site.");
     withAnswer(some, "DP-0.2", "Yes. Webflow, https://tea.example");
@@ -97,6 +101,8 @@ test("no prior site rewords DP-0.2a, and a real site keeps the love and wince as
 test("a stubbed model cannot keep a banned site phrase when there is no site", async () => {
   const none = mkdtempSync(path.join(tmpdir(), "hh-211-drift-"));
   const some = mkdtempSync(path.join(tmpdir(), "hh-211-keep-"));
+  installLegacyTree(none);
+  installLegacyTree(some);
   try {
     const bad = asThink(async (req) => {
       if (req.task === "pushback-judge") return hit({ vague: false, quote: "", sharperChoice: "" });

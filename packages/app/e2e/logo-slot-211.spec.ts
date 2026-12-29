@@ -24,7 +24,7 @@ test("a logo upload shows a thumbnail, hides the native input, and survives relo
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await skipTo(page, "DP-0.4");
+    await skipTo(page, "Q-04");
     const zone = page.locator("[data-logo-drop]");
     await expect(zone).toHaveAttribute("aria-labelledby", "hh-logo-label");
     await expect(page.getByRole("group", { name: "Logo file" })).toBeVisible();
@@ -46,7 +46,7 @@ test("a logo upload shows a thumbnail, hides the native input, and survives relo
 
     await page.reload();
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await expect(page.locator("[data-question-id='DP-0.4']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-04']")).toBeVisible();
     await expect(zone.locator(".hh-attach__thumb")).toBeVisible();
     await expect(zone.locator(".hh-attach__thumb")).toHaveAttribute("src", "/brand/logo");
     await expect(zone.locator(".hh-attach__name")).toHaveText("paradise-found-logo.png");

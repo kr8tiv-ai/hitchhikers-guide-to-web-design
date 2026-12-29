@@ -82,14 +82,14 @@ test("the next card is returned before context-summary resolves", async () => {
   try {
     const card = await within(pending, CI_WAIT_MS, "next card");
     assert.equal(summaryResolved, false);
-    assert.equal(card.questionId, "DP-0.2");
+    assert.equal(card.questionId, "Q-02");
     assert.equal(summaryInput.includes("## Context packet"), false);
     assert.match(summaryInput, /For myself/);
     assert.match(summaryInput, /Write a summary of at most 400 words/);
     const saved = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers?: Array<{ id?: string; status?: string }>;
     };
-    assert.equal(saved.answers?.find((answer) => answer.id === "DP-0.1")?.status, "ANSWERED");
+    assert.equal(saved.answers?.find((answer) => answer.id === "Q-01")?.status, "ANSWERED");
   } finally {
     release();
     await pending.catch(() => undefined);
@@ -129,7 +129,7 @@ test("the next turn waits for a pending summary before it builds a prompt", asyn
   let second: Promise<unknown> | undefined;
   try {
     const card = await within(first, CI_WAIT_MS, "first card");
-    assert.equal(card.questionId, "DP-0.2");
+    assert.equal(card.questionId, "Q-02");
     const judgesAfterFirst = judges;
     const guidesAfterFirst = guides;
     second = runTurn(session, { kind: "answer", text: "One old page from years ago." }, { think: model });
@@ -138,7 +138,7 @@ test("the next turn waits for a pending summary before it builds a prompt", asyn
     assert.equal(guides, guidesAfterFirst);
     release();
     const next = await within(second, CI_WAIT_MS, "second card");
-    assert.notEqual(next.questionId, "DP-0.1");
+    assert.notEqual(next.questionId, "Q-01");
     assert.match(guideInputs.at(-1) ?? "", new RegExp(PHRASE));
   } finally {
     release();
@@ -163,11 +163,11 @@ test("a failed summary keeps the answer and the next turn uses the last good sum
   const session = sessionFor(projectDir);
   try {
     const card = await runTurn(session, { kind: "answer", text: "For myself." }, { think: model });
-    assert.equal(card.questionId, "DP-0.2");
+    assert.equal(card.questionId, "Q-02");
     const saved = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers?: Array<{ id?: string; status?: string }>;
     };
-    assert.equal(saved.answers?.find((answer) => answer.id === "DP-0.1")?.status, "ANSWERED");
+    assert.equal(saved.answers?.find((answer) => answer.id === "Q-01")?.status, "ANSWERED");
     const guideInputs: string[] = [];
     const secondModel = asThink(async (req) => {
       if (req.task === "pushback-judge") return hit({ vague: false, quote: "", sharperChoice: "" });

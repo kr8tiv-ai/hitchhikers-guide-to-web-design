@@ -6,7 +6,8 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { assetsFileExists, decisionsFileExists, isLive, loadAssets, loadDecisions } from "../context/disk.ts";
 import { ANSWER_SOURCES } from "../context/types.ts";
-import { interviewTreeFile } from "../packaged-dir.ts";
+import { confirmAskFor, coveredByEarlier, followUpNeeded } from "./interview-adaptive.ts";
+import { interviewTreeFileFor } from "../packaged-dir.ts";
 import { loadTree, type Question } from "../tree.ts";
 import { readUtf8Cached } from "../text-cache.ts";
 
@@ -164,8 +165,7 @@ export function emptySession(): SessionState {
 
 /** The project's tree, or the packaged tree when the project has none. */
 export function projectTree(projectDir: string): Question[] {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  const file = existsSync(local) ? local : interviewTreeFile();
+  const file = interviewTreeFileFor(projectDir);
   try {
     return loadTree(file);
   } catch {
@@ -457,6 +457,17 @@ export function gateQuestion(
 ): GateResult {
   if (question.surface === "default") return { action: "skip", ask: question.ask };
   if (!conditionHolds(question, state, all)) return { action: "skip", ask: question.ask };
+  const adaptiveAnswers = state.answers.map((answer) => ({
+    id: answer.id,
+    text: answer.text,
+    assumed: answer.assumed,
+  }));
+  if (question.followUpOf !== undefined && question.followUpOf !== "") {
+    if (!followUpNeeded(question, adaptiveAnswers)) return { action: "skip", ask: question.ask };
+  }
+  const confirm = confirmAskFor(question, adaptiveAnswers);
+  if (confirm !== null) return { action: "confirm", ask: confirm };
+  if (coveredByEarlier(question, adaptiveAnswers)) return { action: "skip", ask: question.ask };
   if (question.id === "DP-0.2a") {
     const prior = state.answers.find((answer) => answer.id === "DP-0.2");
     if (prior !== undefined && noPriorSite(prior.text)) return { action: "ask", ask: ADMIRED_SITES_ASK };
@@ -466,11 +477,11 @@ export function gateQuestion(
     const loved = state.answers.find((answer) => answer.id === "DP-5.1")?.text ?? "";
     return { action: "ask", ask: galleryWalkAsk(loved, question.ask) };
   }
-  if (question.id === "DP-1.1") {
+  if (question.id === "DP-1.1" || question.id === "Q-04a") {
     const logo = logoProseConfirm(state);
     if (logo !== null) return logo;
   }
-  if (question.id === "DP-1.2") {
+  if (question.id === "DP-1.2" || question.id === "Q-17") {
     const colors = colorsFromEarlier(state);
     if (colors !== null) {
       return { action: "confirm", ask: `You can keep the five from the hero (${colors}). Change?` };
@@ -497,7 +508,7 @@ export function gateQuestion(
 function logoProseConfirm(state: SessionState): GateResult | null {
   if (state.uploads.some((file) => file.role === "logo")) return null;
   const blob = state.answers
-    .filter((answer) => answer.id !== "DP-1.1")
+    .filter((answer) => answer.id !== "DP-1.1" && answer.id !== "Q-04a")
     .map((answer) => answer.text)
     .join("\n");
   if (blob.trim() === "") return null;
@@ -521,7 +532,7 @@ function logoProseConfirm(state: SessionState): GateResult | null {
 
 function colorsFromEarlier(state: SessionState): string | null {
   for (const answer of state.answers) {
-    if (answer.id === "DP-1.2") continue;
+    if (answer.id === "DP-1.2" || answer.id === "Q-17") continue;
     const match = /colors?\s+from\s+[^:]+:\s*([^.]+)/i.exec(answer.text);
     const list = match?.[1]?.trim() ?? "";
     if (list !== "") return list;
@@ -555,8 +566,9 @@ export function questionsToShow(questions: readonly Question[], state: SessionSt
     const gate = gateQuestion(question, state, questions);
     if (gate.action === "skip") continue;
     const topic = topicFor(question);
-    if (topic !== undefined && gate.action === "ask" && askedTopics.has(topic)) continue;
-    if (topic !== undefined && gate.action === "ask") askedTopics.add(topic);
+    const followUp = question.followUpOf !== undefined && question.followUpOf !== "";
+    if (!followUp && topic !== undefined && gate.action === "ask" && askedTopics.has(topic)) continue;
+    if (!followUp && topic !== undefined && gate.action === "ask") askedTopics.add(topic);
     if (gate.ask !== question.ask) shown.push({ ...question, ask: gate.ask });
     else shown.push(question);
   }
@@ -707,8 +719,9 @@ function decideTopics(
     const source = logo.questionId === "" ? "logo-file" : logo.questionId;
     add("logo", source, assetDisplayName(logo.safeName, logo.originalName));
   }
-  if (uploads.some((file) => file.questionId === "DP-0.4")) {
-    add("brand-assets", "DP-0.4", uploads.find((file) => file.questionId === "DP-0.4")?.originalName ?? "brand files");
+  if (uploads.some((file) => file.questionId === "DP-0.4" || file.questionId === "Q-04")) {
+    const source = uploads.find((file) => file.questionId === "Q-04" || file.questionId === "DP-0.4");
+    add("brand-assets", source?.questionId ?? "Q-04", source?.originalName ?? "brand files");
   }
   return decided;
 }
@@ -887,12 +900,12 @@ function logoDecisionValue(state: SessionState, fallback: string): string {
 }
 
 function roleFromQuestion(questionId: string, name: string): UploadRole {
-  if (questionId === "DP-1.1" || questionId === "DP-0.4") {
+  if (questionId === "DP-1.1" || questionId === "DP-0.4" || questionId === "Q-04" || questionId === "Q-04a") {
     if (/\.(png|jpe?g|webp|gif|svg)$/i.test(name)) return "brand-kit";
   }
-  if (questionId === "DP-1.2") return "palette";
-  if (questionId === "DP-1.4") return "mood";
-  if (questionId === "DP-1.5") return "font";
+  if (questionId === "DP-1.2" || questionId === "Q-17") return "palette";
+  if (questionId === "DP-1.4" || questionId === "Q-14") return "mood";
+  if (questionId === "DP-1.5" || questionId === "Q-19") return "font";
   if (questionId === "DP-7.3" || questionId === "DP-3.6") return "photo";
   if (questionId === "DP-6.4") return "3d";
   return "other";

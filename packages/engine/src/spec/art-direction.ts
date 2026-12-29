@@ -8,6 +8,7 @@
 
 import { headingPhrase, headingWish, typeLead, winsSentence } from "../brand/type-conflict.ts";
 import { familiesSentence, typeChoiceFor } from "../brand/type-scale.ts";
+import { idsFor } from "../guide/answer-ids.ts";
 
 export type StyleWorld = "editorial" | "3d-world" | "playful" | "brutalist";
 
@@ -122,7 +123,11 @@ function clip(text: string, max = 220): string {
 }
 
 function answerValue(answers: readonly ArtAnswer[], id: string): string {
-  const found = answers.find((answer) => answer.id === id);
+  const wanted = new Set(idsFor(id));
+  let found: ArtAnswer | undefined;
+  for (const answer of answers) {
+    if (answer.id !== undefined && wanted.has(answer.id)) found = answer;
+  }
   if (found === undefined) return "";
   if (found.status !== undefined && SKIPPED.has(found.status)) return "";
   return found.value.replace(/\s+/g, " ").trim();
@@ -374,7 +379,8 @@ export function translateBrief(
   const heroParallax = /parallax/i.test(corpus) && /hero/i.test(corpus);
   const typeText = typeTextOf(brief, answers);
   const namedColours = colourText(brief, answers) !== "";
-  const signatureHero = signatureFor(styleWorld, motion, heroParallax);
+  const namedMoment = answerValue(answers, "DP-5.4");
+  const signatureHero = namedMoment !== "" ? namedMoment : signatureFor(styleWorld, motion, heroParallax);
   const reveals = revealsFor(motion, cards);
   const moodSource = clip(vibe, 160);
   const imagerySource = clip(sectionBody(brief, "Imagery"), 180);

@@ -69,7 +69,7 @@ test.beforeEach(async ({ request }) => {
 
 const HEARD = "Heard you. Check the words, then press Answer.";
 const PUSH_LINE = "Name one concrete detail.";
-const KEPT_SENTENCE = "Yourself, or one named client.";
+const KEPT_SENTENCE = "The name people should see on the site.";
 
 test("197 pushback: words stay and Answer is enabled after stop", async ({ page }) => {
   const answers = trackAnswers(page);
@@ -529,7 +529,7 @@ test("answer, enter, skip, and suggest settle before they run", async ({ page })
   await speak(page, "for myself please", true);
   await page.locator('[data-action="answer"]').click();
   await end(page);
-  await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+  await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
   const answered = await fetchMark(page);
   expect(answered.stops).toBeGreaterThanOrEqual(1);
   expect(answered.draft).toContain("for myself please");
@@ -540,8 +540,8 @@ test("answer, enter, skip, and suggest settle before they run", async ({ page })
   await page.locator("#hh-card-draft").focus();
   await page.keyboard.press("Enter");
   await end(page);
-  // DP-0.2 is followed by DP-0.2a in the interview tree, then DP-0.3.
-  await expect(page.locator("[data-question-id='DP-0.2a']")).toBeVisible();
+  // Q-02 is followed by Q-03 in the interview tree, then DP-0.3.
+  await expect(page.locator("[data-question-id='Q-03']")).toBeVisible();
   const entered = await fetchMark(page);
   expect(entered.stops).toBeGreaterThanOrEqual(1);
   expect(entered.draft).toContain("second line");

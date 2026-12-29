@@ -14,7 +14,7 @@ import { emptyContextPacket } from "../src/context/index.ts";
 import { judgePushback } from "../src/guide/pushback-judge.ts";
 import { loadTree, type Question } from "../src/tree.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 const COLOURS =
   "No fonts yet. Take colors from the hero photo: jungle green, sunset gold, ocean blue, plus soft sand and a near-black green.";
 const FLOOR = "That answer is still soft. What is one concrete detail the site should use?";

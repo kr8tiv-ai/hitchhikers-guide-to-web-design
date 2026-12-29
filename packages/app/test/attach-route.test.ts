@@ -122,7 +122,7 @@ test("a valid image is saved under the question folder and the answer lists it",
   let stored = "";
   await withDesk(async (handle, dir) => {
     const token = tokenFrom(await (await fetch(handle.url)).text());
-    const sent = await postAttach(handle, "DP-1.1", token, [
+    const sent = await postAttach(handle, "Q-04a", token, [
       { filename: "tins.png", mime: "image/png", data: PNG },
     ]);
     assert.equal(sent.status, 200);
@@ -130,26 +130,26 @@ test("a valid image is saved under the question folder and the answer lists it",
     assert.equal(file?.ok, true);
     assert.equal(file?.storedName, "tins.png");
     assert.equal(file?.originalName, "tins.png");
-    assert.equal(file?.path, ".hitchhiker/uploads/DP-1.1/tins.png");
+    assert.equal(file?.path, ".hitchhiker/uploads/Q-04a/tins.png");
     assert.equal(file?.path?.includes("\\"), false);
     assert.equal(path.isAbsolute(file?.path ?? ""), false);
-    assertInside(dir, "DP-1.1", "tins.png");
+    assertInside(dir, "Q-04a", "tins.png");
     const intake = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "brand", "logo-intake.json"), "utf8")) as {
       safeName: string;
     };
-    assert.equal(intake.safeName, "DP-1.1/tins.png");
+    assert.equal(intake.safeName, "Q-04a/tins.png");
 
     const answer = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
       body: JSON.stringify({
-        questionId: "DP-1.1",
+        questionId: "Q-04a",
         text: "A wordmark in two colors.",
         attachments: [
           { kind: "file", path: file?.path, originalName: "../../secret.png", size: 1, type: "image/png" },
           { kind: "link", url: "javascript:alert(1)" },
           { kind: "link", url: "example.com/work" },
-          { kind: "file", path: ".hitchhiker/uploads/DP-1.1/../../secret.png" },
+          { kind: "file", path: ".hitchhiker/uploads/Q-04a/../../secret.png" },
         ],
       }),
     }));

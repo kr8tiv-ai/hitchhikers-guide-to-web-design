@@ -2,6 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { renameReplacing, withExclusiveFile, writeClosedTemp } from "./atomic-rename.ts";
+import { accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
+import { adaptiveOffer, coveredSkipRows, followUpNeeded, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
+import { INTERVIEW_NEXT_ACTION } from "./guide/interview-summary.ts";
 import { materializeNotApplicable } from "./guide/session-state.ts";
 import { withStateLock } from "./lock.ts";
 import { pushbackFor } from "./pushback.ts";
@@ -9,7 +12,7 @@ import type { AnswerRecord } from "./required.ts";
 import { advanceDesignStages, type DesignStageRequest, type DesignStageResult } from "./spec/design-stages.ts";
 import { scheduleReferenceCapture } from "./spec/reference-shots.ts";
 import { loadState, type GuideState } from "./state.ts";
-import { interviewTreeFile } from "./packaged-dir.ts";
+import { interviewTreeFileFor } from "./packaged-dir.ts";
 import { autosaveProject } from "./project-file/autosave.ts";
 import { readUtf8Cached } from "./text-cache.ts";
 import { loadTree, questionsForDepth, type Question } from "./tree.ts";
@@ -116,7 +119,7 @@ export async function openInterview(
   await mkdir(dir, { recursive: true });
   const all = questionsForDepth(loadTree(resolveTreePath(projectDir)), depth);
   const saved = loadInterview(path.join(dir, "interview.json"));
-  const answers = materializeNotApplicable(all, saved.answers);
+  const answers = materializeInterview(all, saved.answers);
   const state = loadState(projectDir);
   const shown = offeredQuestions(all, answers);
   const cursor = placeCursor(shown, answers, state?.promptId ?? null, readRevisitId(projectDir));
@@ -205,7 +208,7 @@ class InterviewRun {
         if (input.text.trim() === "") {
           throw new InterviewError("empty-answer", "An empty answer is not stored. Skip to keep the assumption.");
         }
-        const record: AnswerRecord = { id: question.id, status: "ANSWERED", value: input.text };
+        const record: AnswerRecord = { id: question.id, status: "ANSWERED", value: storedAnswer(question.id, input.text) };
         await this.#commit(record);
         return record;
       }
@@ -237,17 +240,16 @@ class InterviewRun {
       return null;
     }
     const status = push !== null ? "SOFT" : "ANSWERED";
-    const record: AnswerRecord = { id: question.id, status, value: text };
+    const record: AnswerRecord = { id: question.id, status, value: storedAnswer(question.id, text) };
     await this.#commit(record);
     return record;
   }
 
   async #commit(record: AnswerRecord): Promise<void> {
     const answers = [...this.#answers, record];
-    const withReason = materializeNotApplicable(this.#all, answers);
-    const stored = materializePassedDefaults(this.#all, withReason);
+    const stored = materializeInterview(this.#all, answers);
     const shown = offeredQuestions(this.#all, stored);
-    const cursor = firstUnansweredIndex(shown, stored);
+    const cursor = firstUnansweredIndex(shown, stored, this.#all);
     await this.#save(stored, cursor, this.#pushed, shown);
     this.#answers = stored;
     this.#questions = shown;
@@ -258,7 +260,7 @@ class InterviewRun {
     const kept = stored.find((item) => item.id === record.id);
     if (
       kept !== undefined &&
-      (kept.id === "DP-5.1" || kept.id === "DP-5.2") &&
+      (kept.id === "DP-5.1" || kept.id === "DP-5.2" || kept.id === "Q-18" || kept.id === "Q-04") &&
       kept.value.trim() !== "" &&
       kept.status !== "SKIPPED"
     ) {
@@ -283,6 +285,7 @@ class InterviewRun {
       promptId,
       this.#clock,
       nextQuestion,
+      this.#all.some((question) => question.id === "Q-01"),
     );
     // The portable copy has to be on disk before this returns. The next card
     // is waiting on that file, so this write does not sit through the burst delay.
@@ -305,6 +308,16 @@ class InterviewRun {
       imported: 0,
     };
     for (const answer of this.#answers) {
+      if (answer.status === "SKIPPED") {
+        const question = this.#all.find((item) => item.id === answer.id);
+        if (
+          question?.followUpOf !== undefined &&
+          question.followUpOf !== "" &&
+          !followUpNeeded(question, this.#answers)
+        ) {
+          continue;
+        }
+      }
       addStatus(counts, answer.status);
     }
     return counts;
@@ -380,11 +393,50 @@ async function clearRevisit(projectDir: string): Promise<void> {
 function offeredQuestions(all: readonly Question[], answers: readonly AnswerRecord[]): Question[] {
   const prior = answers.find((answer) => answer.id === "DP-0.2");
   const dropTaste = prior !== undefined && /no prior site/i.test(prior.value);
-  return all.filter((question) => {
-    if (question.surface === "default") return false;
+  return adaptiveOffer(all, answers).filter((question) => {
     if (question.id === "DP-0.2a" && dropTaste) return false;
     return true;
   });
+}
+
+function storedAnswer(id: string, text: string): string {
+  let value = withAccountsScope(id, text);
+  value = withEmptyContentNote(id, value);
+  if ((id === "Q-21" || id === "DP-6.2") && value.trim() !== "" && !/[.!?]$/.test(value.trim())) {
+    value = `${value.trim()}.`;
+  }
+  return value;
+}
+
+function withAccountsScope(id: string, text: string): string {
+  if (id !== "Q-10") return text;
+  const scope = accountsScopeFromAnswers([{ id, value: text }]);
+  if (!scope.needed) return text;
+  if (text.includes("I can build working accounts and listings.")) return text;
+  return `${text.trim()} ${scope.line}`.trim();
+}
+
+const EMPTY_CONTENT_LINE = "I will write draft text and make images for you to approve.";
+
+function withEmptyContentNote(id: string, text: string): string {
+  if (id !== "Q-13") return text;
+  if (!/\bnothing yet\b/i.test(text)) return text;
+  if (text.includes(EMPTY_CONTENT_LINE)) return text;
+  return `${text.trim()} ${EMPTY_CONTENT_LINE}`.trim();
+}
+
+/** Store covered skips, unused follow-ups, and passed defaults so the brief still receives them. */
+function materializeInterview(
+  all: readonly Question[],
+  answers: readonly AnswerRecord[],
+): AnswerRecord[] {
+  let stored = materializeNotApplicable(all, [...answers]);
+  for (let round = 0; round < 4; round += 1) {
+    const extras = coveredSkipRows(all, stored);
+    if (extras.length === 0) break;
+    stored = [...stored, ...extras];
+  }
+  return materializePassedDefaults(all, stored);
 }
 
 /**
@@ -441,7 +493,7 @@ function placeCursor(
     const id = promptId.slice(INTERVIEW_PREFIX.length);
     if (id !== "done") {
       const index = questions.findIndex((question) => question.id === id);
-      if (index >= 0 && !isFilled(answers, id)) return index;
+      if (index >= 0 && !isFilled(answers, id, questions)) return index;
     }
   }
   return firstUnansweredIndex(questions, answers);
@@ -450,26 +502,31 @@ function placeCursor(
 function firstUnansweredIndex(
   questions: readonly Question[],
   answers: readonly AnswerRecord[],
+  all: readonly Question[] = questions,
 ): number {
   for (let index = 0; index < questions.length; index += 1) {
     const question = questions[index];
-    if (question !== undefined && !isFilled(answers, question.id)) return index;
+    if (question !== undefined && !isFilled(answers, question.id, all)) return index;
   }
   return questions.length;
 }
 
-function isFilled(answers: readonly AnswerRecord[], id: string): boolean {
-  let value: string | undefined;
+function isFilled(answers: readonly AnswerRecord[], id: string, all: readonly Question[] = []): boolean {
+  if (id === "Q-14" && tasteRoundStillOpen(answers)) return false;
+  let latest: AnswerRecord | undefined;
   for (const answer of answers) {
-    if (answer.id === id) value = answer.value;
+    if (answer.id === id) latest = answer;
   }
-  return value !== undefined && value.trim() !== "";
+  if (latest === undefined || latest.value.trim() === "") return false;
+  const question = all.find((item) => item.id === id);
+  if (id === "Q-14a" && latest.status === "SKIPPED" && question !== undefined && followUpNeeded(question, answers)) {
+    return false;
+  }
+  return true;
 }
 
 function resolveTreePath(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 function loadInterview(filePath: string): { answers: AnswerRecord[]; pushedIds: PushedCount[] } {
@@ -606,12 +663,13 @@ async function persistPair(
   promptId: string,
   clock: () => Date,
   nextQuestion: Question | null,
+  adaptiveTree: boolean,
 ): Promise<void> {
   const dir = path.join(projectDir, ".hitchhiker");
   const answersPath = path.join(dir, "interview.json");
   const stateFile = path.join(dir, "STATE.md");
   await withStateLock(projectDir, async () => {
-    const state = mergeState(loadState(projectDir), promptId, clock().toISOString(), nextQuestion);
+    const state = mergeState(loadState(projectDir), promptId, clock().toISOString(), nextQuestion, adaptiveTree);
     const answersTemp = tempSibling(answersPath);
     const stateTemp = tempSibling(stateFile);
     await withExclusiveFile(answersPath, () =>
@@ -646,9 +704,14 @@ function mergeState(
   promptId: string,
   updatedAt: string,
   nextQuestion: Question | null,
+  adaptiveTree: boolean,
 ): GuideState {
   const nextAction =
-    nextQuestion === null ? "Approve the Site Brief." : `Answer ${nextQuestion.id}.`;
+    nextQuestion === null
+      ? adaptiveTree
+        ? INTERVIEW_NEXT_ACTION
+        : "Approve the Site Brief."
+      : `Answer ${nextQuestion.id}.`;
   if (existing === null) {
     return {
       phase: "Don't Panic",

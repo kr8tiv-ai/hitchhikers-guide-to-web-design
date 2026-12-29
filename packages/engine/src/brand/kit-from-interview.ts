@@ -14,6 +14,7 @@ import {
   saveDirectionDeal,
   type DirectionDeal,
 } from "./directions.ts";
+import { idsFor } from "../guide/answer-ids.ts";
 import { familiesSentence } from "./type-scale.ts";
 import { winsSentence } from "./type-conflict.ts";
 import { pickType, proposePalettes } from "./tokens.ts";
@@ -102,7 +103,7 @@ export function brandKitFromAnswers(
   const vibeSource = kitField(fields, ["Vibe"], answered(answers, "DP-5.3"));
   const vibe = vibeSource || "Calm, editorial, and specific.";
   const references = kitField(fields, ["References"], answered(answers, "DP-5.1")) || "No reference site was named.";
-  const colourAnswer = answers.find((answer) => answer.id === "DP-1.2");
+  const colourAnswer = answers.find((answer) => answer.id !== undefined && idsFor("DP-1.2").includes(answer.id));
   const colour = kitField(fields, ["Colours", "Colour", "Colors", "Color"], answered(answers, "DP-1.2"));
   const namedSource: ColourSource = colourAnswer?.status === "IMPORTED" ? "brand kit" : "owner (DP-1.2)";
   const typeSource = kitField(fields, ["Type", "Typography"], answered(answers, "DP-1.5"));
@@ -110,7 +111,9 @@ export function brandKitFromAnswers(
   const imagery = kitField(fields, ["Imagery"], answered(answers, "DP-5.6")) || "Photography of the work, in the light the owner described.";
   const light = closeSentence(answered(answers, "DP-5.5") || "Soft daylight.");
   const motion = motionProse(kitField(fields, ["Motion"], answered(answers, "DP-6.2")) || "Polished, not a spectacle.");
-  const logo = answered(answers, "DP-1.1");
+  const logoFollow = answered(answers, "DP-1.1");
+  const assets = answered(answers, "Q-04");
+  const logo = logoFollow !== "" ? logoFollow : /\bi have a logo\b/i.test(assets) ? assets : "";
   const mood = moodForPalette(answered(answers, "DP-1.4"), typeSource, vibeSource);
   const moodPalette = colour !== "" || mood === "" ? null : paletteFromMood(mood);
   const palette = colour !== "" ? paletteFromWords(colour, namedSource) : (moodPalette ?? defaultPalette());
@@ -368,7 +371,11 @@ function adjectiveLine(adjectives: readonly string[]): string {
 }
 
 function answered(answers: readonly BrandAnswer[], id: string): string {
-  const found = answers.find((answer) => answer.id === id);
+  const wanted = new Set(idsFor(id));
+  let found: BrandAnswer | undefined;
+  for (const answer of answers) {
+    if (answer.id !== undefined && wanted.has(answer.id)) found = answer;
+  }
   if (found === undefined) return "";
   if (found.status !== undefined && SKIPPED.has(found.status)) return "";
   return found.value.replace(/\s+/g, " ").trim();

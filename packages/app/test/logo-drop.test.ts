@@ -146,11 +146,11 @@ function kitModel(): Record<string, unknown> {
   };
 }
 
-test("logo questions are DP-0.4 and DP-1.1, and the German line stays out of the card", () => {
+test("logo questions are Q-04 and Q-04a, and the German line stays out of the card", () => {
   const all = loadTree(treeFile);
   assert.deepEqual(
     all.filter((item) => isLogoQuestion(item)).map((item) => item.id),
-    ["DP-0.4", "DP-1.1"],
+    ["Q-04", "Q-04a"],
   );
   const german = germanRestatement("DP-1.1");
   assert.ok(german);
@@ -158,14 +158,14 @@ test("logo questions are DP-0.4 and DP-1.1, and the German line stays out of the
   assert.equal(germanRestatement("DP-0.4"), null);
   assert.equal(germanRestatement("DP-1.4"), null);
 
-  for (const id of ["DP-0.4", "DP-1.1"] as const) {
+  for (const id of ["Q-04", "Q-04a"] as const) {
     const found = all.find((item) => item.id === id);
     assert.ok(found);
     const html = drawn(found);
     assert.match(html, /type="file"/);
     assert.match(html, /data-logo-drop/);
     assert.match(html, /data-logo-file/);
-    assert.equal(html.includes(READ_THIS_IN), id === "DP-1.1");
+    assert.equal(html.includes(READ_THIS_IN), false);
     assert.equal(html.includes(german), false);
     assert.equal(html.includes("Falls Sie"), false);
     assert.equal(html.includes("data-restatement"), false);
@@ -176,7 +176,7 @@ test("logo questions are DP-0.4 and DP-1.1, and the German line stays out of the
     assert.equal(html.match(/hh-btn--primary/g)?.length, 1);
   }
 
-  for (const id of ["DP-1.2"] as const) {
+  for (const id of ["Q-17"] as const) {
     const found = all.find((item) => item.id === id);
     assert.ok(found);
     const html = drawn(found);
@@ -189,14 +189,14 @@ test("logo questions are DP-0.4 and DP-1.1, and the German line stays out of the
     assert.equal(html.includes("data-restatement"), false);
   }
 
-  const mood = all.find((item) => item.id === "DP-1.4");
+  const mood = all.find((item) => item.id === "Q-13");
   assert.ok(mood);
   const moodHtml = drawn(mood);
   assert.equal(moodHtml.includes("data-logo-drop"), false);
   assert.match(moodHtml, /data-attach-zone/);
   assert.match(moodHtml, /data-attach-button/);
   assert.match(moodHtml, /type="file"/);
-  assert.match(moodHtml, /Drop images here, or paste a link\./);
+  assert.match(moodHtml, /Drop images here, or use Attach\./);
   assert.equal(moodHtml.includes(READ_THIS_IN), false);
   assert.equal(moodHtml.includes(german), false);
   assert.equal(moodHtml.includes("data-restatement"), false);
@@ -246,7 +246,7 @@ test("the desk hides German and offers the file input only on logo questions", a
     const first = await opening.text();
     const token = tokenFrom(first);
     const firstCard = region(first, "question");
-    assert.equal(questionId(firstCard), "DP-0.1");
+    assert.equal(questionId(firstCard), "Q-01");
     assert.equal(firstCard.includes("type=\"file\""), false);
     assert.equal(firstCard.includes(READ_THIS_IN), false);
     assert.equal(first.includes("Falls Sie"), false);
@@ -256,7 +256,7 @@ test("the desk hides German and offers the file input only on logo questions", a
     assert.match(first, /1440 is outside that query/);
     assert.match(first, /\.hh-qcard__drop \{/);
 
-    const logo = await skipUntil(handle, token, "DP-0.4");
+    const logo = await skipUntil(handle, token, "Q-04");
     const logoCard = region(logo, "question");
     assert.match(logoCard, /type="file"/);
     assert.ok(logoCard.indexOf("data-logo-drop") < logoCard.indexOf("hh-qcard__composer"));
@@ -264,17 +264,17 @@ test("the desk hides German and offers the file input only on logo questions", a
     assert.equal(logoCard.includes("!"), false);
     assert.equal(logoCard.match(/hh-btn--primary/g)?.length, 1);
 
-    const between = await skipUntil(handle, token, "DP-0.5");
-    assert.equal(region(between, "question").includes("type=\"file\""), false);
-    assert.equal(region(between, "question").includes(READ_THIS_IN), false);
-
-    const mark = await skipUntil(handle, token, "DP-1.1");
+    const mark = await skipUntil(handle, token, "Q-04a");
     const markCard = region(mark, "question");
     assert.match(markCard, /type="file"/);
     assert.match(markCard, /data-logo-drop/);
     assert.equal(mark.includes("Falls Sie"), false);
     assert.equal(mark.includes("data-restatement"), false);
-    assert.equal(markCard.includes(READ_THIS_IN), true);
+    assert.equal(markCard.includes(READ_THIS_IN), false);
+
+    const between = await skipUntil(handle, token, "Q-05");
+    assert.equal(region(between, "question").includes("data-logo-drop"), false);
+    assert.equal(region(between, "question").includes(READ_THIS_IN), false);
   });
 
   // 375 sticks only the composer. The drop zone is not inside that rule, so it scrolls.
@@ -290,7 +290,7 @@ test("the desk hides German and offers the file input only on logo questions", a
 test("a logo file stays in the project and the brand plate reads it", async () => {
   await withDesk(async (handle, dir) => {
     const token = tokenFrom(await (await fetch(handle.url)).text());
-    const saved = await postFile(handle, token, "mark.png", "image/png", PNG, "DP-1.1");
+    const saved = await postFile(handle, token, "mark.png", "image/png", PNG, "Q-04a");
     assert.equal(saved.status, 201);
     assert.equal(saved.payload.ok, true);
     const safeName = saved.payload.safeName ?? "";
@@ -302,7 +302,7 @@ test("a logo file stays in the project and the brand plate reads it", async () =
     staysInside(dir, intakePath);
     assert.deepEqual(parseLogoIntake(readFileSync(intakePath, "utf8")), {
       safeName,
-      questionId: "DP-1.1",
+      questionId: "Q-04a",
       originalName: "mark.png",
       bytes: PNG.length,
     });
@@ -310,7 +310,7 @@ test("a logo file stays in the project and the brand plate reads it", async () =
     const empty = await (await fetch(new URL("/brand", handle.url))).text();
     assert.match(empty, /src="\/brand\/logo"/);
     assert.match(empty, /data-logo-intake/);
-    assert.match(empty, /data-logo-question="DP-1.1"/);
+    assert.match(empty, /data-logo-question="Q-04a"/);
     assert.match(empty, new RegExp(safeName));
     assert.match(empty, /href="\/src\/brand-kit\.css"/);
     assert.match(empty, /Approve the brief to print the kit/);
@@ -332,7 +332,7 @@ test("a logo file stays in the project and the brand plate reads it", async () =
     assert.match(kit, /data-approve="logo"/);
     assert.match(kit, /Approve/);
 
-    const svg = await postFile(handle, token, "mark.svg", "image/svg+xml", SVG, "DP-1.1");
+    const svg = await postFile(handle, token, "mark.svg", "image/svg+xml", SVG, "Q-04a");
     assert.equal(svg.status, 201);
     const svgName = svg.payload.safeName ?? "";
     assert.match(svgName, /^hh-[0-9a-f]{8}-mark\.svg$/);
@@ -349,9 +349,9 @@ test("a logo file stays in the project and the brand plate reads it", async () =
     assert.equal(hiddenBody.replace(/<svg class="hh-nav__icon"[\s\S]*?<\/svg>/g, "").includes("<svg"), false);
     assert.equal(hiddenBody.includes(SVG.toString("utf8")), false);
 
-    const assets = await postFile(handle, token, "assets.png", "image/png", PNG, "DP-0.4");
+    const assets = await postFile(handle, token, "assets.png", "image/png", PNG, "Q-04");
     assert.equal(assets.status, 201);
-    assert.equal(parseLogoIntake(readFileSync(intakePath, "utf8"))?.questionId, "DP-0.4");
+    assert.equal(parseLogoIntake(readFileSync(intakePath, "utf8"))?.questionId, "Q-04");
     const again = await fetch(new URL("/brand/logo", handle.url));
     assert.equal(again.status, 200);
     assert.deepEqual(Buffer.from(await again.arrayBuffer()), PNG);
@@ -364,13 +364,13 @@ test("other questions, the wrong type, and an oversize body do not become the lo
     const missing = await fetch(new URL("/brand/logo", handle.url));
     assert.equal(missing.status, 404);
 
-    const textQuestion = await postFile(handle, token, "note.png", "image/png", PNG, "DP-1.2");
+    const textQuestion = await postFile(handle, token, "note.png", "image/png", PNG, "Q-17");
     assert.equal(textQuestion.status, 201);
-    const mood = await postFile(handle, token, "mood.png", "image/png", PNG, "DP-1.4");
+    const mood = await postFile(handle, token, "mood.png", "image/png", PNG, "Q-14");
     assert.equal(mood.status, 201);
-    const wav = await postFile(handle, token, "note.wav", "audio/wav", Buffer.from("RIFF"), "DP-1.1");
+    const wav = await postFile(handle, token, "note.wav", "audio/wav", Buffer.from("RIFF"), "Q-04a");
     assert.equal(wav.status, 201);
-    const exe = await postFile(handle, token, "tool.exe", "application/octet-stream", Buffer.from("MZ"), "DP-1.1");
+    const exe = await postFile(handle, token, "tool.exe", "application/octet-stream", Buffer.from("MZ"), "Q-04a");
     assert.equal(exe.status, 415);
     assert.match(exe.payload.error ?? "", /not allowed/);
 
@@ -396,7 +396,7 @@ test("other questions, the wrong type, and an oversize body do not become the lo
             "content-type": "multipart/form-data; boundary=hh",
             "content-length": String(declared),
             "x-hh-csrf": token,
-            "x-hh-question": "DP-1.1",
+            "x-hh-question": "Q-04a",
           },
         },
         (res) => {

@@ -25,7 +25,7 @@ test("the context view keeps answers, the logo, and a correction", async ({ page
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await skipTo(page, "DP-0.2", 8);
+    await skipTo(page, "Q-02", 8);
     await answer(page, "no prior site");
     await page.reload();
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
@@ -33,7 +33,7 @@ test("the context view keeps answers, the logo, and a correction", async ({ page
 
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await skipTo(page, "DP-0.4", 12);
+    await skipTo(page, "Q-04", 12);
     await page.locator("#hh-logo-file").setInputFiles(logoPath);
     await expect(page.locator("[data-logo-drop] .hh-attach__name")).toHaveText("paradise-found-logo.png");
     await page.reload();
@@ -42,7 +42,7 @@ test("the context view keeps answers, the logo, and a correction", async ({ page
 
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await skipTo(page, "DP-1.2", 16);
+    await skipTo(page, "Q-17", 24);
     await answer(page, COLOURS);
     await page.reload();
     await page.locator('[data-region="question"][data-live="true"]').waitFor();

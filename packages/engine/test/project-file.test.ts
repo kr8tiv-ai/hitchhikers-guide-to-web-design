@@ -528,14 +528,14 @@ describe("autosave hooks", { concurrency: 1 }, () => {
     try {
       const session = await openInterview(root, "express");
       const saved = await session.command({ type: "answer", text: "For myself." });
-      assert.equal(saved?.id, "DP-0.1");
+      assert.equal(saved?.id, "Q-01");
       const names = readdirSync(home).filter((name) => name.endsWith(".hhproject"));
       assert.equal(names.length, 1);
       const fileName = names[0];
       assert.ok(fileName !== undefined);
       const loaded = await loadProjectFile(path.join(home, fileName));
-      assert.equal(loaded.file?.interview.answers.some((item) => item.id === "DP-0.1" && item.value === "For myself."), true);
-      assert.equal(loaded.file?.interview.currentQuestionId, "DP-0.2");
+      assert.equal(loaded.file?.interview.answers.some((item) => item.id === "Q-01" && item.value === "For myself."), true);
+      assert.equal(loaded.file?.interview.currentQuestionId, "Q-02");
       assert.equal(loaded.file?.brief.approval.approved, false);
     } finally {
       if (prior === undefined) delete process.env.HH_PROJECT_HOME;
@@ -552,7 +552,7 @@ describe("autosave hooks", { concurrency: 1 }, () => {
     try {
       const session = await openInterview(root, "express");
       const saved = await session.command({ type: "answer", text: "For myself." });
-      assert.equal(saved?.id, "DP-0.1");
+      assert.equal(saved?.id, "Q-01");
       const interview = await readFile(path.join(root, ".hitchhiker", "interview.json"), "utf8");
       assert.match(interview, /For myself\./);
     } finally {

@@ -17,7 +17,7 @@ import { judgePushback } from "../src/guide/pushback-judge.ts";
 import { loadTree, type Question } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 const ASK = "What do you love about a site you admire, and what makes you wince?";
 const STEP_704 = "Lead with honesty: big calm photos of real land, plain words, and the lawyer step shown up front.";
 const GENERIC = "What is one concrete detail the site should use?";

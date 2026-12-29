@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gateQuestion, type SessionState } from "../src/guide/session-state.ts";
 import { loadTree, type Question } from "../src/tree.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 const LOGO =
   "Logo file: paradise-found-logo.png. Yes: logo, mark and hero photo attached. No fonts yet. Colors from the hero photo: jungle green, sunset gold, ocean blue, plus soft sand and a near-black green.";
 

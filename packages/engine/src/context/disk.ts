@@ -9,7 +9,7 @@ import path from "node:path";
 import { replaceViaTemp, withStateLock } from "../lock.ts";
 import { readUtf8Cached } from "../text-cache.ts";
 import { loadState, saveState } from "../state.ts";
-import { readProjectDisplayName } from "../project-file/display-name.ts";
+import { readProjectDisplayName, writeProjectDisplayName } from "../project-file/display-name.ts";
 import {
   ANSWER_SOURCES,
   type AssetRecord,
@@ -26,9 +26,12 @@ const PROJECT_FIELDS: Record<string, ProjectHeading> = {
   "DP-2.1": "What",
   "DP-2.2": "Goals",
   "DP-2.6": "Audience",
+  "Q-02": "What",
+  "Q-05": "Audience",
+  "Q-06": "Goals",
 };
 
-const CONSTRAINT_IDS = new Set(["DP-9.2", "DP-1.2", "DP-5.3", "DP-6.2"]);
+const CONSTRAINT_IDS = new Set(["DP-9.2", "DP-1.2", "DP-5.3", "DP-6.2", "Q-17", "Q-15", "Q-21", "Q-24"]);
 
 export interface FactInput {
   questionId: string;
@@ -519,6 +522,15 @@ function withProjectName(projectDir: string, markdown: string): string {
 export async function recordFact(projectDir: string, input: FactInput): Promise<DecisionRecord | null> {
   let created: DecisionRecord | null = null;
   const phase = phaseOf(projectDir, input.phase);
+  if (
+    (input.questionId === "Q-01" || input.questionId === "Q-01a") &&
+    ANSWER_SOURCES.has(input.source) &&
+    input.text.trim() !== "" &&
+    !/^name not given yet\.?$/i.test(input.text.trim()) &&
+    !/^use the name already given\.?$/i.test(input.text.trim())
+  ) {
+    writeProjectDisplayName(projectDir, input.text);
+  }
   await mutate(projectDir, (memory) => {
     created = upsertDecision(memory.decisions, input, phase);
     if (created === null) return;
@@ -621,12 +633,15 @@ export async function patchCursor(projectDir: string, questionId: string): Promi
 export function inferAssetRole(questionId: string, fileName: string, logoSlot: boolean): string {
   if (logoSlot) return "logo";
   const name = fileName.toLowerCase();
-  if (questionId === "DP-1.2") return "palette";
-  if (questionId === "DP-1.4") return "mood";
-  if (questionId === "DP-1.5") return "font";
-  if (questionId === "DP-7.3" || questionId === "DP-3.6") return "photo";
+  if (questionId === "DP-1.2" || questionId === "Q-17") return "palette";
+  if (questionId === "DP-1.4" || questionId === "Q-14") return "mood";
+  if (questionId === "DP-1.5" || questionId === "Q-19") return "font";
+  if (questionId === "DP-7.3" || questionId === "DP-3.6" || questionId === "Q-13" || questionId === "Q-22") return "photo";
   if (questionId === "DP-6.4") return "3d";
-  if ((questionId === "DP-1.1" || questionId === "DP-0.4") && /\.(png|jpe?g|webp|gif|svg)$/i.test(name)) {
+  if (
+    (questionId === "DP-1.1" || questionId === "DP-0.4" || questionId === "Q-04" || questionId === "Q-04a") &&
+    /\.(png|jpe?g|webp|gif|svg)$/i.test(name)
+  ) {
     return "brand-kit";
   }
   if (/\b(brand-?guide|guidelines)\b/.test(name) || name.endsWith(".pdf")) return "brand-guide";

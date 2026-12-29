@@ -119,7 +119,7 @@ test("the Towel and Tea fixture fills every required id", () => {
     assert.equal(answer.status, id === "DP-6.2" ? "SKIPPED" : "ANSWERED");
   }
 
-  const tree = loadTree(path.join(repoRoot, "interview", "tree.yaml"));
+  const tree = loadTree(path.join(repoRoot, "interview", "legacy-tree.yaml"));
   const motion = tree.find((question) => question.id === "DP-6.2");
   assert.ok(motion);
   assert.equal(brief["DP-6.2"], motion.skipDefault);

@@ -215,7 +215,7 @@ test("replay Towel and Tea through the brief, brand, and motion compilers", () =
   assert.equal(client, "Towel & Tea");
   assert.equal(passes(contrastRatio(ink, paper), "body"), true);
 
-  const tree = loadTree(path.join(repoRoot, "interview", "tree.yaml"));
+  const tree = loadTree(path.join(repoRoot, "interview", "legacy-tree.yaml"));
   const motionQuestion = tree.find((question) => question.id === "DP-6.2");
   assert.ok(motionQuestion);
   const skipDefault = motionQuestion.skipDefault;

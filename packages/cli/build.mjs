@@ -43,6 +43,7 @@ const COPY_TREES = [
 
 const COPY_FILES = [
   ["interview/tree.yaml", "interview/tree.yaml"],
+  ["interview/legacy-tree.yaml", "interview/legacy-tree.yaml"],
   ["samples/towel-day.hhproject", "samples/towel-day.hhproject"],
   ["context/research/03-awwwards-anatomy.md", "context/research/03-awwwards-anatomy.md"],
   ["packages/engine/src/brand/tokens.ts", "packages/engine/src/brand/tokens.ts"],

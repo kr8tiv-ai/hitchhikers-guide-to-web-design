@@ -12,7 +12,7 @@ import { removeTempDir } from "../test/remove-temp.ts";
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SUGGESTION = "Yourself, or one named client.";
+const SUGGESTION = "The name people should see on the site.";
 const DRAFT = "A shop for myself, still a draft.";
 const VIEWPORTS = [
   { width: 375, height: 812 },
@@ -27,7 +27,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const handle = await card.elementHandle();
       if (handle === null) throw new Error("the opening card was not mounted");
       const before = page.url();
@@ -54,7 +54,7 @@ for (const viewport of VIEWPORTS) {
       await expect(accept).toBeEnabled();
       await accept.click();
 
-      await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+      await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
       expect(page.url()).toBe(before);
       await expect(page.getByText("loading error", { exact: false })).toHaveCount(0);
       await expect(page.getByText("The desk could not load the session.")).toHaveCount(0);
@@ -62,7 +62,7 @@ for (const viewport of VIEWPORTS) {
 
       await page.locator("#hh-card-draft").fill("I have used a site builder.");
       await page.locator('[data-action="answer"]').click();
-      await expect(page.locator("[data-question-id='DP-0.2a']")).toBeVisible();
+      await expect(page.locator("[data-question-id='Q-03']")).toBeVisible();
       await expect(page.getByText("loading error", { exact: false })).toHaveCount(0);
       await expect(page.getByText("The desk could not load the session.")).toHaveCount(0);
       expect(errors).toEqual([]);
@@ -79,7 +79,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const handle = await card.elementHandle();
       if (handle === null) throw new Error("the opening card was not mounted");
       const before = page.url();
@@ -99,14 +99,14 @@ for (const viewport of VIEWPORTS) {
       expect(await handle.evaluate((node) => node.isConnected)).toBe(true);
       expect(page.url()).toBe(before);
       await expect(page.locator("#hh-card-draft")).toHaveValue(DRAFT);
-      await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+      await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
       const notice = page.locator('[data-region="question"] [data-card-notice]');
       await expect(notice).toContainText("The suggestion did not save.");
       await expect(notice).not.toHaveAttribute("role", "alert");
       await expect(page.locator('[data-region="question"] [data-card-error][role="alert"]')).toHaveCount(0);
       await expect(page.locator('[data-region="question"] .hh-error')).toHaveCount(0);
       await expect(page.locator('[data-retry="suggest"]')).toBeVisible();
-      await expect(page.locator("#hh-card-ask")).toContainText("Is this website for your own business, or for a client?");
+      await expect(page.locator("#hh-card-ask")).toContainText("What should we call this project or brand?");
       const field = page.locator("#hh-card-draft");
       await expect(field).toBeVisible();
       await expect(notice).toBeVisible();
@@ -146,7 +146,7 @@ async function openCard(
   await page.setViewportSize(viewport);
   await page.goto(url);
   await page.locator('[data-region="question"][data-live="true"]').waitFor();
-  await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+  await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
 }
 
 function startDesk(projectDir: string): ChildProcess {

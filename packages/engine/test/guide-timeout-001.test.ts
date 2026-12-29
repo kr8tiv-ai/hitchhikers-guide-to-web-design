@@ -141,7 +141,7 @@ test("a judge timeout keeps the answer and names the timeout", async () => {
     assert.match(saved, /For myself\./);
     assert.equal(turn.message, GUIDE_TIMEOUT_LINE);
     assert.match(turn.message, /kept/i);
-    assert.equal(turn.questionId, "DP-0.2");
+    assert.equal(turn.questionId, "Q-02");
   } finally {
     removeTempDir(projectDir);
   }

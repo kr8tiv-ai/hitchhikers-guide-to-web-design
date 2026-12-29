@@ -90,7 +90,7 @@ test("the desk page announces the question and keeps the mic off the action row"
     });
     const page = await raw(handle.port, "GET", "/");
     assert.equal(page.status, 200);
-    const ask = "Is this website for your own business, or for a client?";
+    const ask = "What should we call this project or brand?";
     const question = region(page.body, "question");
     const polite = question.match(/aria-live="polite"/g) ?? [];
     assert.equal(polite.length, 2);

@@ -109,6 +109,33 @@ function flatten(value: string): string {
 function latestById(answers: readonly AnswerRecord[]): Map<string, AnswerRecord> {
   const latest = new Map<string, AnswerRecord>();
   for (const answer of answers) latest.set(answer.id, answer);
+  for (const answer of answers) {
+    const canonical = answer.id;
+    for (const [next, olds] of Object.entries({
+      "DP-2.1": "Q-02",
+      "DP-2.6": "Q-05",
+      "DP-2.2": "Q-06",
+      "DP-2.7": "Q-03",
+      "DP-2.8": "Q-09",
+      "DP-2.5": "Q-07",
+      "DP-5.3": "Q-15",
+      "DP-6.2": "Q-21",
+      "DP-6.1": "Q-21",
+      "DP-5.4": "Q-20",
+      "DP-5.5": "Q-16",
+      "DP-5.6": "Q-22",
+      "DP-8.1": "Q-23",
+      "DP-8.3": "Q-11a",
+      "DP-8.4": "Q-24",
+      "DP-9.2": "D-hosting",
+      "DP-9.3": "D-maintainer",
+      "DP-3.7": "Q-10",
+      "DP-3.9": "Q-12",
+    })) {
+      if (canonical !== olds || latest.has(next)) continue;
+      latest.set(next, answer);
+    }
+  }
   return latest;
 }
 

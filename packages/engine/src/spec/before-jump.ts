@@ -24,6 +24,7 @@
 import { BRAND_SECTIONS } from "../brand/approve.ts";
 import { BANNED_PHRASES, BANNED_WORDS } from "../brand/voice.ts";
 import type { AnswerRecord } from "../required.ts";
+import { canonicalQuestionId, idsFor } from "../guide/answer-ids.ts";
 
 const MIN_QUESTIONS = 3;
 const MAX_QUESTIONS = 8;
@@ -260,6 +261,15 @@ function bound(questions: readonly string[]): string[] {
 function latestById(answers: readonly AnswerRecord[]): Map<string, AnswerRecord> {
   const latest = new Map<string, AnswerRecord>();
   for (const answer of answers) latest.set(answer.id, answer);
+  for (const answer of answers) {
+    for (const alias of idsFor(answer.id)) {
+      if (!latest.has(alias)) latest.set(alias, answer);
+    }
+    const canonical = canonicalQuestionId(answer.id);
+    for (const alias of idsFor(canonical)) {
+      if (!latest.has(alias)) latest.set(alias, answer);
+    }
+  }
   return latest;
 }
 

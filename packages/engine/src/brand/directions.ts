@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { packagedPath } from "../packaged-dir.ts";
+import { idsFor } from "../guide/answer-ids.ts";
 import { writeVariantRanking } from "../spec/variant-rank.ts";
 import { DecisionLogError, recordDirectionChoice, rejectedDirectionNames } from "./decision-canvas.ts";
 import { isOverusedFamily } from "./tokens.ts";
@@ -355,7 +356,8 @@ function typeWishText(projectDir: string): string {
     const fromBrief = briefSection(brief, "Type") || briefSection(brief, "Typography");
     if (fromBrief !== "") return fromBrief.replace(/\s+/g, " ").trim();
   }
-  const fromAnswer = readInterviewAnswers(projectDir).find((answer) => answer.id === "DP-1.5")?.value ?? "";
+  const wanted = new Set(idsFor("DP-1.5"));
+  const fromAnswer = readInterviewAnswers(projectDir).find((answer) => wanted.has(answer.id))?.value ?? "";
   return fromAnswer.replace(/\s+/g, " ").trim();
 }
 

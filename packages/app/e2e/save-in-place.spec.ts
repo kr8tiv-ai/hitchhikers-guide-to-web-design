@@ -34,15 +34,16 @@ test("save stays on question 3 with the draft and a local time", async ({ page }
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
     await page.getByRole("button", { name: "Skip tour" }).click();
-    await page.locator("[data-question-id='DP-0.1']").waitFor();
+    await page.locator("[data-question-id='Q-01']").waitFor();
     await expect(page.locator("[data-tour]")).toHaveCount(0);
 
     await page.locator("#hh-card-draft").fill("For myself.");
     await page.locator('[data-action="answer"]').click();
-    await page.locator("[data-question-id='DP-0.2']").waitFor();
+    await page.locator("[data-question-id='Q-02']").waitFor();
     await page.locator("#hh-card-draft").fill("One old page, built in a site builder.");
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-card-progress]")).toContainText("Question 3 of");
+    await page.locator("[data-question-id='Q-03']").waitFor();
+    await expect(page.locator("[data-card-progress]")).toContainText("Question ");
 
     const questionId = await page.locator("[data-question-id]").getAttribute("data-question-id");
     const header = await page.locator("#hh-card-ask").innerText();

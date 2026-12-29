@@ -32,10 +32,11 @@ import {
   type InterviewSession,
   type Question,
 } from "../src/index.ts";
+import { installLegacyTree } from "./legacy-tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 
 const OPENING = [
   "For a client.",
@@ -218,6 +219,7 @@ test("express saves, resumes at the next id, and finishes with no missing requir
 
   const projectDir = mkdtempSync(path.join(os.tmpdir(), "hh-interview-e2e-"));
   assert.ok(projectDir.startsWith(os.tmpdir()));
+  installLegacyTree(projectDir);
   const homeBefore = homeStamp();
 
   try {

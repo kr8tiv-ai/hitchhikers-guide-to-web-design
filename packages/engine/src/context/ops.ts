@@ -10,8 +10,9 @@ import type { think } from "../ai/think.ts";
 import { replaceViaTemp, withStateLock } from "../lock.ts";
 import { loadConfig } from "../config.ts";
 import { missingRequired, type AnswerRecord } from "../required.ts";
+import { canonicalQuestionId } from "../guide/answer-ids.ts";
 import { loadState, saveState, type GuideState } from "../state.ts";
-import { interviewTreeFile } from "../packaged-dir.ts";
+import { interviewTreeFileFor } from "../packaged-dir.ts";
 import { loadTree, questionsForDepth, questionsToAsk } from "../tree.ts";
 import {
   isLive,
@@ -47,9 +48,7 @@ export function phaseNames(): readonly string[] {
 }
 
 function treeFile(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 function questionIds(projectDir: string): Set<string> {
@@ -58,6 +57,12 @@ function questionIds(projectDir: string): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/** New interviews name the 24-question ids. Older projects keep the DP ids. */
+function shownRequiredIds(projectDir: string, missing: readonly string[]): string[] {
+  if (!questionIds(projectDir).has("Q-01")) return [...missing];
+  return missing.map((id) => canonicalQuestionId(id));
 }
 
 /** Saved interview answers, or live decision answers when interview.json is empty. */
@@ -126,7 +131,7 @@ export function readStatus(projectDir: string): RouterStatus {
   const state = loadState(projectDir);
   const decisions = loadDecisions(projectDir).filter(isLive);
   const openDecisions = decisions.filter((record) => record.open);
-  const unanswered = missingRequired(answersForGate(projectDir));
+  const unanswered = shownRequiredIds(projectDir, missingRequired(answersForGate(projectDir)));
   const questionId = state?.promptId.startsWith("interview:")
     ? state.promptId.slice("interview:".length)
     : (decisions.filter((record) => ANSWER_SOURCES.has(record.source)).at(-1)?.questionId ?? "");

@@ -137,7 +137,7 @@ test("the server binds to 127.0.0.1 and refuses any other host", async () => {
     const html = await page.text();
     assert.equal(page.status, 200);
     assert.match(html, /name="hh-csrf" content="[0-9a-f]{64}"/);
-    assert.match(html, /Is this website for your own business, or for a client\?/);
+    assert.match(html, /What should we call this project or brand\?/);
     assert.match(html, /src="\/client\/desk\.js"/);
     assert.equal(html.replace("<!DOCTYPE html>", "").includes("!"), false);
     // Suggest and Skip use a colon. The whole page, labels included, stays clear of an em dash.
@@ -171,43 +171,43 @@ test("POST without a token is rejected and the session advances through the engi
     const session = await raw(handle.port, `127.0.0.1:${handle.port}`, "GET", "/api/session");
     const parsed = parseSession(JSON.parse(session.body));
     assert.ok(parsed);
-    assert.equal(parsed?.question?.id, "DP-0.1");
-    assert.equal(parsed?.question?.ask, "Is this website for your own business, or for a client?");
+    assert.equal(parsed?.question?.id, "Q-01");
+    assert.equal(parsed?.question?.ask, "What should we call this project or brand?");
 
     const missing = await raw(handle.port, `127.0.0.1:${handle.port}`, "POST", "/api/answer", {
       "content-type": "application/json",
-    }, JSON.stringify({ questionId: "DP-0.1", text: "For myself." }));
+    }, JSON.stringify({ questionId: "Q-01", text: "For myself." }));
     assert.equal(missing.status, 403);
 
     const wrong = await raw(handle.port, `127.0.0.1:${handle.port}`, "POST", "/api/answer", {
       "content-type": "application/json",
       "x-hh-csrf": "0".repeat(64),
-    }, JSON.stringify({ questionId: "DP-0.1", text: "For myself." }));
+    }, JSON.stringify({ questionId: "Q-01", text: "For myself." }));
     assert.equal(wrong.status, 403);
 
     const badHost = await raw(handle.port, "localhost", "POST", "/api/answer", {
       "content-type": "application/json",
       "x-hh-csrf": token,
-    }, JSON.stringify({ questionId: "DP-0.1", text: "For myself." }));
+    }, JSON.stringify({ questionId: "Q-01", text: "For myself." }));
     assert.equal(badHost.status, 421);
 
     const empty = await raw(handle.port, `localhost:${handle.port}`, "POST", "/api/answer", {
       "content-type": "application/json",
       "x-hh-csrf": token,
-    }, JSON.stringify({ questionId: "DP-0.1", text: "   " }));
+    }, JSON.stringify({ questionId: "Q-01", text: "   " }));
     assert.equal(empty.status, 400);
 
     const posted = await raw(handle.port, `127.0.0.1:${handle.port}`, "POST", "/api/answer", {
       "content-type": "application/json",
       "x-hh-csrf": token,
-    }, JSON.stringify({ questionId: "DP-0.1", text: "For myself." }));
+    }, JSON.stringify({ questionId: "Q-01", text: "For myself." }));
     const answered = await settleRaw(handle.port, posted);
     assert.equal(answered.status, 200);
     const body = JSON.parse(answered.body) as { session?: { question?: { id?: string } } };
-    assert.equal(body.session?.question?.id, "DP-0.2");
+    assert.equal(body.session?.question?.id, "Q-02");
     const state = readFileSync(path.join(dir, ".hitchhiker", "STATE.md"), "utf8");
-    assert.match(state, /interview:DP-0\.2/);
-    assert.match(state, /Answer DP-0\.2\./);
+    assert.match(state, /interview:Q-02/);
+    assert.match(state, /Answer Q-02\./);
   });
 });
 
@@ -224,7 +224,7 @@ test("suggest and skip call the turn handler, and a thrown error stays off the p
     const suggested = await settleResponse(await fetch(new URL("/api/suggest", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1" }),
+      body: JSON.stringify({ questionId: "Q-01" }),
     }));
     assert.equal(suggested.status, 200);
     assert.equal(seen[0]?.kind, "suggest");
@@ -233,7 +233,7 @@ test("suggest and skip call the turn handler, and a thrown error stays off the p
     const skipped = await settleResponse(await fetch(new URL("/api/skip", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1" }),
+      body: JSON.stringify({ questionId: "Q-01" }),
     }));
     assert.equal(skipped.status, 500);
     const text = skipped.text;
@@ -261,7 +261,7 @@ test("a cassette miss and a timeout name the cause, and the question stays put",
       const missed = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
         method: "POST",
         headers: { "content-type": "application/json", "x-hh-csrf": token },
-        body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+        body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
       }));
       assert.equal(missed.status, 500);
       const missedText = missed.text;
@@ -272,19 +272,19 @@ test("a cassette miss and a timeout name the cause, and the question stays put",
 
       const session = await fetch(new URL("/api/session", handle.url));
       const still = parseSession(await session.json());
-      assert.equal(still?.question?.id, "DP-0.1");
+      assert.equal(still?.question?.id, "Q-01");
 
       const timed = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
         method: "POST",
         headers: { "content-type": "application/json", "x-hh-csrf": token },
-        body: JSON.stringify({ questionId: "DP-0.1", text: "slow" }),
+        body: JSON.stringify({ questionId: "Q-01", text: "slow" }),
       }));
       assert.equal(timed.status, 500);
       const timedText = timed.text;
       assert.match(timedText, /took too long/);
       assert.match(timedText, /Your answer is kept/);
       const after = parseSession(await (await fetch(new URL("/api/session", handle.url))).json());
-      assert.equal(after?.question?.id, "DP-0.1");
+      assert.equal(after?.question?.id, "Q-01");
     });
   } finally {
     process.stderr.write = write;
@@ -307,7 +307,7 @@ test("grok missing, signed out, and usage limit each say the answer is kept", as
       const response = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
         method: "POST",
         headers: { "content-type": "application/json", "x-hh-csrf": token },
-        body: JSON.stringify({ questionId: "DP-0.1", text }),
+        body: JSON.stringify({ questionId: "Q-01", text }),
       }));
       assert.equal(response.status, 500);
       return response.text;
@@ -337,7 +337,7 @@ test("a lock and a failed rename do not look like a Guide phrase error", async (
     const locked = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "locked" }),
+      body: JSON.stringify({ questionId: "Q-01", text: "locked" }),
     }));
     assert.equal(locked.status, 409);
     const lockedText = locked.text;
@@ -347,7 +347,7 @@ test("a lock and a failed rename do not look like a Guide phrase error", async (
     const renamed = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     }));
     assert.equal(renamed.status, 500);
     const renamedText = renamed.text;
@@ -374,34 +374,34 @@ test("a guide failure after the answer is stored returns the next question and d
     const answered = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     }));
     assert.equal(answered.status, 200);
     const body = JSON.parse(answered.text) as {
       session?: { question?: { id?: string }; statusHtml?: string };
     };
-    assert.equal(body.session?.question?.id, "DP-0.2");
+    assert.equal(body.session?.question?.id, "Q-02");
     assert.match(body.session?.statusHtml ?? "", /Saved\. The Guide(?:'|&#39;)s next question failed/);
     assert.match(body.session?.statusHtml ?? "", /the phrase broke/);
     const file = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers: Array<{ id: string; value: string }>;
     };
-    assert.equal(file.answers.filter((answer) => answer.id === "DP-0.1").length, 1);
+    assert.equal(file.answers.filter((answer) => answer.id === "Q-01").length, 1);
 
     const again = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     }));
     assert.equal(again.status, 200);
     const retry = JSON.parse(again.text) as { session?: { question?: { id?: string }; statusHtml?: string } };
-    assert.equal(retry.session?.question?.id, "DP-0.2");
+    assert.equal(retry.session?.question?.id, "Q-02");
     assert.match(retry.session?.statusHtml ?? "", /already saved/);
     const after = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers: Array<{ id: string; value: string }>;
     };
-    assert.equal(after.answers.filter((answer) => answer.id === "DP-0.1").length, 1);
-    assert.equal(after.answers.some((answer) => answer.id === "DP-0.2" && answer.value === "For myself."), false);
+    assert.equal(after.answers.filter((answer) => answer.id === "Q-01").length, 1);
+    assert.equal(after.answers.some((answer) => answer.id === "Q-02" && answer.value === "For myself."), false);
   });
 });
 
@@ -423,20 +423,20 @@ test("a quiet cassette miss keeps the saved answer and the tree ask", async () =
     const answered = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     }));
     assert.equal(answered.status, 200);
     const body = JSON.parse(answered.text) as {
       session?: { question?: { id?: string; ask?: string }; statusHtml?: string };
     };
-    assert.equal(body.session?.question?.id, "DP-0.2");
-    assert.match(body.session?.question?.ask ?? "", /Have you had a website before/);
+    assert.equal(body.session?.question?.id, "Q-02");
+    assert.match(body.session?.question?.ask ?? "", /In one or two sentences, what is it, and who is it for/);
     assert.equal((body.session?.statusHtml ?? "").includes("live-key"), false);
     assert.equal((JSON.stringify(body)).includes("UTC"), false);
     const file = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers: Array<{ id: string }>;
     };
-    assert.equal(file.answers.filter((answer) => answer.id === "DP-0.1").length, 1);
+    assert.equal(file.answers.filter((answer) => answer.id === "Q-01").length, 1);
   });
 });
 
@@ -450,7 +450,7 @@ test("a busy interview is a 409 with the desk's own line", async () => {
     const response = await settleResponse(await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     }));
     assert.equal(response.status, 409);
     assert.match(response.text, /saving another answer/);
@@ -468,7 +468,7 @@ test("two listeners both receive the handler events", async () => {
     const posted = await fetch(new URL("/api/answer", handle.url), {
       method: "POST",
       headers: { "content-type": "application/json", "x-hh-csrf": token },
-      body: JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      body: JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     });
     assert.equal(posted.status, 200);
     const [a, b] = await Promise.all([left.done, right.done]);

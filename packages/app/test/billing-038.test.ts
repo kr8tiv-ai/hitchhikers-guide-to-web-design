@@ -108,7 +108,7 @@ test("a 402 on the judge keeps the question and the typed answer", async () => {
       "POST",
       "/api/answer",
       { "content-type": "application/json", "x-hh-csrf": token },
-      JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     );
     const answered = await settleRaw(handle.port, posted);
     assert.equal(answered.status, 500);
@@ -118,7 +118,7 @@ test("a 402 on the judge keeps the question and the typed answer", async () => {
     assert.equal(answered.body.includes("couldn't finish checking"), false);
     assert.equal(answered.body.includes("exited with code"), false);
     const again = await raw(handle.port, "GET", "/");
-    assert.match(again.body, /data-question-id="DP-0\.1"/);
+    assert.match(again.body, /data-question-id="Q-01"/);
     const draft = readFileSync(path.join(dir, ".hitchhiker", "drafts.json"), "utf8");
     assert.match(draft, /For myself\./);
   } finally {
@@ -147,7 +147,7 @@ test("a 402 after the answer is stored still shows the top-up sentence", async (
       "POST",
       "/api/answer",
       { "content-type": "application/json", "x-hh-csrf": token },
-      JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+      JSON.stringify({ questionId: "Q-01", text: "For myself." }),
     );
     const answered = await settleRaw(handle.port, posted);
     assert.equal(answered.status, 200);

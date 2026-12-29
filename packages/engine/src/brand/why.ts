@@ -5,6 +5,7 @@
  * No book quote is added. Stored answers stay text.
  */
 
+import { latestRecord } from "../guide/answer-ids.ts";
 import type { AnswerRecord } from "../required.ts";
 
 export interface WhyDraft {
@@ -133,11 +134,7 @@ function assumeBrand(answers: readonly AnswerRecord[], siteWhy: string): { brand
 }
 
 function latest(answers: readonly AnswerRecord[], id: string): AnswerRecord | undefined {
-  let found: AnswerRecord | undefined;
-  for (const answer of answers) {
-    if (answer.id === id) found = answer;
-  }
-  return found;
+  return latestRecord(answers, id);
 }
 
 function clean(raw: string, field: string): Cleaned {

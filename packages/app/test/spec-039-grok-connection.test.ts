@@ -197,7 +197,7 @@ test("signed out shows Sign in to Grok and does not claim connected", async () =
     assert.match(html, /Sign in to Grok/);
     assert.match(html, /Grok not connected/);
     assert.equal(html.includes("Grok connected"), false);
-    assert.equal(html.includes('data-question-id="DP-0.1"'), false);
+    assert.equal(html.includes('data-question-id="Q-01"'), false);
   });
 });
 
@@ -214,7 +214,7 @@ test("signed in with a status flag is connected after the status check", async (
   await withDesk(runtime, async (handle) => {
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Grok connected/);
-    assert.match(html, /data-question-id="DP-0.1"/);
+    assert.match(html, /data-question-id="Q-01"/);
     const approvals = await (await fetch(new URL("/approve", handle.url))).text();
     assert.match(approvals, /Grok connected/);
     assert.match(approvals, /data-grok-status="on"/);

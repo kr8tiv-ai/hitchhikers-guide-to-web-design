@@ -1,5 +1,5 @@
 /**
- * BUG-004. The Logo file slot is listed after reload, and DP-1.1 does not offer the hero as the logo.
+ * BUG-004. The Logo file slot is listed after reload, and Q-04a does not offer the hero as the logo.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x11, 0x22]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 
-test("a logo in the slot survives reload and DP-1.1 does not offer the hero", async ({ page }) => {
+test("a logo in the slot survives reload and Q-04a does not offer the hero", async ({ page }) => {
   test.setTimeout(90_000);
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-e2e-211-"));
   const logoPath = path.join(projectDir, "paradise-found-logo.png");
@@ -26,16 +26,16 @@ test("a logo in the slot survives reload and DP-1.1 does not offer the hero", as
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await skipTo(page, "DP-0.4");
+    await skipTo(page, "Q-04");
     await page.locator("#hh-logo-file").setInputFiles(logoPath);
     await expect(page.locator("[data-logo-status]")).toContainText("paradise-found-logo.png");
     await page.locator("[data-attach-file]").setInputFiles(heroPath);
     await expect(page.locator("[data-attach-zone] .hh-attach__name", { hasText: "paradise-found-hero.jpg" })).toBeVisible();
     await page.reload();
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await expect(page.locator("[data-question-id='DP-0.4']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-04']")).toBeVisible();
     await expect(page.locator("[data-logo-status]")).toContainText("Saved as paradise-found-logo.png");
-    await skipTo(page, "DP-1.1");
+    await skipTo(page, "Q-04a");
     const ask = page.locator("#hh-card-ask");
     await expect(ask).toContainText("paradise-found-logo.png");
     await expect(ask).not.toContainText("paradise-found-hero.jpg");

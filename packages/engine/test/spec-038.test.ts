@@ -323,10 +323,17 @@ test("desk preflight reports a signed-out Grok CLI", () => {
 });
 
 test("DP-6.1 desk copy has no research ids or magnetic-button ban", () => {
-  const question = loadTree(treeFile).find((item) => item.id === "DP-6.1");
+  const legacyFile = path.resolve(here, "../../../interview/legacy-tree.yaml");
+  const question = loadTree(legacyFile).find((item) => item.id === "DP-6.1");
   assert.ok(question);
   const blob = `${question.ask}\n${question.why}\n${question.suggest ?? ""}`;
   assert.equal(/Magnetic buttons are banned/i.test(blob), false);
   assert.equal(/A1 through H3/.test(blob), false);
   assert.equal(/research ids/i.test(blob), false);
+  const motion = loadTree(treeFile).find((item) => item.id === "Q-21");
+  assert.ok(motion);
+  const next = `${motion.ask}\n${motion.why}\n${motion.suggest ?? ""}`;
+  assert.equal(/Magnetic buttons are banned/i.test(next), false);
+  assert.equal(/A1 through H3/.test(next), false);
+  assert.equal(/research ids/i.test(next), false);
 });

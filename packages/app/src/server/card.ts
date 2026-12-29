@@ -1,6 +1,14 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { explainTool, type AnswerRecord, type PathProbeName } from "@hitchhiker/engine";
+import {
+  explainTool,
+  followUpNeeded,
+  idsFor,
+  latestRecord,
+  type AnswerRecord,
+  type PathProbeName,
+  type Question,
+} from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
 import {
   MAX_ATTACH_FILES,
@@ -49,7 +57,7 @@ export function startInterviewHref(questionId: string | null): string {
   if (questionId !== null && /^[A-Za-z0-9._-]{1,64}$/.test(questionId)) {
     return openQuestionHref(questionId);
   }
-  return openQuestionHref("DP-0.1");
+  return openQuestionHref("Q-01");
 }
 
 /** One primary control. The href is the first question route. */
@@ -268,12 +276,11 @@ export function openRequiredCount(
   required: readonly string[],
 ): number {
   const inDepth = new Set(questions.map((question) => question.id));
-  const latest = new Map<string, AnswerRecord>();
-  for (const answer of answers) latest.set(answer.id, answer);
   let open = 0;
   for (const id of required) {
-    if (!inDepth.has(id)) continue;
-    const record = latest.get(id);
+    const aliases = idsFor(id);
+    if (!aliases.some((alias) => inDepth.has(alias))) continue;
+    const record = latestRecord(answers, id);
     if (record === undefined || record.value.trim() === "") {
       open += 1;
       continue;
@@ -290,7 +297,7 @@ export function questionNeedsConfirm(
 ): boolean {
   if (question === null) return false;
   if ((question.requiredFor?.length ?? 0) > 0) return true;
-  return required.includes(question.id);
+  return required.some((id) => id === question.id || idsFor(id).includes(question.id));
 }
 
 /**
@@ -298,22 +305,33 @@ export function questionNeedsConfirm(
  * Shown on the following card. A plain answer is not marked assumed.
  */
 export function previousAssumption(
-  questions: readonly { id: string }[],
+  questions: readonly { id: string; followUpOf?: string }[],
   answers: readonly AnswerRecord[],
   currentId: string | null,
 ): { value: string; kind: "suggested" | "skipped" } | null {
   if (currentId === null) return null;
-  const index = questions.findIndex((question) => question.id === currentId);
-  if (index <= 0) return null;
-  const previous = questions[index - 1];
-  if (previous === undefined) return null;
-  let latest: AnswerRecord | undefined;
-  for (const answer of answers) {
-    if (answer.id === previous.id) latest = answer;
+  let index = questions.findIndex((question) => question.id === currentId) - 1;
+  while (index >= 0) {
+    const previous = questions[index];
+    if (previous === undefined) return null;
+    // An unused follow-up is stored so the brief still has a default. It was not the card just left.
+    if (
+      previous.followUpOf !== undefined &&
+      previous.followUpOf !== "" &&
+      !followUpNeeded(previous as Question, answers)
+    ) {
+      index -= 1;
+      continue;
+    }
+    let latest: AnswerRecord | undefined;
+    for (const answer of answers) {
+      if (answer.id === previous.id) latest = answer;
+    }
+    if (latest === undefined || latest.value.trim() === "") return null;
+    if (latest.status === "SUGGESTED") return { value: latest.value, kind: "suggested" };
+    if (latest.status === "SKIPPED") return { value: latest.value, kind: "skipped" };
+    return null;
   }
-  if (latest === undefined || latest.value.trim() === "") return null;
-  if (latest.status === "SUGGESTED") return { value: latest.value, kind: "suggested" };
-  if (latest.status === "SKIPPED") return { value: latest.value, kind: "skipped" };
   return null;
 }
 

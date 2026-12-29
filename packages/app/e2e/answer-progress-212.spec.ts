@@ -27,8 +27,8 @@ test("a slow answer shows the stage and elapsed seconds before the next question
     await expect(reading).toContainText("Checking your answer");
     await expect(reading).toContainText(/· [1-9]\d*s/);
     await expect(reading).not.toContainText("%");
-    await expect(page.locator('[data-question-id="DP-0.2"]')).toHaveCount(0);
-    await expect(page.locator('[data-question-id="DP-0.2"]')).toBeVisible();
+    await expect(page.locator('[data-question-id="Q-02"]')).toHaveCount(0);
+    await expect(page.locator('[data-question-id="Q-02"]')).toBeVisible();
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

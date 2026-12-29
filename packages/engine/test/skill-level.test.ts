@@ -8,7 +8,7 @@ import { loadTree, type Question } from "../src/tree.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 const skillPath = path.resolve(here, "..", "..", "grok-plugin", "skills", "guide-persona", "SKILL.md");
 const cassetteDir = path.join(here, "cassettes", "guide");
 

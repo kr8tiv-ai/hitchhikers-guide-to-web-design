@@ -16,7 +16,7 @@ import { loadTree, questionsForDepth, type Question } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 
 const facts: Facts = {
   answers: [{ id: "DP-2.1", value: "The neighbor orders tea." }],

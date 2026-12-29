@@ -15,7 +15,7 @@ import { loadTree, questionsToAsk } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 const REQUIRED = ["DP-2.1", "DP-2.6", "DP-2.2", "DP-5.3", "DP-6.2", "DP-9.2"] as const;
 
 function tempDir(): string {
@@ -51,7 +51,8 @@ test("an empty project still has no phase and lists every required id", () => {
     const line = formatStatusLine(dir);
     assert.match(line, /^No phase yet\. Next: Answer /);
     assert.equal(readStatus(dir).phase, "");
-    for (const id of REQUIRED) assert.match(line, new RegExp(id));
+    for (const id of ["Q-02", "Q-05", "Q-06", "Q-15", "Q-21", "Q-24"]) assert.match(line, new RegExp(id));
+    for (const id of REQUIRED) assert.equal(line.includes(id), false, id);
   } finally {
     removeTempDir(dir);
   }

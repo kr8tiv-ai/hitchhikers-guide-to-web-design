@@ -6,7 +6,7 @@ import { loadTree, questionsForDepth } from "../src/index.ts";
 import type { Question } from "../src/index.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 
 /**
  * Question ids from CONTEXT-PACKAGE.v2.md section 8.3, modules 0 through 9.
