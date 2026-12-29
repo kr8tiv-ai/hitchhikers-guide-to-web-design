@@ -69,7 +69,7 @@ test("the Run 6 vibe answer is a whole sentence", () => {
 test("the coverage count uses the questions the desk asks, not the stored default", () => {
   const tree = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
   const asked = questionsToAsk(loadTree(tree), "deep");
-  assert.equal(asked.length, 33);
+  assert.equal(asked.length, 34);
   assert.equal(asked.some((question) => question.id === "D-deadline"), false);
   const answers = [
     ...asked.map((question) => ({ id: question.id, value: "Yes.", status: "ANSWERED" })),

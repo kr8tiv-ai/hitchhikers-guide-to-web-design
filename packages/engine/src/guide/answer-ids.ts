@@ -60,6 +60,7 @@ export const LEGACY_IDS: Readonly<Record<string, readonly string[]>> = {
   "Q-22": ["DP-5.6", "DP-7.3", "DP-3.6"],
   "Q-23": ["DP-8.1"],
   "Q-24": ["DP-8.4", "DP-9.2", "DP-9.5"],
+  "Q-24a": [],
 };
 
 const LEGACY_TO_NEW = new Map<string, string>();

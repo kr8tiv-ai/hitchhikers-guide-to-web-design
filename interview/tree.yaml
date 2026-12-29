@@ -507,6 +507,21 @@ questions:
       - "SITE-BRIEF.md#limits"
       - "SITE-BRIEF.md#hosting"
 
+  - id: Q-24a
+    topic: legal-limits
+    module: practical
+    part: "Part 6 of 6. Practical"
+    depth: [express, standard, deep]
+    base: false
+    follow_up_of: Q-24
+    ask: "Is there anything the site must not say?"
+    why: "A short limit keeps the site from saying something it must not say."
+    input: [text, voice]
+    skip_default: "Nothing the site must not say."
+    suggest: "Anything the site must not say. Skip if there is nothing."
+    writes:
+      - "SITE-BRIEF.md#limits"
+
   - id: D-deadline
     topic: deadline
     surface: default

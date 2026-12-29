@@ -29,4 +29,5 @@ export const BUILDER_INPUTS: Readonly<Record<string, readonly string[]>> = {
   "Q-22a": ["SITE-BRIEF.md#imagery", "hero film slot", "opening video subject"],
   "Q-23": ["copy source", "VOICE.md"],
   "Q-24": ["SITE-BRIEF.md#limits", "SITE-BRIEF.md#hosting", "legal pages"],
+  "Q-24a": ["SITE-BRIEF.md#limits"],
 };

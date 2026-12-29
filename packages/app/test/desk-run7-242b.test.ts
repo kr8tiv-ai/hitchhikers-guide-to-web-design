@@ -141,11 +141,11 @@ test("after the interview every counter says 61 of 61", async () => {
     });
     assert.notEqual(handle.port, 4175);
     const html = await (await fetch(handle.url)).text();
-    assert.match(html, /Interview done \(33 of 33\)/);
+    assert.match(html, /Interview done \(34 of 34\)/);
     assert.equal(html.includes("Question 1 of 1"), false);
     assert.equal(html.includes("question 1 of 1"), false);
     const again = await (await fetch(handle.url)).text();
-    assert.match(again, /Interview done \(33 of 33\)/);
+    assert.match(again, /Interview done \(34 of 34\)/);
     assert.equal(again.includes("1 of 1"), false);
   } finally {
     if (handle !== undefined) await handle.close();
