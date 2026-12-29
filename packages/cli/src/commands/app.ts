@@ -25,6 +25,7 @@ interface StartedDesk {
 interface DeskPreflightPayload {
   grokOk: boolean;
   probes: readonly { name: "grok" | "playwright" | "whisper" | "pdftotext"; ok: boolean; detail: string }[];
+  grokAuth?: "signed-in" | "signed-out" | "unknown";
 }
 
 interface DeskModule {

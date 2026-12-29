@@ -85,9 +85,6 @@ export function styleWorldFrom(text: string): StyleWorld {
   if (lower.includes("brutal")) return "brutalist";
   if (/playful|sunny|loud|retail/.test(lower)) return "playful";
   if (/bold|tech|shader|webgl/.test(lower)) return "3d-world";
-  if (/\bdark\b/.test(lower) && !/kinfolk|editorial|serif|aesop|patagonia/.test(lower)) {
-    return "3d-world";
-  }
   return "editorial";
 }
 

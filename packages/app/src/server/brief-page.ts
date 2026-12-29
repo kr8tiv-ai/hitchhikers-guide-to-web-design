@@ -87,9 +87,14 @@ export function approveMain(
   artDirection: "none" | "" = "",
 ): string {
   if (desk.status === "drafting") {
+    const prior =
+      desk.error === ""
+        ? ""
+        : `<p data-brief-error role="alert">${escapeHtml(desk.error)}</p>`;
     return `<div class="hh-empty hh-rise hh-rise--2">
         <h1 class="hh-empty__title">Drafting the Site Brief</h1>
         <p data-guide-reading>Drafting the Site Brief · 0s</p>
+        ${prior}
       </div>`;
   }
   if (desk.draft === null) {

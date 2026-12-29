@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -165,6 +165,32 @@ test("the safe elevate command is what hh elevate runs", async () => {
   assert.equal(outcome.exitCode, 2);
   assert.match(outcome.stdout, /Elevate does not run without --yes\./);
   assert.match(outcome.stdout, /No planned items\./);
+});
+
+test("mostly-harmless reads saved site design checks", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hh-qa-design-"));
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker", "qa"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "qa", "SITE-DESIGN-GATES.json"),
+      `${JSON.stringify({
+        hold: true,
+        checks: [
+          { id: "layout", ruleId: "layout.zoom", status: "fail", level: "hard", required: true, reason: "The page overflows at 200 percent text size." },
+          { id: "links", ruleId: "links.ok", status: "pass", level: "hard", required: true, reason: "Links resolve." },
+        ],
+      })}\n`,
+      "utf8",
+    );
+    const outcome = await runQa(["mostly-harmless", "--project", dir], {
+      beforeWeJump: () => ({ questions: [] }),
+    });
+    assert.equal(outcome.exitCode, 1);
+    assert.match(outcome.stdout, /overflows at 200 percent/);
+    assert.equal(outcome.stdout.includes("No gate results were supplied."), false);
+  } finally {
+    removeTempDir(dir);
+  }
 });
 
 test("hh mostly-harmless prints the report path and does not write it", async () => {

@@ -17,6 +17,11 @@ import {
   renderSiteBrief,
   setSeamMotionOverride,
   setTransitionMotionStyle,
+  recordElementEdit,
+  runElementEdit,
+  setElementEditGateHook,
+  setElementEditRepairHook,
+  setProjectBuildRunner,
 } from "@hitchhiker/engine";
 import {
   GUIDED_SAMPLE_LABEL,
@@ -28,6 +33,7 @@ import {
   guidedSampleDir,
   isGuidedSampleProject,
   markGuidedDescribeDone,
+  bindGuidedSampleBuild,
   seedGuidedSampleWorkspace,
   tweakGuidedSampleScene,
   writeGuidedCompareArtifacts,
@@ -863,6 +869,44 @@ async function walkSampleToPreview(
   assert.equal(ready, true);
   return { token };
 }
+
+test("a guided sample click-to-edit changes the headline and keeps it", async () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "hh-guided-edit-"));
+  const previous = process.env.HH_E2E_PROJECT;
+  process.env.HH_E2E_PROJECT = sandbox;
+  const dir = seedGuidedSampleWorkspace();
+  try {
+    writeGuidedSampleSite(dir);
+    bindGuidedSampleBuild(dir);
+    setElementEditRepairHook(null);
+    setElementEditGateHook(async () => undefined);
+    const before = readFileSync(path.join(dir, "dist", "index.html"), "utf8");
+    assert.match(before, /Mostly Towels/);
+    const recorded = recordElementEdit(dir, {
+      route: "/",
+      selector: "h1",
+      tagName: "h1",
+      textSnippet: "Mostly Towels",
+      outerHtmlSnippet: "<h1>Mostly Towels</h1>",
+      sectionId: "hero",
+      boundingBox: { x: 0, y: 0, width: 120, height: 40 },
+      instruction: "Make the headline say Mostly Dry Towels.",
+    });
+    const result = await runElementEdit(dir, recorded.id);
+    assert.equal(result.status, "applied", result.reason);
+    const html = readFileSync(path.join(dir, "dist", "index.html"), "utf8");
+    assert.match(html, /Mostly Dry Towels/);
+    writeGuidedSampleSite(dir);
+    assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /Mostly Dry Towels/);
+  } finally {
+    setProjectBuildRunner(dir, null);
+    setElementEditGateHook(null);
+    setElementEditRepairHook(null);
+    if (previous === undefined) delete process.env.HH_E2E_PROJECT;
+    else process.env.HH_E2E_PROJECT = previous;
+    removeTempDir(sandbox);
+  }
+});
 
 function candidates(html: string, section: string): string[] {
   const block = html.split(`data-scene-section="${section}"`)[1]?.split("</article>")[0] ?? "";

@@ -95,7 +95,7 @@ const DRIVE_DEK = "The queue on this machine.";
 const DRIVE_NEXT =
   "The build runs one prompt at a time. When it finishes, the quality check is next, then you keep or undo each pick.";
 
-export const DRIVE_EMPTY_COPY = "No queue yet. The plan lands here after you approve the prompts.";
+export const DRIVE_EMPTY_COPY = "There is no build queue yet. The plan appears here after a yes.";
 
 const INLINE_THEME = `    <script>
       const root = document.documentElement;
@@ -204,9 +204,9 @@ export function queueBodyHtml(
   const banner = holdBanner(pause, driveQueueHeld(items, run, pause), items, run);
   if (items.length === 0) {
     return `<div class="hh-empty" id="drive-empty">
-            <h2 class="hh-empty__title">No plan is on the desk</h2>
+            <h2 class="hh-empty__title">No build plan yet</h2>
             <p>${DRIVE_EMPTY_COPY}</p>
-            <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="/approve" data-tip="Opens Approvals, where a plan waits for a yes.">Approve the prompts</a></p>
+            <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="/approve" data-tip="Opens Approvals, where a plan waits for a yes.">Open Approvals</a></p>
           </div>`;
   }
   const live = items.some((item) => item.status === "running") || run?.status === "running";

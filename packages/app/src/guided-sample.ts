@@ -36,6 +36,7 @@ import {
   writeDesignLock,
   writeSectionLineup,
   type BuildSpawn,
+  type BuildSpawnRequest,
   type SceneSectionState,
   type SeamState,
   type SiteBrief,
@@ -76,6 +77,7 @@ export interface GuidedSampleState {
   describeDone: boolean;
   previewReady: boolean;
   builtRevision: string;
+  headings: Record<string, string>;
 }
 
 export interface GuidedSampleReturn {
@@ -184,6 +186,7 @@ export function readGuidedSampleState(projectDir: string): GuidedSampleState | n
       describeDone: raw.describeDone === true,
       previewReady: raw.previewReady === true,
       builtRevision: typeof raw.builtRevision === "string" ? raw.builtRevision : "",
+      headings: readHeadings(raw.headings),
     };
   } catch {
     return null;
@@ -197,6 +200,7 @@ export function writeGuidedSampleState(projectDir: string, patch: Partial<Guided
     describeDone: false,
     previewReady: false,
     builtRevision: "",
+    headings: {},
   };
   const next: GuidedSampleState = { ...current, ...patch, kind: GUIDED_SAMPLE_KIND, version: 1 };
   mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
@@ -615,7 +619,7 @@ nav a, button, a.cta { display: inline-flex; align-items: center; justify-conten
 a.cta { margin-top: 8px; background: #f4ecdc; color: #2a2018; text-decoration: none; }
 a:focus-visible, button:focus-visible { outline: 3px solid #2a2018; outline-offset: 2px; }
 footer { padding: 24px 20px; }
-section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
+section { min-height: 0; padding: 32px 20px; box-sizing: border-box; }
 #hero, #shop, #visit { color: #f4ecdc; }
 #hero { background: ${heroTone(hero.tone)}; }
 #shop { background: #a87a4e; }
@@ -646,7 +650,7 @@ h1, h2 { margin: 0 0 12px; line-height: 1.2; }
 h1 { font-size: ${hero.layout === "wide" ? "3rem" : "2.4rem"}; }
 p { margin: 0 0 12px; max-width: 38rem; line-height: 1.5; }
 @media (max-width: 767px) {
-  section { min-height: 70vh; }
+  section { min-height: 0; }
   .hero-layout[data-hero-layout="split"] { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -717,7 +721,8 @@ export function guidedPreviewFile(projectDir: string, rel: string): { type: stri
 }
 
 function guidedBuildSpawn(projectDir: string): BuildSpawn {
-  return () => {
+  return (request: BuildSpawnRequest) => {
+    rememberGuidedEdit(projectDir, request);
     writeGuidedSampleSite(projectDir);
     writeGuidedCompareArtifacts(projectDir);
     return {
@@ -725,6 +730,33 @@ function guidedBuildSpawn(projectDir: string): BuildSpawn {
       done: Promise.resolve({ code: 0, stdout: "built", stderr: "", errorCode: null }),
     };
   };
+}
+
+function readHeadings(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const headings: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "string" && item.trim() !== "") headings[key] = item.trim();
+  }
+  return headings;
+}
+
+/** Apply an owner edit prompt to the saved sample heading, then the site rewrite keeps it. */
+function rememberGuidedEdit(projectDir: string, request: BuildSpawnRequest): void {
+  let prompt = "";
+  for (const arg of request.args) {
+    if (!arg.endsWith(".md") || !existsSync(arg)) continue;
+    prompt = readFileSync(arg, "utf8");
+    break;
+  }
+  const instruction = /Owner instruction:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? "";
+  if (instruction === "") return;
+  const section = /Section:\s*([A-Za-z0-9_-]+)/.exec(prompt)?.[1]?.trim() || "hero";
+  const said = /say\s+(.+)$/i.exec(instruction)?.[1]?.trim() ?? "";
+  const heading = (said !== "" ? said : instruction).replace(/[.]+$/, "").trim();
+  if (heading === "") return;
+  const current = readGuidedSampleState(projectDir);
+  writeGuidedSampleState(projectDir, { headings: { ...(current?.headings ?? {}), [section]: heading } });
 }
 
 function writeCoveragePrompts(projectDir: string, brief: string): void {
@@ -841,9 +873,14 @@ function sectionView(projectDir: string, section: SceneSectionState): GuidedSect
     tone: layout?.tone ?? "cream",
     kicker: layout?.kicker ?? section.title,
     imageRel: `assets/${section.id}.png`,
-    heading: section.id === "hero" ? "Mostly Towels" : section.id === "shop" ? shopHeading(tweak) : "Take a towel and stay dry",
+    heading: savedHeading(projectDir, section.id) ?? (section.id === "hero" ? "Mostly Towels" : section.id === "shop" ? shopHeading(tweak) : "Take a towel and stay dry"),
     body: sectionBody(section.id, tweak, editNote),
   };
+}
+
+function savedHeading(projectDir: string, sectionId: string): string | null {
+  const heading = readGuidedSampleState(projectDir)?.headings[sectionId]?.trim() ?? "";
+  return heading === "" ? null : heading;
 }
 
 function seamView(preset: string, seam: SeamState, sections: GuidedSectionView[]): GuidedSeamView {

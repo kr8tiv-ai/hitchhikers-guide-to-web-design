@@ -250,6 +250,8 @@ export interface LaunchCardInput {
   confirmed?: boolean;
   /** Site Brief Hosting field. Empty when the brief names no host. */
   hosting?: string;
+  /** Preview address shown after a site exists. */
+  previewHref?: string;
 }
 
 /**
@@ -261,13 +263,15 @@ export interface LaunchCardInput {
 export function renderLaunchCard(input: LaunchCardInput): string {
   if (typeof input.token === "string") {
     const hosting = typeof input.hosting === "string" ? input.hosting : "";
-    return renderLaunchCardBody(input.token, input.confirmed === true, hosting);
+    const previewHref = typeof input.previewHref === "string" && input.previewHref.trim().length > 0 ? input.previewHref : "/site-preview/";
+    return renderLaunchCardBody(input.token, input.confirmed === true, hosting, previewHref);
   }
   throw new ApprovalError("Launch token must be a string.");
 }
 
-function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: string): string {
+function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: string, previewHref: string): string {
   const token = escapeHtml(rawToken);
+  const preview = escapeHtml(previewHref);
   const named = namedHostFromBrief(hosting);
   const hostLine = named === null ? "Hostinger is the suggested host." : `${named.label} is the suggested host.`;
   const costLine =
@@ -276,10 +280,11 @@ function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: str
       : `Cost for a preview on this computer: none. Cost for ${named.label}: ${named.cost}.`;
   const state = confirmed
     ? `<p data-launch-state>Yes recorded. Nothing has been sent.</p>`
-    : `<p data-launch-state>Nothing is sent until you press yes.</p>`;
+    : `<p data-launch-state>Nothing is sent until you press Publish site.</p>`;
+  const openPreview = `<a class="hh-btn hh-btn--secondary" href="${preview}" data-open-preview>Open preview</a>`;
   const button = confirmed
     ? `<button class="hh-btn hh-btn--secondary" type="button" data-launch-yes disabled aria-pressed="true">Yes recorded</button>`
-    : `<button class="hh-btn hh-btn--secondary" type="submit" data-launch-yes>Yes, record the launch</button>`;
+    : `<button class="hh-btn hh-btn--secondary" type="submit" data-launch-yes>Publish site</button>`;
   return `<div class="hh-launch" data-launch-card role="region" aria-labelledby="launch-title">
       <h2 class="hh-title" id="launch-title">Launch</h2>
       <p data-launch-happens>The quality check runs first. If it is clear, a preview can open on this computer, or the site can be published to the host you confirm. A failed live check is explained in plain language, and the last working publish can go back up after another yes.</p>
@@ -287,6 +292,7 @@ function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: str
       <p data-launch-host>${escapeHtml(hostLine)}</p>
       <p data-launch-cost>${escapeHtml(costLine)}</p>
       ${state}
+      <p class="hh-launch__actions">${openPreview}</p>
       <form method="post" action="/approve" data-launch-form>
         <input type="hidden" name="csrf" value="${token}" />
         <input type="hidden" name="action" value="launch" />

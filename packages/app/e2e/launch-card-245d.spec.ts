@@ -19,6 +19,8 @@ test("the launch card records a yes and stays inside a phone screen", async ({ p
   test.setTimeout(60_000);
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-launch-card-"));
   writeFileSync(path.join(projectDir, "marker.txt"), "site-marker\n", "utf8");
+  mkdirSync(path.join(projectDir, "dist"), { recursive: true });
+  writeFileSync(path.join(projectDir, "dist", "index.html"), "<!doctype html><title>Site</title>\n", "utf8");
   const child = startDesk(projectDir);
   try {
     const url = await readUrl(child);
@@ -30,8 +32,9 @@ test("the launch card records a yes and stays inside a phone screen", async ({ p
     await expect(card.locator("[data-launch-cost]")).toContainText("none");
     await expect(card.locator("[data-launch-cost]")).toContainText("host plan");
     await expect(card.locator("[data-launch-host]")).toContainText("Hostinger is the suggested host.");
+    await expect(card.locator("[data-open-preview]")).toHaveText("Open preview");
     const button = card.locator("[data-launch-yes]");
-    await expect(button).toHaveText("Yes, record the launch");
+    await expect(button).toHaveText("Publish site");
     const text = await page.locator("body").innerText();
     expect(text.includes("!")).toBe(false);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
@@ -73,6 +76,8 @@ test("the launch card suggests the host named in the brief", async ({ page }) =>
   test.setTimeout(60_000);
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-launch-named-"));
   writeFileSync(path.join(projectDir, "marker.txt"), "site-marker\n", "utf8");
+  mkdirSync(path.join(projectDir, "dist"), { recursive: true });
+  writeFileSync(path.join(projectDir, "dist", "index.html"), "<!doctype html><title>Site</title>\n", "utf8");
   const hitch = path.join(projectDir, ".hitchhiker");
   mkdirSync(hitch, { recursive: true });
   writeFileSync(

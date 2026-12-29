@@ -29,6 +29,7 @@ export interface PreflightProbe {
 export interface DeskPreflight {
   grokOk: boolean;
   probes: readonly PreflightProbe[];
+  grokAuth?: "signed-in" | "signed-out" | "unknown";
 }
 
 export const EMPTY_BRAND_ACTION = "Approve the brief to print the kit";
@@ -36,6 +37,7 @@ export const START_INTERVIEW_LABEL = "Start the interview";
 export const APPROVE_EMPTY_ACTION = "Answer the open question";
 
 const GROK_MISSING = "Grok is not on PATH.";
+const GROK_SIGNED_OUT = "Grok is not signed in. Run grok login in a terminal, then try again.";
 
 export function openQuestionHref(questionId: string | null): string {
   if (questionId === null || !/^[A-Za-z0-9._-]{1,64}$/.test(questionId)) return "/";
@@ -83,6 +85,7 @@ export function deskStatus(input: {
     if (input.firstRun || /\bReady\b/i.test(input.base)) return GROK_MISSING;
     return input.base;
   }
+  if (preflight.grokAuth === "signed-out") return GROK_SIGNED_OUT;
   if (input.firstRun && !input.calm) return "Ready.";
   return input.base;
 }
@@ -101,22 +104,32 @@ export function renderProbeExplain(name: PathProbeName): string {
 
 export function renderPreflight(preflight: DeskPreflight): string {
   const byName = new Map(preflight.probes.map((probe) => [probe.name, probe]));
+  const signedOut = preflight.grokAuth === "signed-out";
   const rows = PREFLIGHT_NAMES.map((name) => {
     const probe = byName.get(name);
     const ok = probe?.ok === true;
-    const detail = probe?.detail ?? (name === "grok" ? "grok: not on PATH" : `${name}: not installed`);
-    const state = ok ? "Present" : "Missing";
-    const action = ok
-      ? ""
-      : `<button class="hh-btn hh-btn--secondary" type="button" data-install="${escapeHtml(name)}" data-tip="Writes an install plan for ${escapeHtml(name)}, then runs it after you confirm.">Install ${escapeHtml(name)}</button>`;
-    return `<tr data-probe="${escapeHtml(name)}" data-probe-state="${ok ? "ok" : "missing"}">
+    const grokOut = name === "grok" && ok && signedOut;
+    const detail = grokOut
+      ? GROK_SIGNED_OUT
+      : (probe?.detail ?? (name === "grok" ? "grok: not on PATH" : `${name}: not installed`));
+    const state = grokOut ? "Signed out" : ok ? "Present" : "Missing";
+    const action = grokOut
+      ? `<p data-grok-login>Run grok login in a terminal, then try again.</p>`
+      : ok
+        ? ""
+        : `<button class="hh-btn hh-btn--secondary" type="button" data-install="${escapeHtml(name)}" data-tip="Writes an install plan for ${escapeHtml(name)}, then runs it after you confirm.">Install ${escapeHtml(name)}</button>`;
+    const stateAttr = grokOut ? "signed-out" : ok ? "ok" : "missing";
+    return `<tr data-probe="${escapeHtml(name)}" data-probe-state="${stateAttr}">
         <td data-label="Check">${escapeHtml(name)}</td>
         <td data-label="Result">${escapeHtml(detail)}</td>
         <td data-label="State">${state}</td>
         <td data-label="Action">${action}</td>
       </tr>`;
   }).join("");
-  const notes = PREFLIGHT_NAMES.filter((name) => byName.get(name)?.ok !== true)
+  const notes = PREFLIGHT_NAMES.filter((name) => {
+    if (name === "grok" && signedOut && byName.get(name)?.ok === true) return true;
+    return byName.get(name)?.ok !== true;
+  })
     .map((name) => renderProbeExplain(name))
     .join("");
   return `<div class="hh-table-wrap" data-region="preflight">

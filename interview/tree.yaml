@@ -713,11 +713,11 @@ questions:
     module: pan-galactic
     depth: [express, standard, deep]
     ask: "How should things move on the page?"
-    why: "Families cover research ids A1 through H3, each with a short loop from the pack and a real link. Magnetic buttons are banned, not offered."
+    why: "Each motion family has a short loop and a real example. Pick the motion that fits the page."
     guidance: "The walk names one tool in a clause and does not lecture."
     input: [choice, text, voice]
     skip_default: "Reveals and a calm headline. No world, no film, no custom cursor."
-    suggest: "The picker would use CSS, GSAP, Three, OGL, Theatre, Motion, anime.js, or vanilla. Magnetic buttons are banned."
+    suggest: "The picker would use CSS, GSAP, Three, OGL, Theatre, Motion, anime.js, or vanilla."
     pushback_if:
       - "magnetic buttons"
       - "all of it"

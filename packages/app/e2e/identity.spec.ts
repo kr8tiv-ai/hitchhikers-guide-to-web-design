@@ -31,6 +31,8 @@ interface AppManifestReport {
  * A later head tag must stay inside 1px of these. Do not re-record to go green.
  * Question height is the card after the empty "Read this in" row left questions
  * with no translation (2026-10-12). Mast and dashboard boxes were not re-recorded.
+ * Spec 038 replaced the empty Drive title and button. The desk empty card is
+ * one line shorter. Phone boxes stayed the same.
  */
 const BASELINE: Record<"phone" | "desk", { desk: Record<string, Box>; dash: Record<string, Box> }> = {
   phone: {
@@ -52,7 +54,7 @@ const BASELINE: Record<"phone" | "desk", { desk: Record<string, Box>; dash: Reco
     dash: {
       "header.hh-mast": { x: 71, y: 64, w: 1305, h: 331.17 },
       "#drive-main": { x: 71, y: 443.17, w: 1305, h: 1356.56 },
-      "#drive-empty": { x: 71, y: 626.95, w: 640, h: 233.97 },
+      "#drive-empty": { x: 71, y: 626.95, w: 640, h: 203.78 },
     },
   },
 };

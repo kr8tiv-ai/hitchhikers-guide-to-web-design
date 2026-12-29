@@ -11,7 +11,7 @@ import { defaultConfig, think, validateJson, type SpawnLike, type ThinkDeps } fr
 import { shortenAtBoundary } from "../src/ai/think.ts";
 import type { ThinkRequest, ThinkResult } from "../src/ai/think.ts";
 import { draftSiteBrief, readBriefDesk } from "../src/guide/brief-desk.ts";
-import { BRIEF_DRAFT_ERROR, deterministicBrief } from "../src/guide/brief-loop.ts";
+import { deterministicBrief } from "../src/guide/brief-loop.ts";
 import {
   BRIEF_DRAFT_SCHEMA,
   BRIEF_KEYS,
@@ -266,7 +266,7 @@ test("retry feeds the failure back, then a good draft clears the alert", async (
   };
   try {
     const first = await draftSiteBrief(dir, think as never);
-    assert.equal(first.error, BRIEF_DRAFT_ERROR);
+    assert.match(first.error, /max turns reached/);
     const second = await draftSiteBrief(dir, think as never);
     assert.equal(second.error, "");
     assert.match(second.draft?.goal ?? "", /farm stay/);
@@ -287,7 +287,7 @@ test("a second retry failure names the reason and the time", async () => {
   };
   try {
     const first = await draftSiteBrief(dir, think as never);
-    assert.equal(first.error, BRIEF_DRAFT_ERROR);
+    assert.match(first.error, /max turns reached/);
     const second = await draftSiteBrief(dir, think as never);
     assert.match(second.error, /failed again at \d{4}-\d{2}-\d{2}T/);
     assert.match(second.error, /max turns reached/);

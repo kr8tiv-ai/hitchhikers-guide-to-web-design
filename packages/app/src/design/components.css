@@ -928,6 +928,13 @@ textarea {
   background: var(--color-plate);
 }
 
+.hh-blueprint img,
+.hh-guided img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
 .hh-blueprint-next {
   display: grid;
   gap: var(--space-3);

@@ -1,5 +1,6 @@
 /**
- * Plain-English cards for `.hitchhiker/qa/GATES.json`.
+ * Plain-English cards for the saved quality checks.
+ * Reads `.hitchhiker/qa/GATES.json` and `.hitchhiker/qa/SITE-DESIGN-GATES.json`.
  *
  * "Fix it for me" only asks. The first step shows the question.
  * Yes records the ask in the page address and does not change the site.
@@ -7,6 +8,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import { readBuildRevision } from "@hitchhiker/engine";
 import { escapeHtml } from "./card.ts";
 
 export type GateCardStatus = "PASS" | "FIX" | "BLOCKER";
@@ -66,9 +68,18 @@ export function gateStatusLine(report: GateCardReport | null): string {
   return "Every check on this card is in good shape.";
 }
 
-/** Read the registry file. A missing or unreadable file is an empty desk, not a pass. */
+/** Read the saved checks. A missing or unreadable file is an empty desk, not a pass. */
 export function readGateReport(projectDir: string): GateCardReport | null {
   if (typeof projectDir !== "string" || projectDir.trim() === "") return null;
+  const current = currentHeads(projectDir);
+  const legacy = readLegacyReport(projectDir, current);
+  const design = readDesignReport(projectDir);
+  const results = [...(legacy?.results ?? []), ...(design?.results ?? [])];
+  if (results.length === 0) return null;
+  return { head: legacy?.head || design?.head || "", results };
+}
+
+function readLegacyReport(projectDir: string, current: Set<string>): GateCardReport | null {
   const file = path.join(projectDir, ".hitchhiker", "qa", "GATES.json");
   if (!existsSync(file)) return null;
   let value: unknown;
@@ -78,14 +89,81 @@ export function readGateReport(projectDir: string): GateCardReport | null {
     return null;
   }
   if (!isRecord(value) || !Array.isArray(value.results)) return null;
+  const head = typeof value.head === "string" ? value.head.trim() : "";
+  if (head !== "" && current.size > 0 && !current.has(head)) return null;
   const results: GateCardResult[] = [];
   for (const item of value.results) {
     const row = readRow(item);
     if (row !== null) results.push(row);
   }
   if (results.length === 0) return null;
-  const head = typeof value.head === "string" ? value.head : "";
   return { head, results };
+}
+
+function readDesignReport(projectDir: string): GateCardReport | null {
+  const file = path.join(projectDir, ".hitchhiker", "qa", "SITE-DESIGN-GATES.json");
+  if (!existsSync(file)) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || !Array.isArray(value.checks)) return null;
+  const results: GateCardResult[] = [];
+  const used = new Set<string>();
+  for (const item of value.checks) {
+    const row = readDesignRow(item, used);
+    if (row !== null) results.push(row);
+  }
+  if (results.length === 0) return null;
+  return { head: "", results };
+}
+
+function readDesignRow(value: unknown, used: Set<string>): GateCardResult | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.id !== "string" || value.id.trim() === "") return null;
+  const status = designStatus(value.status, value.level);
+  if (status === null) return null;
+  const reason = typeof value.reason === "string" ? value.reason.replace(/\s+/g, " ").trim() : "";
+  let id = value.id.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  if (id === "") id = "design-check";
+  if (used.has(id)) id = `design-${id}`.slice(0, 40);
+  used.add(id);
+  return {
+    id,
+    status,
+    reason: reason === "" ? (status === "PASS" ? "This check passed." : "This check needs a look.") : reason,
+    evidence: value.evidence ?? null,
+  };
+}
+
+function designStatus(status: unknown, level: unknown): GateCardStatus | null {
+  if (status === "pass") return "PASS";
+  if (status === "pending") return "FIX";
+  if (status === "fail") return level === "warn" ? "FIX" : "BLOCKER";
+  return null;
+}
+
+function currentHeads(projectDir: string): Set<string> {
+  const heads = new Set<string>();
+  const built = readBuildRevision(projectDir).built.trim();
+  if (built !== "") heads.add(built);
+  const git = gitHead(projectDir);
+  if (git !== "") heads.add(git);
+  return heads;
+}
+
+function gitHead(projectDir: string): string {
+  try {
+    const head = readFileSync(path.join(projectDir, ".git", "HEAD"), "utf8").trim();
+    if (/^[0-9a-f]{7,40}$/i.test(head)) return head;
+    const ref = /^ref:\s*(.+)$/.exec(head)?.[1]?.trim() ?? "";
+    if (ref === "" || ref.includes("..")) return "";
+    return readFileSync(path.join(projectDir, ".git", ref), "utf8").trim();
+  } catch {
+    return "";
+  }
 }
 
 export function renderGateCards(report: GateCardReport | null, query: GateCardQuery): string {

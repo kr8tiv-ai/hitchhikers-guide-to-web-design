@@ -509,6 +509,7 @@ export {
   inflightBriefRevision,
   readBriefDesk,
   reviseSiteBrief,
+  applyContextCorrection,
 } from "./guide/brief-desk.ts";
 export type { BriefDeskView, BriefSource } from "./guide/brief-desk.ts";
 export { generateBriefPlan, planFromBrief } from "./spec/brief-plan.ts";

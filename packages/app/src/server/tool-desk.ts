@@ -15,7 +15,7 @@ import {
   managersOnPath,
   mergeInstall,
   playwrightBrowsersCache,
-  probePathTools,
+  deskPreflight,
   publicInstallRecord,
   refreshWindowsPath,
   rememberInstallPath,
@@ -81,16 +81,17 @@ export function productionRuntime(
     recheck() {
       refreshWindowsPath(env);
       prependPlaywrightShim(env);
-      const probes = probePathTools({
-        run: (command, args) => spawnProbe(command, args, env),
-      }, { env });
+      const report = deskPreflight(
+        { run: (command, args) => spawnProbe(command, args, env) },
+        { env },
+      );
       return {
-        grokOk: probes.some((probe) => probe.name === "grok" && probe.ok),
-        probes: probes.map((probe) => ({
+        grokOk: report.grokOk,
+        ...(report.grokAuth === undefined ? {} : { grokAuth: report.grokAuth }),
+        probes: report.probes.map((probe) => ({
           name: probe.name,
           ok: probe.ok,
           detail: probe.detail,
-          version: probe.version,
         })),
       };
     },

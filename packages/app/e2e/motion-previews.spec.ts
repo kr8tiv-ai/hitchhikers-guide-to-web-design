@@ -54,7 +54,7 @@ async function exercise(
   await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
   await page.goto(`${url}motion`);
   await expect(page.locator("#hh-motion")).toBeVisible();
-  await expect(page.getByText("Magnetic buttons are banned.")).toBeVisible();
+  await expect(page.getByText("Buttons stay still. They do not follow the pointer.")).toBeVisible();
   await expect(page.locator("[data-magnetic]")).toHaveCount(0);
   await expect(page.locator("[data-family]")).toHaveCount(10);
   await settlePreviews(page);

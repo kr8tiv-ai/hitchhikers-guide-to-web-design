@@ -220,7 +220,7 @@ test("the explainer uses the 053 price card and the page bans magnetic controls"
   assert.equal(film.includes("!"), false);
   assert.equal(film.includes("\u2014"), false);
   const page = renderMotionPage();
-  assert.equal(page.split("Magnetic buttons are banned.").length - 1, 1);
+  assert.equal(page.split("Buttons stay still. They do not follow the pointer.").length - 1, 1);
   assert.equal(page.includes("data-magnetic"), false);
   assert.equal(page.includes("!"), false);
   assert.equal(page.includes("\u2014"), false);

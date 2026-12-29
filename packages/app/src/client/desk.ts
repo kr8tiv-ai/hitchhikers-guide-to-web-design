@@ -2443,12 +2443,13 @@ export function mountDesk(env: DeskEnv): () => void {
       return;
     }
     const heard = joinWords(voiceFinal, voiceInterim).trim();
-    const base = voiceBase.trim();
     let rest = live.trim();
-    if (base !== "" && (rest === base || startsWithBoundary(rest, base))) {
-      rest = rest === base ? "" : rest.slice(base.length).trim();
+    if (heard !== "" && (rest === heard || rest.endsWith(` ${heard}`))) {
+      rest = rest === heard ? "" : rest.slice(0, rest.length - heard.length).trimEnd();
     }
-    voiceTyped = removePhraseOnce(rest, heard);
+    // A delete or rewrite is the new base. The next dictation must not restore removed words.
+    voiceBase = rest;
+    voiceTyped = "";
     lastWritten = live;
   }
 
@@ -5333,21 +5334,6 @@ function startsWithBoundary(host: string, prefix: string): boolean {
   if (host.length === prefix.length) return true;
   const next = host.charAt(prefix.length);
   return next === " " || next === "\n" || next === "\t";
-}
-
-/** Drop one whole-phrase copy of `phrase`. Other words stay. */
-function removePhraseOnce(host: string, phrase: string): string {
-  const text = host.trim();
-  const needle = phrase.trim();
-  if (needle === "" || text === "") return text;
-  if (text === needle) return "";
-  const spaced = ` ${needle}`;
-  if (text.endsWith(spaced)) return text.slice(0, text.length - spaced.length).trim();
-  if (text.startsWith(`${needle} `)) return text.slice(needle.length).trim();
-  const mid = ` ${needle} `;
-  const at = text.indexOf(mid);
-  if (at < 0) return text;
-  return `${text.slice(0, at)} ${text.slice(at + mid.length)}`.replace(/\s+/g, " ").trim();
 }
 
 /** Replace one whole-phrase occurrence. Null when the phrase is not in the draft. */

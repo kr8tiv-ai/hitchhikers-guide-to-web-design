@@ -1963,3 +1963,19 @@ test("a hung Guide leaves the mic on and dictation still lands", async () => {
     stop();
   }
 });
+
+test("deleted dictation does not return when the next words are spoken", async () => {
+  const { h, stop } = useVoiceHarness();
+  try {
+    await settle();
+    await dictate(h, "final-then-end", "one two");
+    assertDraft(h, "one two");
+    h.field.value = "one";
+    h.fire("input", { target: h.field });
+    await dictate(h, "final-then-end", "three");
+    assertDraft(h, "one three");
+    assert.equal(h.field.value.includes("two"), false);
+  } finally {
+    stop();
+  }
+});
