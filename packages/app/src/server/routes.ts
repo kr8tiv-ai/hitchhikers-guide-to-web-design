@@ -159,6 +159,7 @@ import {
   designLockMatches,
   acceptElementEdit,
   readElementEdit,
+  readPendingElementEdit,
   recordElementEdit,
   revertElementEdit,
   runElementEdit,
@@ -3419,6 +3420,10 @@ async function handleGet(
   }
   if (pathname === "/approve/picks") {
     await deliverHtml(req, res, 200, renderPickDesk(token, notice, projectDir), projectDir, token, false);
+    return;
+  }
+  if (pathname === "/api/preview/element-edit") {
+    sendJson(req, res, 200, readPendingElementEdit(projectDir) ?? {});
     return;
   }
   if (pathname === "/approve") {

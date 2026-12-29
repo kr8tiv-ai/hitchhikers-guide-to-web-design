@@ -33,7 +33,7 @@ function walkFiles(root: string): string[] {
 
 async function openApprove(page: Page, root: string): Promise<void> {
   await page.goto(`${root}/approve`, { waitUntil: "domcontentloaded" });
-  await expect(page.locator("[data-live-preview-panel]")).toBeVisible();
+  await expect(page.locator("[data-live-preview-panel]").first()).toBeVisible();
 }
 
 test("click-to-edit applies one bounded change, then Accept or Revert", async ({ page }) => {
@@ -64,44 +64,45 @@ test("click-to-edit applies one bounded change, then Accept or Revert", async ({
     const root = url.replace(/\/$/, "");
     await openApprove(page, root);
 
-    const preview = page.frameLocator("[data-live-preview]");
+    const desk = page.locator("[data-live-preview-panel]").first();
+    const preview = desk.frameLocator("[data-live-preview]");
     await expect(preview.locator("#visit-toggle")).toHaveText("Visit hours");
 
-    const select = page.locator("[data-preview-select]");
+    const select = desk.locator("[data-preview-select]");
     await expect(select).toHaveAttribute("aria-pressed", "false");
     await select.click();
     await expect(select).toHaveAttribute("aria-pressed", "true");
 
     await preview.locator("#about-link").click();
     await expect(preview.locator("#visit-toggle")).toBeVisible();
-    await expect(page.locator("[data-preview-edit-panel]")).toBeVisible();
-    await expect(page.locator("[data-preview-edit-panel]")).toContainText("a");
-    await expect(page.locator("[data-preview-target-selector]")).toContainText("#about-link");
+    await expect(desk.locator("[data-preview-edit-panel]")).toBeVisible();
+    await expect(desk.locator("[data-preview-edit-panel]")).toContainText("a");
+    await expect(desk.locator("[data-preview-target-selector]")).toContainText("#about-link");
 
     await preview.locator("#visit-toggle").click();
-    await expect(page.locator("[data-preview-target-selector]")).toContainText("#visit-toggle");
-    await expect(page.locator("[data-preview-target-snippet]")).toContainText("Visit hours");
-    await page.locator("[data-preview-instruction]").fill("Change button text to Book a Call");
-    await page.getByRole("button", { name: "Apply change" }).click();
-    await expect(page.locator("[data-preview-edit-state]")).toContainText(/Ready to review/i);
+    await expect(desk.locator("[data-preview-target-selector]")).toContainText("#visit-toggle");
+    await expect(desk.locator("[data-preview-target-snippet]")).toContainText("Visit hours");
+    await desk.locator("[data-preview-instruction]").fill("Change button text to Book a Call");
+    await desk.getByRole("button", { name: "Apply change" }).click();
+    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Ready to review/i);
     await expect(preview.locator("#visit-toggle")).toHaveText("Book a Call");
-    await expect(page.locator("[data-preview-before]")).toContainText("Visit hours");
-    await expect(page.locator("[data-preview-after]")).toContainText("Book a Call");
-    await page.getByRole("button", { name: "Accept" }).click();
-    await expect(page.locator("[data-preview-edit-state]")).toContainText(/Accepted/i);
+    await expect(desk.locator("[data-preview-before]")).toContainText("Visit hours");
+    await expect(desk.locator("[data-preview-after]")).toContainText("Book a Call");
+    await desk.getByRole("button", { name: "Accept" }).click();
+    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Accepted/i);
     expect(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8")).toContain("Book a Call");
     expect(readBuildRevision(projectDir).outputDigest).toBe(outputDigest(projectDir));
 
     await select.click();
     await preview.locator("#visit-toggle").click();
-    await page.locator("[data-preview-instruction]").fill("Change button text to Shorter hours");
-    await page.getByRole("button", { name: "Apply change" }).click();
-    await expect(page.locator("[data-preview-edit-state]")).toContainText(/Ready to review/i);
+    await desk.locator("[data-preview-instruction]").fill("Change button text to Shorter hours");
+    await desk.getByRole("button", { name: "Apply change" }).click();
+    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Ready to review/i);
     await expect(preview.locator("#visit-toggle")).toHaveText("Shorter hours");
     const sourceBefore = readFileSync(path.join(projectDir, "index.html"));
     expect(sourceBefore.toString("utf8")).toContain("Shorter hours");
-    await page.getByRole("button", { name: "Revert" }).click();
-    await expect(page.locator("[data-preview-edit-state]")).toContainText(/Reverted/i);
+    await desk.getByRole("button", { name: "Revert" }).click();
+    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Reverted/i);
     await expect(preview.locator("#visit-toggle")).toHaveText("Book a Call");
     expect(readFileSync(path.join(projectDir, "index.html"), "utf8")).toContain("Book a Call");
     expect(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8")).toContain("Book a Call");

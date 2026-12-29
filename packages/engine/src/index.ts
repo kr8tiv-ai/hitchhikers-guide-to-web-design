@@ -372,7 +372,6 @@ export {
   isBlueprintProject,
   setCandidateQaHook,
   setChromiumProbe,
-  writeBuildRevision,
 } from "./spec/build-revision.ts";
 export type { BuildRevisionRecord, SiteBuildView } from "./spec/build-revision.ts";
 export { resolveSiteOutputDir, siteOutputReady, sitePreviewFile, sitePreviewMime } from "./spec/site-output.ts";
@@ -856,6 +855,9 @@ export {
   startOwnerSectionRepair,
   siteBuildSettled,
   siteBuildInFlight,
+  sectionRepairInFlight,
+  setProjectWriterHold,
+  spawnOwnerTargetedEdit,
   siteBuildWatchConfig,
   resolveBuildRunner,
 } from "./guide/site-build.ts";
@@ -1390,6 +1392,7 @@ export {
   elementEditSettled,
   readElementEdit,
   readElementEditHistory,
+  readPendingElementEdit,
   recordElementEdit,
   revertElementEdit,
   runElementEdit,

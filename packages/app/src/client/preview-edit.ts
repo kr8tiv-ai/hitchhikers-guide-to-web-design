@@ -12,8 +12,9 @@ interface InspectTarget {
   boundingBox: { x: number; y: number; width: number; height: number };
 }
 
-const panelRoot = document.querySelector("[data-live-preview-panel]");
-if (panelRoot instanceof HTMLElement) bindPreviewEdit(panelRoot);
+for (const panelRoot of document.querySelectorAll("[data-live-preview-panel]")) {
+  if (panelRoot instanceof HTMLElement) bindPreviewEdit(panelRoot);
+}
 
 function bindPreviewEdit(root: HTMLElement): void {
   const select = root.querySelector("[data-preview-select]");
@@ -88,11 +89,55 @@ function bindPreviewEdit(root: HTMLElement): void {
     instruction.focus();
   };
 
+  const reviewOpen = (): boolean =>
+    editId !== "" && accept instanceof HTMLButtonElement && accept.hidden === false;
+
   const closePanel = (): void => {
+    if (reviewOpen()) {
+      setInspecting(false);
+      return;
+    }
     panel.hidden = true;
     target = null;
     editId = "";
     setError("");
+  };
+
+  const restorePending = async (): Promise<void> => {
+    try {
+      const response = await fetch("/api/preview/element-edit", { headers: headers() });
+      if (!response.ok) return;
+      const json = (await response.json()) as Record<string, unknown>;
+      if (typeof json.id !== "string" || json.id === "") return;
+      editId = json.id;
+      beforeText = typeof json.beforeSnippet === "string" ? json.beforeSnippet : typeof json.textSnippet === "string" ? json.textSnippet : "";
+      target = {
+        route: typeof json.route === "string" ? json.route : "/",
+        selector: typeof json.selector === "string" ? json.selector : "",
+        tagName: typeof json.tagName === "string" ? json.tagName : "",
+        textSnippet: beforeText,
+        outerHtmlSnippet: typeof json.outerHtmlSnippet === "string" ? json.outerHtmlSnippet : "",
+        sectionId: typeof json.sectionId === "string" ? json.sectionId : "",
+        boundingBox: { x: 0, y: 0, width: 0, height: 0 },
+      };
+      panel.hidden = false;
+      if (label !== null) label.textContent = `${target.tagName}${target.sectionId === "" ? "" : ` in ${target.sectionId}`}`;
+      if (selector !== null) selector.textContent = target.selector;
+      if (snippet !== null) snippet.textContent = target.textSnippet;
+      if (json.status === "failed") {
+        setError(typeof json.reason === "string" ? json.reason : "The edit failed.");
+        setState("Failed");
+        showReview(false);
+        if (retry instanceof HTMLButtonElement) retry.hidden = false;
+        return;
+      }
+      if (before !== null) before.textContent = beforeText;
+      if (after !== null) after.textContent = typeof json.afterSnippet === "string" && json.afterSnippet !== "" ? json.afterSnippet : "Updated preview";
+      setState("Ready to review");
+      showReview(true);
+    } catch {
+      // The desk stays usable if pending history cannot be read.
+    }
   };
 
   select.addEventListener("click", () => {
@@ -193,6 +238,7 @@ function bindPreviewEdit(root: HTMLElement): void {
 
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.origin !== window.location.origin) return;
+    if (event.source !== frame.contentWindow) return;
     const data = event.data as { type?: unknown; target?: InspectTarget };
     if (data?.type === "hh-preview-ready" && inspecting) postInspect(true);
     if (data?.type === "hh-preview-select" && data.target !== undefined) showTarget(data.target);
@@ -201,6 +247,8 @@ function bindPreviewEdit(root: HTMLElement): void {
       else setInspecting(false);
     }
   });
+
+  void restorePending();
 
   frame.addEventListener("load", () => {
     if (inspecting) postInspect(true);

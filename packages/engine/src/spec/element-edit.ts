@@ -5,7 +5,7 @@
  * DESIGN.md stays locked unless the owner later confirms a taste rule.
  */
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -18,13 +18,14 @@ import {
 } from "node:fs";
 import path from "node:path";
 import {
-  BUILD_EFFORT,
-  BUILD_MODEL,
   BuildRunnerMissingError,
-  buildSpawnArgs,
   resolveBuildRunner,
+  sectionRepairInFlight,
+  sectionRepairSettled,
+  setProjectWriterHold,
   siteBuildInFlight,
   siteBuildSettled,
+  spawnOwnerTargetedEdit,
 } from "../guide/site-build.ts";
 import { approvedRevisionDigest, outputDigest, readBuildRevision, writeBuildRevision } from "./build-revision.ts";
 import { offerTasteRule, readPendingTasteRule } from "./learn-taste.ts";
@@ -90,9 +91,11 @@ const editJobs = new Map<string, Promise<ElementEditRecord>>();
 type TargetedRepairHook = (projectDir: string, record: ElementEditRecord) => Promise<void>;
 let targetedRepairHook: TargetedRepairHook | null = null;
 
+setProjectWriterHold((projectDir) => editJobs.has(path.resolve(projectDir)));
+
 /**
- * Spec 032 can install its targeted repair runner here after that spec lands.
- * Until then, click-to-edit uses the Spec 027 Grok CLI build runner directly.
+ * Tests can install a targeted repair runner here. The desk path uses
+ * spawnOwnerTargetedEdit, the same Grok CLI runner as Spec 032 repairs.
  */
 export function setElementEditRepairHook(hook: TargetedRepairHook | null): void {
   targetedRepairHook = hook;
@@ -148,6 +151,14 @@ export function readElementEdit(projectDir: string, id: string): ElementEditReco
   return readElementEditHistory(projectDir).find((row) => row.id === wanted) ?? null;
 }
 
+/** Latest edit that still needs Accept, Revert, or Retry. */
+export function readPendingElementEdit(projectDir: string): ElementEditRecord | null {
+  const latest = readElementEditHistory(projectDir).at(-1) ?? null;
+  if (latest === null) return null;
+  if (latest.status === "applied" || latest.status === "failed") return latest;
+  return null;
+}
+
 export function updateElementEdit(
   projectDir: string,
   id: string,
@@ -201,6 +212,7 @@ export async function acceptElementEdit(projectDir: string, editId: string): Pro
     outputDir: siteOutputReady(projectDir) ? resolveSiteOutputDir(projectDir).rel : record.outputDir,
     generation: record.generation + 1,
   });
+  writeAfterManifest(projectDir, current.id);
   return updateElementEdit(projectDir, current.id, { status: "accepted", reason: "" });
 }
 
@@ -210,7 +222,12 @@ export async function revertElementEdit(projectDir: string, editId: string): Pro
   if (current.status !== "applied" && current.status !== "failed" && current.status !== "accepted") {
     throw new Error("Revert an edit after it has run.");
   }
-  restoreSnapshot(projectDir, current);
+  restoreSnapshot(projectDir, current, true);
+  const record = readBuildRevision(projectDir);
+  writeBuildRevision(projectDir, {
+    ...record,
+    outputDigest: current.priorOutputDigest !== "" ? current.priorOutputDigest : safeDigest(projectDir),
+  });
   return updateElementEdit(projectDir, current.id, { status: "reverted", reason: "" });
 }
 
@@ -221,6 +238,7 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
     throw new Error("That element edit is already underway or finished.");
   }
   if (siteBuildInFlight(projectDir)) await siteBuildSettled(projectDir);
+  if (sectionRepairInFlight(projectDir)) await sectionRepairSettled(projectDir);
   const spawnFn = resolveBuildRunner(projectDir);
   if (spawnFn === null) throw new BuildRunnerMissingError();
   const backupRef = snapshotProject(projectDir, current.id);
@@ -235,18 +253,7 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
     if (targetedRepairHook !== null) {
       await targetedRepairHook(projectDir, current);
     } else {
-      const handle = spawnFn({
-        command: "grok",
-        args: buildSpawnArgs(projectDir, promptPath),
-        cwd: projectDir,
-        promptId: "035",
-        model: BUILD_MODEL,
-        effort: BUILD_EFFORT,
-      });
-      const result = await handle.done;
-      if (result.code !== 0 || result.errorCode !== null) {
-        throw new Error(result.stderr.trim() === "" ? "The element edit did not finish." : result.stderr.trim());
-      }
+      await spawnOwnerTargetedEdit(projectDir, promptPath, "035");
     }
     const afterSnippet = readOutputSnippet(projectDir, current);
     if (readPendingTasteRule(projectDir) === null) {
@@ -256,6 +263,7 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
         note: current.instruction,
       });
     }
+    writeAfterManifest(projectDir, current.id);
     return updateElementEdit(projectDir, current.id, {
       status: "applied",
       afterSnippet,
@@ -264,7 +272,7 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
   } catch (error: unknown) {
     const reason = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The element edit did not finish.";
     try {
-      restoreSnapshot(projectDir, { ...current, backupRef });
+      restoreSnapshot(projectDir, { ...current, backupRef }, false);
     } catch {
       // The failed edit still reports even if restore misses a file.
     }
@@ -312,7 +320,13 @@ function snapshotProject(projectDir: string, editId: string): string {
   return rel;
 }
 
-function restoreSnapshot(projectDir: string, record: ElementEditRecord): void {
+function writeAfterManifest(projectDir: string, editId: string): void {
+  const root = path.join(projectDir, ELEMENT_EDIT_SNAPSHOT_DIR, editId);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(path.join(root, "after.json"), `${JSON.stringify({ hashes: fileHashes(projectDir) }, null, 2)}\n`, "utf8");
+}
+
+function restoreSnapshot(projectDir: string, record: ElementEditRecord, guardIntervening: boolean): void {
   const backupRef = record.backupRef.trim();
   if (backupRef === "") throw new Error("That element edit has no snapshot to restore.");
   const root = path.join(projectDir, backupRef);
@@ -320,17 +334,68 @@ function restoreSnapshot(projectDir: string, record: ElementEditRecord): void {
   if (!existsSync(manifestPath)) throw new Error("That element edit snapshot is missing.");
   const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as { files?: unknown };
   const files = Array.isArray(parsed.files) ? parsed.files.filter((item): item is string => typeof item === "string") : [];
-  const keep = new Set(files);
+  const before = new Set(files);
+  const afterPath = path.join(root, "after.json");
+  const afterHashes = existsSync(afterPath) ? readHashMap(afterPath) : null;
+  if (guardIntervening && afterHashes !== null && hashesDiffer(fileHashes(projectDir), afterHashes)) {
+    throw new Error("Revert after other project changes would lose that later work.");
+  }
+  const changed = new Set<string>();
+  if (afterHashes === null) {
+    for (const file of files) changed.add(file);
+    for (const current of listProjectFiles(projectDir)) changed.add(current);
+  } else {
+    for (const file of files) {
+      if ((afterHashes[file] ?? "") !== shaFile(path.join(root, "files", file))) changed.add(file);
+    }
+    for (const file of Object.keys(afterHashes)) {
+      if (!before.has(file)) changed.add(file);
+    }
+  }
   for (const current of listProjectFiles(projectDir)) {
-    if (!keep.has(current)) rmSync(path.join(projectDir, current), { force: true });
+    if (changed.has(current) && !before.has(current)) rmSync(path.join(projectDir, current), { force: true });
   }
   for (const file of files) {
+    if (!changed.has(file)) continue;
     const src = path.join(root, "files", file);
     if (!existsSync(src)) continue;
     const dest = path.join(projectDir, file);
     mkdirSync(path.dirname(dest), { recursive: true });
     cpSync(src, dest);
   }
+}
+
+function fileHashes(projectDir: string): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const file of listProjectFiles(projectDir)) hashes[file] = shaFile(path.join(projectDir, file));
+  return hashes;
+}
+
+function readHashMap(file: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { hashes?: unknown };
+    if (typeof parsed.hashes !== "object" || parsed.hashes === null || Array.isArray(parsed.hashes)) return {};
+    const hashes: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed.hashes as Record<string, unknown>)) {
+      if (typeof value === "string") hashes[key] = value;
+    }
+    return hashes;
+  } catch {
+    return {};
+  }
+}
+
+function hashesDiffer(left: Record<string, string>, right: Record<string, string>): boolean {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if ((left[key] ?? "") !== (right[key] ?? "")) return true;
+  }
+  return false;
+}
+
+function shaFile(file: string): string {
+  if (!existsSync(file)) return "";
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
 function listProjectFiles(projectDir: string): string[] {

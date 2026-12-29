@@ -17,6 +17,7 @@ import {
   paidApiOptedIn,
   readBuildRevision,
   readElementEditHistory,
+  ensureSiteBuild,
   recordElementEdit,
   revertElementEdit,
   runElementEdit,
@@ -217,6 +218,50 @@ test("element edits serialize with the build runner and never start a paid API c
     await started;
     assert.equal(maxRunning, 1);
     assert.equal(paidApiOptedIn(dir), false);
+  } finally {
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a site build waits its turn while an element edit is writing the project", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-035-queue-"));
+  try {
+    seedProject(dir);
+    setProjectBuildRunner(dir, (request) => {
+      const prompt = readFileSync(promptFile(request.args), "utf8");
+      writeFileSync(path.join(dir, "index.html"), pageHtml(AFTER_BUTTON), "utf8");
+      writeFileSync(path.join(dir, "dist", "index.html"), pageHtml(AFTER_BUTTON), "utf8");
+      return {
+        pid: 35039,
+        done: new Promise((resolve) => {
+          setTimeout(() => resolve({ code: 0, stdout: prompt.slice(0, 12), stderr: "", errorCode: null }), 50);
+        }),
+      };
+    });
+    const recorded = recordElementEdit(dir, { ...target(), instruction: "Change button text to Book a Call" }, WHEN);
+    const started = runElementEdit(dir, recorded.id);
+    await assert.rejects(() => ensureSiteBuild(dir), /element edit/i);
+    await started;
+    assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /Book a Call/);
+  } finally {
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("Revert refuses to wipe a later project change", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-035-stale-"));
+  const calls: string[] = [];
+  try {
+    seedProject(dir);
+    setProjectBuildRunner(dir, stubRunner(dir, calls));
+    const recorded = recordElementEdit(dir, { ...target(), instruction: "Change button text to Book a Call" }, WHEN);
+    await runElementEdit(dir, recorded.id);
+    writeFileSync(path.join(dir, "later-note.txt"), "owner uploaded this after the edit\n", "utf8");
+    await assert.rejects(() => revertElementEdit(dir, recorded.id), /later work/i);
+    assert.equal(readFileSync(path.join(dir, "later-note.txt"), "utf8"), "owner uploaded this after the edit\n");
+    assert.match(readFileSync(path.join(dir, "index.html"), "utf8"), /Book a Call/);
   } finally {
     clearProjectBuildRunner(dir);
     removeTempDir(dir);

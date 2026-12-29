@@ -781,6 +781,48 @@ export function siteBuildInFlight(projectDir: string): boolean {
   return jobs.has(path.resolve(projectDir));
 }
 
+/** True while a Spec 032 section repair is writing this project. */
+export function sectionRepairInFlight(projectDir: string): boolean {
+  return repairJobs.has(path.resolve(projectDir));
+}
+
+type ProjectWriterHold = (projectDir: string) => boolean;
+let projectWriterHold: ProjectWriterHold | null = null;
+
+/** Spec 035 registers click-to-edit here so builds and section repairs wait their turn. */
+export function setProjectWriterHold(hold: ProjectWriterHold | null): void {
+  projectWriterHold = hold;
+}
+
+function projectWriterHeld(projectDir: string): boolean {
+  return projectWriterHold?.(projectDir) === true;
+}
+
+/**
+ * One Grok CLI turn for an owner-targeted edit. Uses the same project runner
+ * as Spec 027 builds and Spec 032 section repairs.
+ */
+export async function spawnOwnerTargetedEdit(
+  projectDir: string,
+  promptPath: string,
+  promptId: string,
+): Promise<void> {
+  const spawnFn = runnerFor(projectDir);
+  if (spawnFn === null) throw new BuildRunnerMissingError();
+  const handle = spawnFn({
+    command: "grok",
+    args: buildSpawnArgs(projectDir, promptPath),
+    cwd: projectDir,
+    promptId,
+    model: BUILD_MODEL,
+    effort: BUILD_EFFORT,
+  });
+  const result = await handle.done;
+  if (result.code !== 0 || result.errorCode !== null) {
+    throw new Error(result.stderr.trim() === "" ? "The element edit did not finish." : result.stderr.trim());
+  }
+}
+
 export interface ProjectPlanCoverage {
   rows: CoverageRow[];
   ok: boolean;
@@ -1060,6 +1102,9 @@ export function ensureSiteBuild(projectDir: string): Promise<void> {
   const key = path.resolve(projectDir);
   const existing = jobs.get(key);
   if (existing) return existing;
+  if (projectWriterHeld(projectDir)) {
+    return Promise.reject(new Error("Wait for the element edit to finish before building."));
+  }
   const spawnFn = runnerFor(projectDir);
   if (spawnFn === null) return Promise.reject(new BuildRunnerMissingError());
   const job = runJob(projectDir, spawnFn);
@@ -2739,6 +2784,9 @@ export function startOwnerSectionRepair(projectDir: string, repairId: string): P
   const existing = repairJobs.get(key);
   if (existing) return Promise.reject(new Error("A section repair is already running."));
   if (jobs.has(key)) return Promise.reject(new Error("Wait for the build to finish before repairing a section."));
+  if (projectWriterHeld(projectDir)) {
+    return Promise.reject(new Error("Wait for the element edit to finish before repairing a section."));
+  }
   const spawnFn = runnerFor(projectDir);
   if (spawnFn === null) return Promise.reject(new BuildRunnerMissingError());
   const request = readSectionRepair(projectDir, repairId);
