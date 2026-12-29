@@ -4355,7 +4355,13 @@ function buildSession(
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
   const siteReady = chatSiteBuilt(projectDir);
   const rebuildNeeded = projectDir !== "" && siteNeedsRebuild(projectDir).needed;
-  const flowPanel = done && (!siteReady || rebuildNeeded) && projectDir !== "" ? chatFlowPanel(projectDir) : null;
+  const flowPanel =
+    done &&
+    (!siteReady || rebuildNeeded) &&
+    projectDir !== "" &&
+    questions.some((item) => item.id === "Q-01")
+      ? chatFlowPanel(projectDir)
+      : null;
   if (siteReady || flowPanel !== null) {
     delete card.brief;
     delete card.nextAction;

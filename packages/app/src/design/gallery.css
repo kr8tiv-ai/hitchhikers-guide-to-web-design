@@ -10,12 +10,6 @@
   --gallery-success: #1d7a43;
 }
 
-html, body {
-  background: var(--gallery-surface);
-  color: var(--gallery-ink);
-  font-family: Inter, "Segoe UI", sans-serif;
-}
-
 .hh-gallery-mark {
   width: 34px;
   height: 34px;

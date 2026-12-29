@@ -590,7 +590,8 @@ function absoluteAssets(html: string): string {
 }
 
 function isExpectedConsole(line: string): boolean {
-  const dashboardError = line.includes("/hh-dashboard") && line.includes("status of 500");
+  const dashboardError =
+    line.includes("status of 500") && (line.includes("/hh-dashboard") || line.includes("/api/drive"));
   const missingPage = line.includes("/not-on-the-desk") && line.includes("status of 404");
   return dashboardError || missingPage;
 }

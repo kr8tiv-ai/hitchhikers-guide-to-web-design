@@ -1,6 +1,6 @@
 # Self-hosted type
 
-No font CDN. `type.css` loads these files with `font-display: swap`. Only the weights the comps use are shipped. Each file is a static instance of the upstream variable font, subset to Latin-1 plus punctuation, with `kern`, `liga`, `calt`, `locl`, and `ccmp`.
+No font CDN. `type.css` loads these files with `font-display: swap`. Only the weights the comps use are shipped. Each file is a static instance of the upstream variable font, subset to Latin-1 plus punctuation, with `kern`, `liga`, `calt`, `locl`, and `ccmp`. The Inter files keep that Latin subset so the phone gate is not waiting on the full family.
 
 ## Inter
 
