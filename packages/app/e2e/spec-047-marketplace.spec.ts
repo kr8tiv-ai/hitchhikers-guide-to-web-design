@@ -2,13 +2,14 @@
  * V1 review section 5. Farmer, second account, and visitor use the listings page.
  * An invalid attachment must not create a published row. Retry keeps one public item.
  */
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { writeAccountsSite, writeBackendConnection } from "@hitchhiker/engine";
+import { renderBackendConnectForm } from "../src/accounts/connect-form.ts";
 import { removeTempDir } from "../test/remove-temp.ts";
 
 interface Listing {
@@ -111,6 +112,58 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     backend.server.close();
     await removeTempDir(dir);
   }
+});
+
+test("designed listings keep the built site layout and stay live after connect", async ({ page }) => {
+  test.setTimeout(90_000);
+  const backend = mockBackend();
+  const backendPort = await listen(backend.server);
+  const dir = await mkdtemp(path.join(tmpdir(), "hh-047-designed-"));
+  try {
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    writeFileSync(path.join(dir, "dist", "site.css"), "body{font-family:Georgia,serif;background:#f4efe6} header{padding:16px}");
+    writeFileSync(
+      path.join(dir, "dist", "index.html"),
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Finca Directa</title><link rel="stylesheet" href="site.css"></head><body><header><strong>Finca Directa</strong></header><main><h1>Find farmland</h1></main></body></html>`,
+    );
+    writeAccountsSite(dir, [{ id: "Q-10", value: "Listings and accounts for farmers." }], "Listings and accounts.");
+    writeBackendConnection(dir, `http://127.0.0.1:${backendPort}`, "public-anon-key");
+    const designed = readFileSync(path.join(dir, "dist", "listings.html"), "utf8");
+    expect(designed).toContain('href="site.css"');
+    expect(designed).toContain("<header><strong>Finca Directa</strong></header>");
+    expect(designed).toContain('"live":true');
+    const site = servePublic(path.join(dir, "dist"));
+    const sitePort = await listen(site);
+    await page.goto(`http://127.0.0.1:${sitePort}/listings.html`);
+    await expect(page.locator("header")).toContainText("Finca Directa");
+    await expect(page.locator("[data-sign-in] button")).toBeEnabled();
+    await page.locator("[data-sign-up] input[name=email]").fill("farmer@example.test");
+    await page.locator("[data-sign-up] input[name=password]").fill("one-secret");
+    await page.locator("[data-sign-up] button").click();
+    await page.locator("[data-sign-in] input[name=email]").fill("farmer@example.test");
+    await page.locator("[data-sign-in] input[name=password]").fill("one-secret");
+    await page.locator("[data-sign-in] button").click();
+    await expect(page.locator("[data-accounts-status]")).toContainText("Signed in");
+    await page.locator("[data-listing] input[name=title]").fill("Hill farm");
+    await page.locator("[data-listing] input[name=place]").fill("Turrialba");
+    await page.locator("[data-listing] textarea[name=body]").fill("Goats and coffee.");
+    await page.locator("[data-listing] button").click();
+    await expect(page.locator("[data-accounts-status]")).toContainText("Listing saved");
+    expect(backend.listings.filter((row) => row.published).length).toBe(1);
+    site.close();
+  } finally {
+    backend.server.close();
+    await removeTempDir(dir);
+  }
+});
+
+test("publish connect form shows inline errors and asks only for the public key", () => {
+  const html = renderBackendConnectForm(false, "tok", "Use the public anon key. Do not paste a service-role secret.");
+  expect(html).toContain("data-backend-error");
+  expect(html).toContain("Public anon key");
+  expect(html).toContain("separate from the Grok connection");
+  expect(html).not.toMatch(/service-role secret as the key/i);
+  expect(html).not.toMatch(/name="service/i);
 });
 
 function mockBackend() {
@@ -252,7 +305,8 @@ function servePublic(root: string) {
     try {
       const file = path.join(root, rel);
       const data = readFileSync(file);
-      res.writeHead(200, { "content-type": rel.endsWith(".js") ? "text/javascript" : "text/html" });
+      const type = rel.endsWith(".js") ? "text/javascript" : rel.endsWith(".css") ? "text/css" : "text/html";
+      res.writeHead(200, { "content-type": type });
       res.end(data);
     } catch {
       res.writeHead(404);

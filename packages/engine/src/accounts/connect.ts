@@ -25,7 +25,21 @@ export class BackendConnectError extends Error {
 const SERVICE_ROLE = /service[_-]?role|sb_secret_/i;
 
 export function looksLikeServiceRole(value: string): boolean {
-  return SERVICE_ROLE.test(value);
+  if (SERVICE_ROLE.test(value)) return true;
+  return jwtRole(value) === "service_role";
+}
+
+function jwtRole(value: string): string {
+  const parts = value.trim().split(".");
+  if (parts.length < 2 || parts[1] === undefined || parts[1] === "") return "";
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return "";
+    const role = (parsed as { role?: unknown }).role;
+    return typeof role === "string" ? role.trim().toLowerCase() : "";
+  } catch {
+    return "";
+  }
 }
 
 export function parseBackendConnection(url: string, anonKey: string): BackendConnection {
