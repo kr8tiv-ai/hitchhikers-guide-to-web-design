@@ -802,20 +802,33 @@ function lockedSeams(projectDir: string, sectionId?: string, route = "/"): Locke
   return rows;
 }
 
+function explicitCompareRoute(
+  pageTarget: { route?: string; sectionId?: string } | null,
+  blueprintTarget: { route?: string; sectionId?: string; seam?: string } | null,
+): string | undefined {
+  const raw = pageTarget?.route ?? blueprintTarget?.route;
+  if (raw === undefined || raw.trim() === "") return undefined;
+  return normalizeCompareRoute(raw);
+}
+
 function mergeCompareTarget(
   pageTarget: { route?: string; sectionId?: string } | null,
   blueprintTarget: { route?: string; sectionId?: string; seam?: string } | null,
 ): { route?: string; sectionId?: string; seam?: string } | null {
-  const route = normalizeCompareRoute(pageTarget?.route ?? blueprintTarget?.route ?? "/");
-  if (blueprintTarget?.sectionId !== undefined && blueprintTarget.sectionId !== "" && homeBlueprintRoute(route)) {
+  const route = explicitCompareRoute(pageTarget, blueprintTarget);
+  if (
+    blueprintTarget?.sectionId !== undefined &&
+    blueprintTarget.sectionId !== "" &&
+    (route === undefined || homeBlueprintRoute(route))
+  ) {
     return {
-      route,
+      route: route ?? "/",
       sectionId: blueprintTarget.sectionId,
       ...(blueprintTarget.seam === undefined ? {} : { seam: blueprintTarget.seam }),
     };
   }
-  if (pageTarget !== null) return { ...pageTarget, route: normalizeCompareRoute(pageTarget.route ?? route) };
-  if (blueprintTarget !== null) return { ...blueprintTarget, route };
+  if (pageTarget !== null) return route === undefined ? { ...pageTarget } : { ...pageTarget, route };
+  if (blueprintTarget !== null) return route === undefined ? { ...blueprintTarget } : { ...blueprintTarget, route };
   return null;
 }
 
@@ -971,6 +984,15 @@ function expectedBlueprintChecks(
   return checks;
 }
 
+function stampCheckIdentity(projectDir: string, checks: CompareCheck[]): void {
+  const revision = currentRevision(projectDir);
+  const digest = currentOutputDigest(projectDir);
+  for (const check of checks) {
+    check.revision = revision;
+    check.outputDigest = digest;
+  }
+}
+
 function markChecks(
   checks: CompareCheck[],
   match: (check: CompareCheck) => boolean,
@@ -1118,6 +1140,7 @@ function writeBlueprintReport(
   identity: VisualIdentity | null,
   checks: readonly CompareCheck[] = [],
 ): BlueprintCompareReport {
+  stampCheckIdentity(projectDir, checks as CompareCheck[]);
   const ready = clean && (checks.length === 0 || checksReady(checks));
   const warnings = [
     ...new Set(
@@ -1475,7 +1498,11 @@ export async function runCompGate(
     writeReports(projectDir, promptId, "", 0, false, SKIP_NO_PAGE, floors, [], []);
     return { status: "skipped", reason: SKIP_NO_PAGE, roundsUsed: 0, composites: [], faults: [] };
   }
-  const routeHint = normalizeCompareRoute(target.route ?? routeForTarget(projectDir, target) ?? "/");
+  const routeHint = normalizeCompareRoute(
+    target.route !== undefined && target.route !== ""
+      ? target.route
+      : (routeForTarget(projectDir, target) ?? "/"),
+  );
   const scenes = lockedScenes(projectDir, target.sectionId, routeHint);
   if (scenes.length > 0) {
     return runBlueprintGate(projectDir, promptId, { ...target, route: routeHint }, scenes, floors, deps);
@@ -1644,6 +1671,7 @@ async function runBlueprintGate(
     let repairRounds = 0;
     const maxRepair = floors.maxRepairRounds;
     for (;;) {
+      stampCheckIdentity(projectDir, checks);
       for (const check of checks) {
         if (check.status === "not-applicable") continue;
         check.status = "pending";

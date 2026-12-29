@@ -16,6 +16,7 @@ import {
   approveSiteBrief,
   approveSitePlan,
   approvedRevisionDigest,
+  compareEvidenceHolds,
   chooseDirection,
   chooseHandoverFallback,
   clearProjectBuildRunner,
@@ -48,6 +49,7 @@ import {
   type SiteBrief,
 } from "../src/index.ts";
 import { advanceDesignStages } from "../src/spec/design-stages.ts";
+import { outputDigest } from "../src/spec/build-revision.ts";
 import type { ThinkRequest, ThinkResult } from "../src/ai/think.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -981,6 +983,147 @@ test("a failed compare preview leaves the last good preview.zip untouched", asyn
     assert.equal(readFileSync(zip, "utf8"), "last-good-preview-zip");
   } finally {
     setChromiumProbe(null, dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a later prompt that changes the output rechecks earlier visual evidence", async () => {
+  const dir = tempDir("hh-029-recheck-");
+  setProjectBuildRunner(dir, (request) => {
+    writeBuiltSite(dir, request.promptId);
+    return { pid: 29002, done: Promise.resolve({ code: 0, stdout: "built", stderr: "", errorCode: null }) };
+  });
+  setCompGateDeps(dir, fakeGate());
+  try {
+    await readyBlueprintProject(dir);
+    setChromiumProbe(() => true, dir);
+    await startApprovedBuild(dir);
+    await siteBuildSettled(dir);
+    const revision = approvedRevisionDigest(dir);
+    const digest = outputDigest(dir);
+    assert.equal(readBuildRevision(dir).built, revision, JSON.stringify(readBuildRevision(dir)));
+    assert.equal(compareEvidenceHolds(dir, revision, digest), true);
+    assert.equal(readSiteBuildView(dir).verified, true);
+    const reports = readdirSync(path.join(dir, ".hitchhiker", "qa")).filter((name) => /^blueprint-compare-.+\.json$/.test(name));
+    assert.equal(reports.length > 1, true);
+    for (const name of reports) {
+      const report = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "qa", name), "utf8")) as {
+        outputDigest?: string;
+        checks?: Array<{ outputDigest?: string }>;
+      };
+      assert.equal(report.outputDigest, digest, name);
+      assert.equal(
+        (report.checks ?? []).every((check) => check.outputDigest === digest),
+        true,
+        name,
+      );
+    }
+  } finally {
+    setCompGateDeps(dir, null);
+    clearProjectBuildRunner(dir);
+    await siteBuildSettled(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a repaired build records the final output digest on every check", async () => {
+  const dir = tempDir("hh-029-repair-digest-");
+  lockHero(dir);
+  writePrompt(
+    dir,
+    "003",
+    ["# hero", "", "Scene blueprint: reference/scenes/hero/approved.png sha256:x", ""].join("\n"),
+  );
+  await queueItem(dir, "003");
+  let compares = 0;
+  try {
+    const gate = await runCompGate(
+      dir,
+      "003",
+      null,
+      fakeGate({
+        compare: async (req) => {
+          compares += 1;
+          mkdirSync(path.dirname(req.out), { recursive: true });
+          writeFileSync(req.out, Buffer.from("sheet"));
+          if (compares === 1) {
+            return { ...cleanScores(), layout: 0 };
+          }
+          return cleanScores();
+        },
+        rerun: async () => {
+          writeFileSync(path.join(dir, "dist", "site.css"), "/* repaired */\n", "utf8");
+        },
+      }),
+    );
+    assert.equal(gate.status, "clean");
+    const digest = outputDigest(dir);
+    const revision = approvedRevisionDigest(dir);
+    const report = readBlueprintCompareReport(dir, "003");
+    assert.equal(report?.outputDigest, digest);
+    const checks = report?.checks ?? [];
+    assert.equal(checks.length > 0, true);
+    assert.equal(
+      checks.every((check) => check.outputDigest === digest),
+      true,
+    );
+    assert.equal(compareEvidenceHolds(dir, revision, digest), true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a section-only visit prompt is compared on /visit, not home", async () => {
+  const dir = tempDir("hh-029-visit-section-");
+  lockHero(dir, HOME_HERO);
+  mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "sitemap.md"),
+    ["# Sitemap", "", "## Primary", "", "- Home at /", "  - hero", "- Visit at /visit", "  - visit-hero", ""].join("\n"),
+    "utf8",
+  );
+  for (const view of ["desktop", "mobile"] as const) {
+    const rel = compCandidateRel("/visit", view, 1);
+    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    writeFileSync(path.join(dir, rel), VISIT_DESKTOP);
+    approveComp(dir, "/visit", view, rel);
+  }
+  mkdirSync(path.join(dir, "dist", "visit"), { recursive: true });
+  writeFileSync(
+    path.join(dir, "dist", "visit", "index.html"),
+    `<!doctype html><html><body><section id="visit-hero"><h1>Plan a shoreline hour</h1></section></body></html>`,
+    "utf8",
+  );
+  writePrompt(
+    dir,
+    "011",
+    ["# Place real copy in the visit-hero section.", "", "## Task", "", "Requirements: REQ-COPY-visit-hero", "", "## Notes", "", "Done.", ""].join(
+      "\n",
+    ),
+  );
+  await queueItem(dir, "011");
+  const shots: Array<{ route: string; url: string }> = [];
+  try {
+    const gate = await runCompGate(
+      dir,
+      "011",
+      null,
+      fakeGate({
+        shoot: async (req) => {
+          shots.push({ route: req.route, url: req.url });
+          mkdirSync(path.dirname(req.out), { recursive: true });
+          writeFileSync(req.out, PNG);
+          return { width: req.viewport.width, height: req.viewport.height };
+        },
+      }),
+    );
+    assert.notEqual(gate.status, "skipped");
+    assert.equal(shots.length > 0, true);
+    assert.equal(
+      shots.every((shot) => shot.route === "/visit" || shot.url.includes("/visit")),
+      true,
+    );
+  } finally {
     removeTempDir(dir);
   }
 });

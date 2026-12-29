@@ -3,7 +3,7 @@
  * Export, opening the desk, and approving an edit never start a build.
  */
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -35,10 +35,12 @@ import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
 import { renderSiteBrief } from "./brief-loop.ts";
 import {
   assertSiteBuildReady,
+  compGateDepsFor,
   isLiveBuildRunner,
   launchSiteBuild,
   prepareSiteBuild,
 } from "./site-build.ts";
+import { runCompGate } from "../spec/comp-gate.ts";
 
 export type ApprovedBuildSource = "blueprint-build" | "start-build" | "rebuild" | "resume";
 
@@ -187,7 +189,13 @@ export async function finalizeApprovedBuild(projectDir: string, startedGeneratio
 
   const digest = approvedRevisionDigest(projectDir);
   const hashes = currentTaskHashes(projectDir);
-  const builtDigest = outputDigest(projectDir);
+  let builtDigest = outputDigest(projectDir);
+  if (isBlueprintProject(projectDir) && !compareEvidenceHolds(projectDir, digest, builtDigest)) {
+    await recheckStaleBlueprintCompares(projectDir, digest, builtDigest);
+    const queueAfter = await loadQueue(projectDir);
+    if (queueAfter?.pause !== undefined) return;
+    builtDigest = outputDigest(projectDir);
+  }
   const evidenced = !isBlueprintProject(projectDir) || compareEvidenceHolds(projectDir, digest, builtDigest);
   writeBuildRevision(projectDir, {
     ...readBuildRevision(projectDir),
@@ -201,6 +209,39 @@ export async function finalizeApprovedBuild(projectDir: string, startedGeneratio
   });
   if (evidenced) await writeVerifiedPreviewZip(projectDir, resolved.rel);
   snapshotLastGood(projectDir);
+}
+
+async function recheckStaleBlueprintCompares(projectDir: string, revision: string, digest: string): Promise<void> {
+  const dir = path.join(projectDir, ".hitchhiker", "qa");
+  if (!existsSync(dir)) return;
+  const deps = compGateDepsFor(projectDir);
+  for (const name of readdirSync(dir).filter((entry) => /^blueprint-compare-.+\.json$/.test(entry))) {
+    let report: {
+      promptId?: string;
+      revision?: string;
+      outputDigest?: string;
+      checks?: Array<{ outputDigest?: string }>;
+    };
+    try {
+      report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as typeof report;
+    } catch {
+      continue;
+    }
+    if (report.revision !== revision) continue;
+    const stale =
+      report.outputDigest !== digest ||
+      (report.checks ?? []).some((check) => check.outputDigest !== undefined && check.outputDigest !== digest);
+    if (!stale) continue;
+    const promptId = typeof report.promptId === "string" && report.promptId !== ""
+      ? report.promptId
+      : name.replace(/^blueprint-compare-/, "").replace(/\.json$/, "");
+    await runCompGate(projectDir, promptId, null, {
+      log: () => undefined,
+      ...deps,
+    });
+    const queue = await loadQueue(projectDir);
+    if (queue?.pause !== undefined) return;
+  }
 }
 
 async function ensureOutputEntry(projectDir: string): Promise<void> {
