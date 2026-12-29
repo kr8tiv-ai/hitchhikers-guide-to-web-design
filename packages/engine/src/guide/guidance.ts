@@ -39,6 +39,11 @@ export function isModelInstruction(text: string): boolean {
   return INTERNAL_LINES.some((line) => lower.includes(line.toLowerCase()));
 }
 
+function internalLineHit(sentence: string): boolean {
+  const lower = sentence.toLowerCase();
+  return INTERNAL_LINES.some((line) => lower.includes(line.toLowerCase()));
+}
+
 function cutMarked(text: string, lines: readonly string[]): string {
   let next = text;
   for (const line of lines) {
@@ -86,7 +91,7 @@ export function dropInternalCopy(text: string, guidance: readonly string[]): str
     const key = norm(sentence);
     if (key === "") return false;
     if (wholes.has(key) || guideSentences.has(key)) return false;
-    return !isModelInstruction(sentence);
+    return !internalLineHit(sentence);
   });
   return kept.join(" ").replace(/\s+/g, " ").trim();
 }

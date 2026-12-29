@@ -299,6 +299,21 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
       await spawnOwnerTargetedEdit(projectDir, promptPath, "035");
     }
     const afterSnippet = readOutputSnippet(projectDir, current);
+    const before = (current.beforeSnippet ?? current.textSnippet).replace(/\s+/g, " ").trim();
+    const after = afterSnippet.replace(/\s+/g, " ").trim();
+    if (before !== "" && after === before) {
+      try {
+        restoreSnapshot(projectDir, { ...current, backupRef }, false);
+      } catch {
+        // The failed edit still reports even if restore misses a file.
+      }
+      return updateElementEdit(projectDir, current.id, {
+        status: "failed",
+        afterSnippet,
+        reason: "The selected content did not change.",
+        backupRef,
+      });
+    }
     if (readPendingTasteRule(projectDir) === null) {
       offerTasteRule(projectDir, {
         sectionId: current.sectionId === "" ? "page" : current.sectionId,
@@ -585,6 +600,11 @@ function readOutputSnippet(projectDir: string, record: ElementEditRecord): strin
       const id = record.selector.slice(1);
       const matched = new RegExp(`id=["']${escapeRegExp(id)}["'][^>]*>([^<]*)`, "i").exec(html);
       if (matched?.[1] !== undefined) return clip(matched[1], TEXT_CAP);
+    }
+    const tag = record.tagName.trim().toLowerCase();
+    if (/^[a-z][a-z0-9]*$/.test(tag)) {
+      const matched = new RegExp(`<${tag}\\b[^>]*>([^<]*)`, "i").exec(html);
+      if (matched?.[1] !== undefined) return clip(matched[1].replace(/\s+/g, " ").trim(), TEXT_CAP);
     }
     return clip(html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), TEXT_CAP);
   }

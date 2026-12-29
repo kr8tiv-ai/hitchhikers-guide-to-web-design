@@ -50,6 +50,7 @@ export interface PathProbe {
 export interface DeskPreflightReport {
   grokOk: boolean;
   probes: Array<{ name: PathProbeName; ok: boolean; detail: string }>;
+  grokAuth?: "signed-in" | "signed-out" | "unknown";
 }
 
 export interface ProbeOptions {
@@ -70,7 +71,12 @@ export function probePathTools(runner: CommandRunner, options: ProbeOptions = {}
   ];
   for (const tool of OPTIONAL_TOOLS) {
     const args = tool === "pdftotext" ? ["-v"] : ["--version"];
-    const ok = tool === "whisper" ? whisperFound(runner, env, args) : commandFound(runner.run(tool, args));
+    const ok =
+      tool === "whisper"
+        ? whisperFound(runner, env, args)
+        : tool === "playwright"
+          ? playwrightFound(runner, args)
+          : commandFound(runner.run(tool, args));
     probes.push({
       name: tool,
       ok,
@@ -79,6 +85,41 @@ export function probePathTools(runner: CommandRunner, options: ProbeOptions = {}
     });
   }
   return probes;
+}
+
+function playwrightFound(runner: CommandRunner, args: readonly string[]): boolean {
+  if (commandFound(runner.run("playwright", args))) return true;
+  for (const candidate of playwrightCandidates()) {
+    if (commandFound(runner.run(candidate, args))) return true;
+  }
+  return false;
+}
+
+function playwrightCandidates(): string[] {
+  const names = process.platform === "win32" ? ["playwright.cmd", "playwright"] : ["playwright"];
+  const found: string[] = [];
+  const seen = new Set<string>();
+  let dir = process.cwd();
+  for (let depth = 0; depth < 8; depth += 1) {
+    for (const name of names) {
+      const file = path.join(dir, "node_modules", ".bin", name);
+      if (seen.has(file)) continue;
+      seen.add(file);
+      found.push(file);
+    }
+    for (const pkg of ["app", "qa", "cli", "engine"]) {
+      for (const name of names) {
+        const file = path.join(dir, "packages", pkg, "node_modules", ".bin", name);
+        if (seen.has(file)) continue;
+        seen.add(file);
+        found.push(file);
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return found;
 }
 
 function whisperFound(runner: CommandRunner, env: NodeJS.ProcessEnv, args: readonly string[]): boolean {
@@ -99,12 +140,26 @@ function isExecutableFile(filePath: string): boolean {
 }
 
 /** Structured preflight for the desk. `grokOk` is the grok probe, not the other three. */
-export function deskPreflight(runner: CommandRunner): DeskPreflightReport {
-  const probes = probePathTools(runner);
+export function deskPreflight(runner: CommandRunner, options: ProbeOptions = {}): DeskPreflightReport {
+  const probes = probePathTools(runner, options);
+  const grokOk = probes.some((probe) => probe.name === "grok" && probe.ok);
   return {
-    grokOk: probes.some((probe) => probe.name === "grok" && probe.ok),
+    grokOk,
     probes: probes.map((probe) => ({ name: probe.name, ok: probe.ok, detail: probe.detail })),
+    ...(grokOk ? { grokAuth: probeGrokAuth(runner) } : {}),
   };
+}
+
+/** Signed-out is checked before signed-in, because "not signed in" contains "signed in". */
+function probeGrokAuth(runner: CommandRunner): "signed-in" | "signed-out" | "unknown" {
+  const help = runner.run("grok", ["--help"]);
+  const helpText = `${help.stdout}\n${help.stderr}`;
+  if (!helpText.includes("--auth-status")) return "unknown";
+  const status = runner.run("grok", ["--auth-status"]);
+  const text = `${status.stdout}\n${status.stderr}`;
+  if (/\bnot signed[- ]in\b|\bsigned[- ]out\b|\bnot logged[- ]in\b|\blogged[- ]out\b/i.test(text)) return "signed-out";
+  if (/\bsigned[- ]in\b|\blogged[- ]in\b/i.test(text)) return "signed-in";
+  return "unknown";
 }
 
 /** Spawn with shell off and stdin ignored. The timeout is 10 seconds unless HH_PROBE_TIMEOUT_MS is a positive integer. PATH comes from `env`. */

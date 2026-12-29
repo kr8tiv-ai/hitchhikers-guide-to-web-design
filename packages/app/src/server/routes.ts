@@ -77,6 +77,8 @@ import {
   planDraftInFlight,
   readBriefDesk,
   reviseSiteBrief,
+  applyContextCorrection,
+  siteOutputReady,
   PlanCoverageError,
   checkPlanCoverage,
   planCoverageMessage,
@@ -94,7 +96,6 @@ import {
   promoteDiscuss,
   recordAsset,
   recordDiscussNote,
-  syncAnswer,
   undoLast,
   type AnswerRecord,
   type GalleryEntry,
@@ -244,6 +245,7 @@ import {
   guidedPreviewFile,
   guidedSampleDir,
   isGuidedSampleProject,
+  readGuidedSampleState,
   markGuidedDescribeDone,
   rememberGuidedSampleReturn,
   seedGuidedSampleWorkspace,
@@ -1525,7 +1527,10 @@ async function handleProjectRoute(
       res.end();
       return;
     }
-    const location = pathname === "/api/project/new" ? "/?tour=1" : "/";
+    let location = pathname === "/api/project/new" ? "/?tour=1" : "/";
+    if (location === "/" && isGuidedSampleProject(result.projectDir) && readGuidedSampleState(result.projectDir)?.previewReady === true) {
+      location = "/approve";
+    }
     res.writeHead(303, { location });
     res.end();
     return;
@@ -3090,11 +3095,16 @@ async function handleApproveForm(
         return;
       }
       const brief = readBriefDesk(projectDir);
-      await deliverHtml(req, res, 422, renderApproveBrief(token, null, brief, "", projectDir), projectDir, token, false);
+      await deliverHtml(req, res, 422, renderApproveBrief(token, null, brief, error.message, projectDir), projectDir, token, false);
       return;
     }
     logDeskError(error);
     const message = error instanceof Error && error.message.trim() !== "" ? error.message : "The brief did not change.";
+    if (mime !== "application/json") {
+      const brief = readBriefDesk(projectDir);
+      await deliverHtml(req, res, 400, renderApproveBrief(token, null, brief, message, projectDir), projectDir, token, false);
+      return;
+    }
     sendJson(req, res, 400, { error: message });
   }
 }
@@ -4109,7 +4119,8 @@ function buildSession(
         : `<div class="hh-error" role="alert"><p>${escapeHtml(split.summary)}</p><p>Reload the desk. The map is a guide, and the question still works.</p><details class="hh-details"><summary>Details</summary><pre class="hh-details__pre">${escapeHtml(split.detail)}</pre></details></div>`;
   }
   const showPreflight =
-    preflight !== null && (firstRun || preflight.probes.some((probe) => probe.ok === false));
+    preflight !== null &&
+    (firstRun || preflight.probes.some((probe) => probe.ok === false) || preflight.grokAuth === "signed-out");
   const preflightHtml = showPreflight && preflight !== null ? `${renderPreflight(preflight)}\n` : "";
   const transcript = `${preflightHtml}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
   const renderedCard = renderCard(card);
@@ -4619,14 +4630,7 @@ async function handleContextPost(
         const text = (params.get("text") ?? "").trim();
         const found = loadDecisions(projectDir).find((row) => row.id === id);
         if (found === undefined || text === "") return;
-        await syncAnswer(projectDir, {
-          questionId: found.questionId,
-          text,
-          source: "answer",
-          supersedeId: id,
-          moveCursor: false,
-          summarize: false,
-        });
+        await applyContextCorrection(projectDir, id, text);
         return;
       }
       if (action === "discuss") {
@@ -5038,10 +5042,12 @@ function recordedLaunch(projectDir: string): { host: string; cost: string } {
 
 function launchCard(token: string, projectDir: string): string {
   if (projectDir.trim() === "") return "";
+  if (!siteOutputReady(projectDir)) return "";
   return renderLaunchCard({
     token,
     confirmed: readLaunchYes(projectDir),
     hosting: briefHostingText(projectDir),
+    previewHref: isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/",
   });
 }
 

@@ -1,5 +1,5 @@
 import type { Question } from "../tree.ts";
-import { pushbackFor } from "../pushback.ts";
+import { globalSoftSlice, pushbackFor } from "../pushback.ts";
 import { isBillingFailure } from "../ai/grok-failure.ts";
 import { ThinkTimeoutError, type think } from "../ai/think.ts";
 import { buildContextPacket, factsFromPacket, withContextPacket, type ContextPacket } from "../context/index.ts";
@@ -351,14 +351,8 @@ function citesMissing(sharper: string): boolean {
   return hasWord(line, "missing");
 }
 
-const GLOBAL_SOFT = ["it's fine", "whatever", "you decide", "idk", "something modern", "make it pop"] as const;
-
 function globalSoft(text: string): boolean {
-  const lower = text.toLowerCase();
-  for (const phrase of GLOBAL_SOFT) {
-    if (lower.indexOf(phrase) !== -1) return true;
-  }
-  return false;
+  return globalSoftSlice(text) !== null;
 }
 
 function historyLines(history: readonly FollowHistory[] | undefined): string[] {

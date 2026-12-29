@@ -50,7 +50,7 @@ test("the deterministic brief for a duplicated follow-up is complete sentences",
   }
 });
 
-test("a shortened brief field ends on a sentence", () => {
+test("a shortened brief field keeps the spoken words", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-follow-cut-"));
   mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
   const runOn = `${Array.from({ length: 80 }, (_, index) => `word${index}`).join(" ")}.`;
@@ -66,8 +66,9 @@ test("a shortened brief field ends on a sentence", () => {
   try {
     const action = deterministicBrief(loadFacts(dir), "en").action;
     assert.ok(action.length < runOn.length);
-    assert.match(action, /[.?;]$/);
-    assert.equal(/word\d+$/.test(action), false);
+    assert.notEqual(action, "The field is not stated yet.");
+    assert.match(action, /word0/);
+    assert.equal(action.trim() === "", false);
   } finally {
     removeTempDir(dir);
   }

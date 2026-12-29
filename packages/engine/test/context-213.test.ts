@@ -226,7 +226,8 @@ test("each write kind lands in the context files", async () => {
     });
     assert.equal(asset?.source, "upload");
     assert.equal(loadAssets(dir)[0]?.role, "logo");
-    assert.match(readFileSync(path.join(dir, ".hitchhiker", "PROJECT.md"), "utf8"), /no prior site/);
+    assert.match(readFileSync(path.join(dir, ".hitchhiker", "DECISIONS.md"), "utf8"), /no prior site/);
+    assert.equal(readFileSync(path.join(dir, ".hitchhiker", "PROJECT.md"), "utf8").includes("no prior site"), false);
     assert.equal(loadDecisions(dir).some((row) => row.source === "skip"), true);
   } finally {
     removeTempDir(dir);

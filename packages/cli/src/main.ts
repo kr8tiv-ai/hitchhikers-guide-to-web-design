@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadState, packagedModule, saveState, type GuideState } from "@hitchhiker/engine";
+import { loadState, packagedModule, readBuildRevision, saveState, type GuideState } from "@hitchhiker/engine";
 import { isPortableResume, runResumeFile, runSave } from "./commands/project-file.ts";
 import { runAssetsCommand } from "./commands/assets.ts";
 import { runImagineCommand } from "./commands/imagine.ts";
@@ -253,6 +253,100 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+interface SavedCheck {
+  id: string;
+  status: "PASS" | "FIX" | "BLOCKER";
+  reason: string;
+}
+
+/** Same saved files the quality checks page reads. Missing only when neither applies. */
+function loadSavedQaReport(project: string): QaReportInput | null {
+  const checks = [...readLegacyChecks(project), ...readDesignChecks(project)];
+  if (checks.length === 0) return null;
+  const failed = checks.filter((item) => item.status !== "PASS");
+  if (failed.length === 0) {
+    const passed = ["Saved quality checks passed."];
+    return {
+      phone: { status: "PASS", reasons: passed },
+      a11y: { status: "PASS", notes: passed },
+      weight: { status: "PASS", reasons: passed },
+      juryStatus: "PASS",
+      juryTotal: 0,
+    };
+  }
+  const reasons = failed.map((item) => item.reason);
+  const a11y = failed.filter((item) => /a11y|accessib/i.test(item.id)).map((item) => item.reason);
+  const weight = failed.filter((item) => /speed|weight|font/i.test(item.id)).map((item) => item.reason);
+  return {
+    phone: { status: "BLOCKER", reasons },
+    a11y: a11y.length === 0 ? { status: "PASS", notes: ["No accessibility failure was saved."] } : { status: "BLOCKER", notes: a11y },
+    weight: weight.length === 0 ? { status: "PASS", reasons: ["No weight failure was saved."] } : { status: "BLOCKER", reasons: weight },
+    juryStatus: "FAIL",
+    juryTotal: 0,
+  };
+}
+
+function readLegacyChecks(project: string): SavedCheck[] {
+  const file = path.join(project, ".hitchhiker", "qa", "GATES.json");
+  const value = readJson(file);
+  if (!isRecord(value) || !Array.isArray(value.results)) return [];
+  const head = typeof value.head === "string" ? value.head.trim() : "";
+  const current = currentHeads(project);
+  if (head !== "" && current.size > 0 && !current.has(head)) return [];
+  const checks: SavedCheck[] = [];
+  for (const item of value.results) {
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.reason !== "string") continue;
+    if (item.status !== "PASS" && item.status !== "FIX" && item.status !== "BLOCKER") continue;
+    const reason = item.reason.replace(/\s+/g, " ").trim();
+    if (reason === "") continue;
+    checks.push({ id: item.id, status: item.status, reason });
+  }
+  return checks;
+}
+
+function readDesignChecks(project: string): SavedCheck[] {
+  const value = readJson(path.join(project, ".hitchhiker", "qa", "SITE-DESIGN-GATES.json"));
+  if (!isRecord(value) || !Array.isArray(value.checks)) return [];
+  const checks: SavedCheck[] = [];
+  for (const item of value.checks) {
+    if (!isRecord(item) || typeof item.id !== "string") continue;
+    const status = item.status === "pass" ? "PASS" : item.status === "pending" ? "FIX" : item.status === "fail" ? (item.level === "warn" ? "FIX" : "BLOCKER") : null;
+    if (status === null) continue;
+    const reason = typeof item.reason === "string" && item.reason.trim() !== "" ? item.reason.replace(/\s+/g, " ").trim() : status === "PASS" ? "This check passed." : "This check needs a look.";
+    checks.push({ id: item.id, status, reason });
+  }
+  return checks;
+}
+
+function currentHeads(project: string): Set<string> {
+  const heads = new Set<string>();
+  const built = readBuildRevision(project).built.trim();
+  if (built !== "") heads.add(built);
+  try {
+    const head = readFileSync(path.join(project, ".git", "HEAD"), "utf8").trim();
+    if (/^[0-9a-f]{7,40}$/i.test(head)) heads.add(head);
+    else {
+      const ref = /^ref:\s*(.+)$/.exec(head)?.[1]?.trim() ?? "";
+      if (ref !== "" && !ref.includes("..")) {
+        const resolved = readFileSync(path.join(project, ".git", ref), "utf8").trim();
+        if (resolved !== "") heads.add(resolved);
+      }
+    }
+  } catch {
+    // A folder with no git history still shows a saved report.
+  }
+  return heads;
+}
+
+function readJson(file: string): unknown {
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 function blockedReport(): QaReportInput {
   const reason = "No gate results were supplied.";
   return {
@@ -332,7 +426,7 @@ async function runMostlyHarmless(
   project: string,
   deps: RunQaDeps,
 ): Promise<{ exitCode: number; stdout: string }> {
-  const input = deps.report === undefined ? blockedReport() : await deps.report(project);
+  const input = deps.report === undefined ? (loadSavedQaReport(project) ?? blockedReport()) : await deps.report(project);
   const render = deps.render === undefined ? await loadRender() : deps.render;
   const markdown = await render(input);
   const asked =

@@ -16,7 +16,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "desk",
     title: "The desk",
-    body: "This cream page is the interview. One question sits in the card. The rust rule on the left is the Don't Panic mark. Answer, Suggest for me, or Skip. Nothing else is required to begin.",
+    body: "This page is the interview. One question sits in the card. The mark on the left is DON'T PANIC. Answer, Suggest for me, or Skip. Nothing else is required to begin.",
     target: "question",
   },
   {

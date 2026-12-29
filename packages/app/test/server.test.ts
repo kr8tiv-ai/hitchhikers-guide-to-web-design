@@ -627,7 +627,7 @@ test("a missing queue file renders the empty state and pause creates nothing", a
     const page = await fetch(new URL("/hh-dashboard", handle.url));
     const html = await page.text();
     assert.equal(page.status, 200);
-    assert.match(html, /No queue yet\. The plan lands here after you approve the prompts\./);
+    assert.match(html, /There is no build queue yet\. The plan appears here after a yes\./);
     assert.equal(html.includes("No drive queued."), false);
     assert.equal(html.includes("xAI's agent dashboard"), false);
     assert.match(html, /The drive has not been planned\./);

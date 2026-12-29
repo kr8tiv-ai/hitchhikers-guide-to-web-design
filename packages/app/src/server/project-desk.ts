@@ -358,8 +358,9 @@ function isPrefer(value: string | null): value is RestorePrefer {
  * An absolute sourceDir that exists becomes the session root.
  * A missing absolute sourceDir asks where to relocate. It is never written
  * into the project that is already open.
- * A relative sourceDir (the towel sample uses ".") still loads into an empty
- * desk folder, which has no name and no brief of its own.
+ * A relative sourceDir is resolved from the sample file. An empty desk loads
+ * it in place. Any other open project gets a new folder, so the sample opens
+ * without writing into the project that is already open.
  */
 function usableSourceDir(sourceDir: string): string | null {
   if (!path.isAbsolute(sourceDir)) return null;
@@ -513,7 +514,12 @@ async function openProjectFile(
   }
 
   const recordedAbsolute = path.isAbsolute(file.sourceDir);
-  if (!recordedAbsolute && isInsideDeskRepo(input.projectDir) && form.get("relocate") !== "1") {
+  if (!recordedAbsolute && form.get("relocate") !== "1") {
+    if (projectIsEmptyShell(input.projectDir)) {
+      await restoreProject(target, { projectDir: input.projectDir, prefer: prefer ?? "file" });
+      await ensureDisplayName(input.projectDir, file.projectName);
+      return { type: "switch", projectDir: input.projectDir };
+    }
     const dest = defaultProjectDir(file.projectName || "Opened site", sitesRoot());
     if (isInsideDeskRepo(dest)) return { type: "redirect", location: "/?open-error=repo" };
     await mkdir(dest, { recursive: true });
@@ -521,11 +527,6 @@ async function openProjectFile(
     await ensureDisplayName(dest, file.projectName);
     await rememberOpened(indexHome(input.projectDir), resolved, file, dest);
     return { type: "switch", projectDir: dest };
-  }
-  if (!recordedAbsolute && projectIsEmptyShell(input.projectDir) && form.get("relocate") !== "1") {
-    await restoreProject(target, { projectDir: input.projectDir, prefer: prefer ?? "file" });
-    await ensureDisplayName(input.projectDir, file.projectName);
-    return { type: "switch", projectDir: input.projectDir };
   }
 
   const offer = offeredRelocateDir(path.dirname(resolved), input.projectDir);

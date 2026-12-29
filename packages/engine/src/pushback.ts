@@ -26,14 +26,74 @@ const GLOBAL_SOFT_PHRASES: readonly string[] = [
  */
 export function pushbackFor(question: Question, text: string): string | null {
   const inspected = text.slice(0, INSPECT_CHARS);
-  const phrases = [...(question.pushbackIf ?? []), ...GLOBAL_SOFT_PHRASES];
-  for (const phrase of phrases) {
+  for (const phrase of question.pushbackIf ?? []) {
     const quoted = matchedSlice(inspected, phrase);
     if (quoted !== null) {
       return `You wrote "${quoted}". What is one concrete detail the site should use?`;
     }
   }
+  const global = globalSoftSlice(inspected);
+  if (global !== null) {
+    return `You wrote "${global}". What is one concrete detail the site should use?`;
+  }
   return null;
+}
+
+/**
+ * A global soft phrase counts only when it is the substance of the answer.
+ * "whatever" inside "privacy in terms or whatever else" is filler, not the answer.
+ */
+export function globalSoftSlice(text: string): string | null {
+  const inspected = text.slice(0, INSPECT_CHARS);
+  for (const phrase of GLOBAL_SOFT_PHRASES) {
+    const quoted = matchedSlice(inspected, phrase);
+    if (quoted === null) continue;
+    if (softPhraseIsTheAnswer(inspected, phrase)) return quoted;
+  }
+  return null;
+}
+
+const SOFT_FILLER = new Set([
+  "a",
+  "an",
+  "and",
+  "could",
+  "do",
+  "for",
+  "i",
+  "it",
+  "its",
+  "it's",
+  "just",
+  "later",
+  "me",
+  "now",
+  "of",
+  "please",
+  "really",
+  "the",
+  "to",
+  "uh",
+  "um",
+  "we",
+  "well",
+  "you",
+]);
+
+function softPhraseIsTheAnswer(text: string, phrase: string): boolean {
+  const normalized = text
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[.?!,"]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const needle = phrase.trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  const at = normalized.indexOf(needle);
+  if (at < 0) return false;
+  const before = normalized.slice(0, at).trim();
+  if (before === "") return true;
+  const words = before.split(" ").filter((word) => word !== "");
+  return words.every((word) => SOFT_FILLER.has(word) || /^(.)\1{3,}$/.test(word));
 }
 
 /**

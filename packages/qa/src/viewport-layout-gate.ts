@@ -235,7 +235,7 @@ async function measureLayout(page: Page, viewport: LayoutGateViewport): Promise<
   await page.evaluate((factor) => {
     const view = globalThis as unknown as GateView;
     view.document.documentElement.style.fontSize = `${factor * 100}%`;
-    view.document.documentElement.style.zoom = String(factor);
+    view.document.documentElement.style.zoom = "";
   }, TEXT_ZOOM_FACTOR);
   const zoom = await page.evaluate((overlapMin) => {
     const view = globalThis as unknown as GateView;
@@ -310,6 +310,11 @@ async function measureLayout(page: Page, viewport: LayoutGateViewport): Promise<
       overlap,
     };
   }, OVERLAP_MIN_PX);
+  await page.evaluate(() => {
+    const view = globalThis as unknown as GateView;
+    view.document.documentElement.style.fontSize = "";
+    view.document.documentElement.style.zoom = "";
+  });
 
   void viewport;
   return {

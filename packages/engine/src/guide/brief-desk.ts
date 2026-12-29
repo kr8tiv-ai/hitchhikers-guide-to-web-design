@@ -2,18 +2,22 @@
  * One path from a finished interview to the Site Brief and the build.
  * The desk and `hh brief` both call this. The model work stays inside briefLoop.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GrokMissingError } from "../ai/grok-cli.ts";
 import { BILLING_TOP_UP, isBillingFailure } from "../ai/grok-failure.ts";
 import type { think } from "../ai/think.ts";
 import { loadDecisions, syncAnswer } from "../context/index.ts";
 import { writeRevisitId } from "../interview.ts";
+import { interviewTreeFile } from "../packaged-dir.ts";
 import { loadState, saveState, type GuideState } from "../state.ts";
+import { loadTree } from "../tree.ts";
 import {
   BRIEF_ANSWER_IDS,
   BRIEF_HEADINGS,
+  BRIEF_SOURCES,
   briefLoop,
+  deterministicBrief,
   isApproval,
   recordedField,
   renderSiteBrief,
@@ -157,6 +161,126 @@ function writePending(projectDir: string, file: PendingFile): void {
   writeFileSync(pendingPath(projectDir), `${JSON.stringify(file)}\n`, "utf8");
 }
 
+/**
+ * A superseded decision that is still copied into the draft is stale.
+ * The live answer replaces that field so a reopened project shows the correction.
+ */
+function reconcileDraft(projectDir: string, draft: SiteBrief): SiteBrief {
+  const facts = loadFacts(projectDir);
+  const decisions = loadDecisions(projectDir);
+  const next = { ...draft };
+  let changed = false;
+  for (const key of BRIEF_KEYS) {
+    const ids = new Set(BRIEF_SOURCES[key]);
+    const superseded = decisions.filter((row) => ids.has(row.questionId) && row.supersededBy !== "");
+    if (superseded.length === 0) continue;
+    const live = recordedField(key, facts).text.trim();
+    const field = next[key];
+    const stale = superseded.some((row) => {
+      const old = row.text.trim();
+      return old !== "" && field.includes(old) && (live === "" || !field.includes(live));
+    });
+    if (!stale || live === "") continue;
+    next[key] = live;
+    changed = true;
+  }
+  if (changed) {
+    const pending = readPending(projectDir);
+    writePending(projectDir, { ...pending, draft: next });
+    const briefFile = path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md");
+    if (existsSync(briefFile) || pending.draft !== null) {
+      mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+      writeFileSync(briefFile, renderSiteBrief(next), "utf8");
+    }
+  }
+  return next;
+}
+
+function ownerAnswerOnly(questionId: string, text: string): string {
+  const trimmed = text.trim();
+  let ask = "";
+  try {
+    ask = loadTree(interviewTreeFile()).find((question) => question.id === questionId)?.ask.trim() ?? "";
+  } catch {
+    ask = "";
+  }
+  if (ask !== "" && trimmed.toLowerCase().startsWith(ask.toLowerCase())) {
+    const rest = trimmed.slice(ask.length).trim();
+    if (rest !== "") return rest;
+  }
+  return trimmed;
+}
+
+function replaceInterviewAnswer(projectDir: string, questionId: string, text: string): void {
+  const file = path.join(projectDir, ".hitchhiker", "interview.json");
+  let record: Record<string, unknown> = { version: 1, answers: [], cursor: 0, pushedIds: [] };
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      record = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // A missing interview file is created with this answer.
+  }
+  const answers = Array.isArray(record.answers) ? [...record.answers] : [];
+  let found = false;
+  const next = answers.map((row) => {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) return row;
+    const item = row as Record<string, unknown>;
+    if (item.id !== questionId) return row;
+    found = true;
+    return { ...item, value: text, status: typeof item.status === "string" && item.status !== "" ? item.status : "ANSWERED" };
+  });
+  if (!found) next.push({ id: questionId, status: "ANSWERED", value: text });
+  record.answers = next;
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+}
+
+function replacePromptText(projectDir: string, previous: string, answer: string): void {
+  if (previous === "" || previous === answer) return;
+  const dir = path.join(projectDir, ".hitchhiker", "prompts");
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".md")) continue;
+    const file = path.join(dir, name);
+    const body = readFileSync(file, "utf8");
+    if (!body.includes(previous)) continue;
+    writeFileSync(file, body.split(previous).join(answer), "utf8");
+  }
+}
+
+/**
+ * Save a Context correction as the current answer.
+ * The interview, the displayed brief, and SITE-BRIEF.md all move together.
+ * The previous decision stays in DECISIONS.md.
+ */
+export async function applyContextCorrection(projectDir: string, decisionId: string, text: string): Promise<void> {
+  const found = loadDecisions(projectDir).find((row) => row.id === decisionId);
+  if (found === undefined) return;
+  const answer = ownerAnswerOnly(found.questionId, text);
+  if (answer === "") return;
+  replaceInterviewAnswer(projectDir, found.questionId, answer);
+  await syncAnswer(projectDir, {
+    questionId: found.questionId,
+    text: answer,
+    source: "answer",
+    supersedeId: found.id,
+    moveCursor: false,
+    summarize: false,
+  });
+  const brief = deterministicBrief(loadFacts(projectDir), "en");
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"), renderSiteBrief(brief), "utf8");
+  const pending = readPending(projectDir);
+  writePending(projectDir, {
+    ...pending,
+    status: pending.status === "idle" && pending.draft === null ? "pending" : pending.status,
+    draft: brief,
+  });
+  replacePromptText(projectDir, found.text.trim(), answer);
+}
+
 function sourcesFor(projectDir: string, draft: SiteBrief | null): BriefSource[] {
   const facts = loadFacts(projectDir);
   return BRIEF_KEYS.map((key) => {
@@ -180,15 +304,16 @@ export function readBriefDesk(projectDir: string): BriefDeskView {
   if (jobs.has(key) && status !== "pending" && status !== "approved" && status !== "revising") status = "drafting";
   const state = loadState(projectDir);
   const hidden = repoGuidanceLines();
-  const sources = sourcesFor(projectDir, pending.draft).map((source) => ({
+  const draft = pending.draft === null ? null : reconcileDraft(projectDir, pending.draft);
+  const sources = sourcesFor(projectDir, draft).map((source) => ({
     ...source,
     answer: dropInternalCopy(source.answer, hidden),
     text: dropInternalCopy(source.text, hidden),
   }));
   return {
     status,
-    draft: pending.draft,
-    markdown: pending.draft === null ? "" : dropInternalCopy(renderSiteBrief(pending.draft), hidden),
+    draft,
+    markdown: draft === null ? "" : dropInternalCopy(renderSiteBrief(draft), hidden),
     sources,
     buildStarted: buildHasStarted(projectDir, state?.nextAction ?? ""),
     planApproved: pending.planApproved === true,
@@ -220,7 +345,14 @@ async function runDraft(projectDir: string, thinkFn: typeof think, priorError: s
     });
     return readBriefDesk(projectDir);
   } catch (error) {
-    writePending(projectDir, { status: "idle", draft: null, buildStarted: false, error: "", fallback: false });
+    const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The brief draft stopped early.";
+    writePending(projectDir, {
+      status: "idle",
+      draft: null,
+      buildStarted: false,
+      error: message,
+      fallback: false,
+    });
     throw error;
   }
 }
@@ -242,7 +374,7 @@ export function draftSiteBrief(
     status: "drafting",
     draft: current.draft,
     buildStarted: current.buildStarted,
-    error: "",
+    error: priorError,
     fallback: current.fallback,
   });
   const job = runDraft(projectDir, thinkFn, priorError);

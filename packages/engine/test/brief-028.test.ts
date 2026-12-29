@@ -12,7 +12,6 @@ import { syncAnswer } from "../src/context/index.ts";
 import { draftSiteBrief, readBriefDesk } from "../src/guide/brief-desk.ts";
 import {
   BRIEF_ANSWER_IDS,
-  BRIEF_DRAFT_ERROR,
   BRIEF_DRAFT_MAX_TURNS,
   BRIEF_SOURCES,
   deterministicBrief,
@@ -194,7 +193,7 @@ test("max turns retries once, then keeps the recorded fields and an honest error
     const desk = await draftSiteBrief(dir, think as never);
     assert.equal(calls, 2);
     assert.equal(desk.status, "pending");
-    assert.equal(desk.error, BRIEF_DRAFT_ERROR);
+    assert.match(desk.error, /max turns reached/);
     assert.match(desk.error, /Retry/);
     assert.equal(desk.error.includes("!"), false);
     const draft = desk.draft;
@@ -205,7 +204,7 @@ test("max turns retries once, then keeps the recorded fields and an honest error
     assert.match(draft.features, /contact form/);
     for (const key of BRIEF_KEYS) assert.equal(draft[key].trim() === "", false, key);
     const again = readBriefDesk(dir);
-    assert.equal(again.error, BRIEF_DRAFT_ERROR);
+    assert.match(again.error, /max turns reached/);
     assert.match(again.draft?.goal ?? "", /private tour/);
   } finally {
     removeTempDir(dir);

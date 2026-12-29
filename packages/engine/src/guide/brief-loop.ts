@@ -234,7 +234,19 @@ async function draftOrFallback(
   }
   if (priorError.trim() !== "") return { brief: routeLimits(recorded, facts), error: retryFailure(second.reason), fallback: true };
   if (first.rejected || second.rejected) return { brief: routeLimits(recorded, facts), error: rejectedDraftCopy(second.reason), fallback: true };
-  return { brief: routeLimits(recorded, facts), error: BRIEF_DRAFT_ERROR, fallback: true };
+  return { brief: routeLimits(recorded, facts), error: draftFailureCopy(second.reason || first.reason), fallback: true };
+}
+
+const SIGNED_OUT_DRAFT =
+  "Grok is not signed in. Run grok login in a terminal, then use Retry.";
+
+function draftFailureCopy(reason: string): string {
+  const detail = reason.replace(/\s+/g, " ").trim();
+  if (/not signed in|signed out|not logged in|grok login|unauthorized|\b401\b/i.test(detail)) {
+    return `${SIGNED_OUT_DRAFT} These fields stay filled from the interview.`;
+  }
+  if (detail === "") return BRIEF_DRAFT_ERROR;
+  return `The brief draft stopped early. ${detail.slice(0, 280)} These fields stay filled from the interview. Use Retry to ask again.`;
 }
 
 function rejectedDraftCopy(reason: string): string {
@@ -247,9 +259,12 @@ function joinPrior(prior: string, reason: string): string {
 }
 
 function retryFailure(reason: string): string {
+  const detail = stripUnsafe(reason).replace(/\s+/g, " ").trim();
+  if (/not signed in|signed out|not logged in|grok login|unauthorized|\b401\b/i.test(detail)) {
+    return `${SIGNED_OUT_DRAFT} These fields stay filled from the interview.`;
+  }
   const when = new Date().toISOString();
-  const detail = stripUnsafe(reason).replace(/\s+/g, " ").trim().slice(0, 280);
-  const what = detail === "" ? "The draft did not pass." : detail;
+  const what = detail === "" ? "The draft did not pass." : detail.slice(0, 280);
   return `The brief draft failed again at ${when}. ${what} Use Retry to ask again.`;
 }
 
@@ -812,7 +827,8 @@ function droppedFragment(before: string, after: string): string {
   if (/[.?;]$/.test(next)) return next;
   const end = Math.max(next.lastIndexOf("."), next.lastIndexOf("?"), next.lastIndexOf(";"));
   if (end >= 0) return next.slice(0, end + 1).trim();
-  return "";
+  // Spoken answers often have no sentence mark. Keep the shortened text.
+  return next;
 }
 
 /**

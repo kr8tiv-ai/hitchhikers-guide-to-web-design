@@ -9,6 +9,7 @@ import path from "node:path";
 import { replaceViaTemp, withStateLock } from "../lock.ts";
 import { readUtf8Cached } from "../text-cache.ts";
 import { loadState, saveState } from "../state.ts";
+import { readProjectDisplayName } from "../project-file/display-name.ts";
 import {
   ANSWER_SOURCES,
   type AssetRecord,
@@ -22,10 +23,8 @@ const PROJECT_HEADINGS = ["Who", "What", "Audience", "Goals", "Constraints"] as 
 type ProjectHeading = (typeof PROJECT_HEADINGS)[number];
 
 const PROJECT_FIELDS: Record<string, ProjectHeading> = {
-  "DP-0.1": "Audience",
-  "DP-0.2": "What",
-  "DP-0.3": "Who",
-  "DP-2.1": "Goals",
+  "DP-2.1": "What",
+  "DP-2.2": "Goals",
   "DP-2.6": "Audience",
 };
 
@@ -224,12 +223,6 @@ function replaceSection(markdown: string, heading: string, body: string): string
 function projectTouch(questionId: string, text: string, markdown: string): string {
   const mapped = PROJECT_FIELDS[questionId];
   if (mapped !== undefined) {
-    if (questionId === "DP-2.6" || questionId === "DP-0.2") {
-      const current = headingBodies(markdown).get(mapped) ?? "";
-      if (current.includes(text)) return markdown;
-      const combined = current.trim() === "" ? text : `${current.trim()}\n${text}`;
-      return replaceSection(markdown, mapped, combined);
-    }
     return replaceSection(markdown, mapped, text);
   }
   if (!CONSTRAINT_IDS.has(questionId)) return markdown;
@@ -515,6 +508,14 @@ function phaseOf(projectDir: string, given: string | undefined): string {
   return loadState(projectDir)?.phase ?? "";
 }
 
+function withProjectName(projectDir: string, markdown: string): string {
+  const name = readProjectDisplayName(projectDir)?.trim() ?? "";
+  if (name === "") return markdown;
+  const current = headingBodies(markdown).get("Who") ?? "";
+  if (current.trim() === name) return markdown;
+  return replaceSection(markdown, "Who", name);
+}
+
 export async function recordFact(projectDir: string, input: FactInput): Promise<DecisionRecord | null> {
   let created: DecisionRecord | null = null;
   const phase = phaseOf(projectDir, input.phase);
@@ -523,7 +524,7 @@ export async function recordFact(projectDir: string, input: FactInput): Promise<
     if (created === null) return;
     memory.decisionsDirty = true;
     if (ANSWER_SOURCES.has(input.source)) {
-      const next = projectTouch(input.questionId, input.text.trim(), memory.project);
+      const next = withProjectName(projectDir, projectTouch(input.questionId, input.text.trim(), memory.project));
       if (next !== memory.project) {
         memory.project = next;
         memory.projectDirty = true;
@@ -549,6 +550,11 @@ export async function recordFacts(projectDir: string, inputs: readonly FactInput
           memory.projectDirty = true;
         }
       }
+    }
+    const named = withProjectName(projectDir, memory.project);
+    if (named !== memory.project) {
+      memory.project = named;
+      memory.projectDirty = true;
     }
   });
   return created;

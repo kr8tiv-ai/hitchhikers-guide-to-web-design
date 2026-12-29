@@ -17,7 +17,7 @@ import {
 export { families, familiesForLevel, weightCeiling };
 export type { MotionFamily };
 
-const BANNED = "Magnetic buttons are banned.";
+const BANNED = "Buttons stay still. They do not follow the pointer.";
 
 function hostLabel(url: string): string {
   try {

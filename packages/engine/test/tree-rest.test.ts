@@ -114,15 +114,15 @@ test("the tree lists every v2 id from DP-0.1 through DP-9.5 once, including DP-0
   assert.deepEqual(modules.limits, [...LIMITS]);
 });
 
-test("DP-6.1 names the eight tools and says magnetic buttons are banned", () => {
+test("DP-6.1 names the eight tools in plain language", () => {
   const question = byId(loadTree(treeFile), "DP-6.1");
   const suggest = question.suggest ?? "";
   for (const tool of TOOLS) {
     assert.ok(suggest.includes(tool), tool);
   }
-  assert.ok(suggest.includes("Magnetic buttons are banned."));
-  assert.match(question.why, /Magnetic buttons are banned, not offered/);
-  assert.match(question.why, /A1 through H3/);
+  assert.equal(suggest.includes("Magnetic buttons are banned."), false);
+  assert.doesNotMatch(question.why, /Magnetic buttons are banned, not offered/);
+  assert.doesNotMatch(question.why, /A1 through H3/);
   const blob = `${question.ask}\n${question.why}\n${suggest}`;
   assert.doesNotMatch(blob, /MIT fallback|fallback motion|instead of GSAP|instead of Theatre/i);
   assert.equal(question.ask.includes("!"), false);
