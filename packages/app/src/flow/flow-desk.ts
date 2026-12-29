@@ -34,6 +34,7 @@ import {
   readApprovedPreview,
   readBriefDesk,
   readBuildRun,
+  readChatBuildProgress,
   readFlow,
   readFlowBuildJob,
   readLogoIdeas,
@@ -194,7 +195,11 @@ export function openSections(projectDir: string): string {
     job?.error ||
     (run?.status === "failed" ? run.reason : "") ||
     (started && brief.error !== "" && !siteOutputReady(projectDir) ? brief.error : "");
-  const line = buildProgressLine(run, brief.buildStarted, error, siteOutputReady(projectDir));
+  const busy = run?.status === "running" || run?.status === "queued";
+  const failed = error !== "" || run?.status === "failed" || run?.status === "interrupted";
+  const unfinished = brief.buildStarted && run?.status !== "passed";
+  const siteReady = siteOutputReady(projectDir) && !busy && !failed && !unfinished;
+  const line = buildProgressLine(projectDir, run, brief.buildStarted, error, siteReady);
   const transitionPending = state.awaitingTransition && videoWanted(answers) && flowImaginePending(projectDir);
   return withFlowNotice(
     projectDir,
@@ -204,7 +209,7 @@ export function openSections(projectDir: string): string {
       error,
       run?.promptId || (job?.jobId && job.jobId !== "build" ? job.jobId : ""),
       line,
-      siteOutputReady(projectDir),
+      siteReady,
       projectDir,
       transitionPending,
       siteNeedsRebuild(projectDir).needed,
@@ -213,12 +218,17 @@ export function openSections(projectDir: string): string {
 }
 
 function buildProgressLine(
+  projectDir: string,
   run: ReturnType<typeof readBuildRun>,
   buildStarted: boolean,
   error: string,
   siteReady: boolean,
 ): string {
   if (siteReady || error !== "") return "";
+  const chat = readChatBuildProgress(projectDir);
+  if (chat !== null && chat.line.trim() !== "" && (run === null || run.status === "running" || run.status === "queued")) {
+    return chat.line;
+  }
   if (run !== null && run.status !== "failed") {
     const detail = run.lastLines.at(-1)?.trim() ?? "";
     const head = run.status === "running" || run.status === "queued" ? "Building" : run.status;

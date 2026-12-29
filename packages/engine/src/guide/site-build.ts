@@ -40,21 +40,27 @@ import {
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
 import { approvedRendererBlock } from "./approved-build-inputs.ts";
 import {
-  CHAT_TURN_CAP,
+  CHAT_LAYOUT_TOOLS,
+  afterChatBuildStep,
   chatBuildStepTitle,
   chatCloseFindings,
+  chatContinuationText,
   chatPlanRequirements,
   chatPromptEffort,
   chatPromptImages,
   chatRepairPromptPath,
   chatSiteBuildActive,
+  chatTurnCap,
   downscaleChatImage,
+  finishChatSiteBuild,
   noteChatBuildProgress,
   planChatSiteBuild,
   prepareChatSiteBuild,
+  refreshChatBuildPrompts,
   writeChatDesignTokens,
   writeChatRepairPrompt,
 } from "./chat-site-build.ts";
+import { prepareChatSectionMedia } from "./chat-section-media.ts";
 import { readFlowBuildJob, writeFlowBuildJob } from "./approved-build-inputs.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
@@ -191,6 +197,7 @@ const SKIP_DIRS = new Set([
   ".svelte-kit",
   ".vercel",
   ".output",
+  ".pnpm-store",
   "dist",
 ]);
 const LINE_CAP = 6;
@@ -599,7 +606,9 @@ export function buildSpawnArgs(
     "--effort",
     effort,
     ...(options?.maxTurns !== undefined && options.maxTurns > 0 ? ["--max-turns", String(options.maxTurns)] : []),
-    ...(chat ? ["--deny", "WebSearch(*)", "--deny", "WebFetch(*)"] : []),
+    ...(chat
+      ? ["--tools", CHAT_LAYOUT_TOOLS, "--deny", "Bash(*)", "--deny", "WebSearch(*)", "--deny", "WebFetch(*)"]
+      : []),
     ...buildConfinementArgs(cwd),
   ];
 }
@@ -1025,6 +1034,8 @@ export async function draftBriefPlan(projectDir: string, briefMarkdown: string):
     const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
     refreshBuildInputs(projectDir, briefMarkdown, briefAnswers(projectDir));
     writeChatDesignTokens(projectDir);
+    await prepareChatSectionMedia(projectDir, isLiveBuildRunner(projectDir));
+    refreshChatBuildPrompts(projectDir, briefMarkdown);
     writeVisualTruth(projectDir);
     return ids;
   }
@@ -1091,6 +1102,8 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
     const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
     refreshBuildInputs(projectDir, briefMarkdown, answers);
     writeChatDesignTokens(projectDir);
+    await prepareChatSectionMedia(projectDir, isLiveBuildRunner(projectDir));
+    refreshChatBuildPrompts(projectDir, briefMarkdown);
     writeVisualTruth(projectDir);
     await writeSweepArtifacts(projectDir, briefMarkdown);
     await replaceBuildQueue(projectDir, ids);
@@ -1521,7 +1534,7 @@ async function spawnPrompt(
         effort,
         images,
         chat,
-        ...(chat ? { maxTurns: CHAT_TURN_CAP } : {}),
+        ...(chat ? { maxTurns: chatTurnCap(projectDir, promptId) } : {}),
       }),
       cwd: projectDir,
       promptId,
@@ -1652,7 +1665,7 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
         stderr: attempt.result.stderr,
         log,
         code: attempt.result.code,
-        turnCap: null,
+        turnCap: chatSiteBuildActive(projectDir) ? chatTurnCap(projectDir, next.id) : null,
       });
       const kind = classifyGrokFailure({
         stdout: attempt.result.stdout,
@@ -1706,6 +1719,12 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
           const gate = buildGates.get(key);
           if (gate !== undefined) await gate({ projectDir, promptId: next.id, files: attempt.files });
           enforcePromptClose(projectDir, next.id, attempt.files);
+          if (chatSiteBuildActive(projectDir)) {
+            afterChatBuildStep(projectDir, next.id);
+            const queueNow = await loadBuildQueue(projectDir);
+            const remaining = queueNow?.items.filter((item) => item.id !== next.id && item.status !== "passed") ?? [];
+            if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+          }
           if (!chatSiteBuildActive(projectDir)) {
             const { ensureBuiltOutput } = await import("./approved-build.ts");
             await ensureBuiltOutput(projectDir, next.id);
@@ -1841,7 +1860,13 @@ async function adoptDeadRun(projectDir: string): Promise<"continue" | "halt" | "
     await settleItem(projectDir, run.promptId, "failed", disk, run.lastLines, run.filesWritten, run.startedAt, outside.hits);
     return "halt";
   }
-  const cap = judgeTurnCap({ stdout: "", stderr: "", log, code: null, turnCap: null });
+  const cap = judgeTurnCap({
+    stdout: "",
+    stderr: "",
+    log,
+    code: null,
+    turnCap: chatSiteBuildActive(projectDir) ? chatTurnCap(projectDir, run.promptId) : null,
+  });
   if (cap !== null) {
     const reason = turnLimitReason(cap.turns, cap.turnCap);
     appendBuildLog(projectDir, run.promptId, `${reason}\n`);
@@ -1904,6 +1929,12 @@ async function adoptDeadRun(projectDir: string): Promise<"continue" | "halt" | "
       const gate = buildGates.get(path.resolve(projectDir));
       if (gate !== undefined) await gate({ projectDir, promptId: run.promptId, files });
       enforcePromptClose(projectDir, run.promptId, files);
+      if (chatSiteBuildActive(projectDir)) {
+        afterChatBuildStep(projectDir, run.promptId);
+        const queueNow = await loadBuildQueue(projectDir);
+        const remaining = queueNow?.items.filter((item) => item.id !== run.promptId && item.status !== "passed") ?? [];
+        if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+      }
       if (!chatSiteBuildActive(projectDir)) {
         const comp = await closeWithCompGate(
           projectDir,
@@ -2062,11 +2093,11 @@ function continuationPath(projectDir: string, promptId: string): string {
 function writeContinuation(projectDir: string, promptId: string): string {
   const file = continuationPath(projectDir, promptId);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(
-    file,
-    "You stopped at the turn limit. Check what exists, finish the task, and run the gate.\n",
-    "utf8",
-  );
+  const written = readRunFile(projectDir)?.filesWritten ?? [];
+  const text = chatSiteBuildActive(projectDir)
+    ? chatContinuationText(projectDir, promptId, written)
+    : "You stopped at the turn limit. Check what exists, finish the task, and run the gate.\n";
+  writeFileSync(file, text.endsWith("\n") ? text : `${text}\n`, "utf8");
   return file;
 }
 

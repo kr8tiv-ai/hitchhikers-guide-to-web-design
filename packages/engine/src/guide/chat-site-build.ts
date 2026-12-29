@@ -1,14 +1,15 @@
 /**
- * Chat-flow site build. Tokens, fonts, and brand families are written here.
- * Grok gets a short queue: shell, one step per chosen section, motion,
- * features, quality, and a check. Deploy, handoff, and the launch kit stay
- * off this queue.
+ * Chat-flow site build. Tokens, fonts, brand families, section photos,
+ * page wiring, install, and the production build are written here.
+ * Grok gets a short queue of focused file writes. Deploy, handoff, and
+ * the launch kit stay off this queue.
  */
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { chatSectionPhotoRels, chatSectionVideoRel } from "./chat-section-media.ts";
 import { contrastRatio } from "../brand/kit-from-interview.ts";
 import { TYPE_LIBRARY } from "../brand/type-library.ts";
 import { packagedPackage } from "../packaged-dir.ts";
@@ -32,6 +33,7 @@ export const CHAT_BUILD_PLAN_REL = ".hitchhiker/chat-build-plan.json";
 export const CHAT_BUILD_PROGRESS_REL = ".hitchhiker/chat-build-progress.json";
 export const CHAT_TURN_CAP = 20;
 export const CHAT_ATTACH_WIDTH = 1024;
+export const CHAT_LAYOUT_TOOLS = "read_file,grep,list_dir,write,search_replace";
 
 export type ChatBuildEffort = "low" | "medium" | "high";
 
@@ -122,12 +124,7 @@ export function planChatSiteBuild(projectDir: string): ChatBuildPlan {
     effort: "medium",
     kind: "shell",
     sectionId: "",
-    files: uniqueFiles([
-      "src/layouts/Base.astro",
-      "src/components/Nav.astro",
-      "src/components/Logo.astro",
-      ...pageFiles,
-    ]),
+    files: uniqueFiles(["src/layouts/Base.astro", "src/components/Nav.astro", "src/components/Logo.astro", ...pageFiles.filter((file) => file !== "src/pages/index.astro")]),
     requirements: ["REQ-CHAT-SHELL", "REQ-LAYOUT", "REQ-NAV", "REQ-ROUTES", ...planned.pages.map((page) => `REQ-PAGE-${page.id}`)],
     images: uniqueFiles([logo, sectionImages[0] ?? ""]),
   });
@@ -138,48 +135,62 @@ export function planChatSiteBuild(projectDir: string): ChatBuildPlan {
       effort: "high",
       kind: "section",
       sectionId: section.id,
-      files: [`src/components/Section${pascal(section.id)}.astro`, "src/pages/index.astro"],
+      files: [`src/components/Section${pascal(section.id)}.astro`],
       requirements: [`REQ-CHAT-SECTION-${section.id}`, `REQ-STRUCT-${section.id}`, `REQ-COPY-${section.id}`, `REQ-IMAGE-${section.id}`],
       images: uniqueFiles([image, logo]),
     });
   }
-  push({
-    title: "Apply motion, transitions, and the opening film",
-    effort: "medium",
-    kind: "motion",
-    sectionId: "",
-    files: ["src/scripts/motion.ts", "src/styles/motion.css", "src/pages/index.astro", "public/hero-film.mp4"],
-    requirements: ["REQ-CHAT-MOTION", "REQ-MOTION-CLOCK"],
-    images: uniqueFiles([logo, sectionImages[0] ?? ""]),
-  });
-  push({
-    title: "Add the requested site features",
-    effort: "medium",
-    kind: "features",
-    sectionId: "",
-    files: uniqueFiles(["src/pages/index.astro", "src/data/copy.ts", ...pageFiles]),
-    requirements: ["REQ-CHAT-FEATURES", ...planned.features.map((feature) => featureRequirement(feature))],
-    images: uniqueFiles([logo]),
-  });
+  if (chatMotionNeeded(inputs)) {
+    push({
+      title: "Apply motion, transitions, and the opening film",
+      effort: "medium",
+      kind: "motion",
+      sectionId: "",
+      files: ["src/scripts/motion.ts", "src/styles/motion.css"],
+      requirements: ["REQ-CHAT-MOTION", "REQ-MOTION-CLOCK"],
+      images: uniqueFiles([logo, sectionImages[0] ?? ""]),
+    });
+  }
+  if (planned.features.length > 0) {
+    push({
+      title: "Add the requested site features",
+      effort: "medium",
+      kind: "features",
+      sectionId: "",
+      files: uniqueFiles(["src/data/copy.ts", ...pageFiles.filter((file) => file !== "src/pages/index.astro")]),
+      requirements: ["REQ-CHAT-FEATURES", ...planned.features.map((feature) => featureRequirement(feature))],
+      images: uniqueFiles([logo]),
+    });
+  }
   push({
     title: "Quality pass against the chosen designs",
     effort: "medium",
     kind: "quality",
     sectionId: "",
-    files: uniqueFiles(["src/pages/index.astro", "src/layouts/Base.astro", "src/components/Nav.astro", ...pageFiles]),
+    files: uniqueFiles([
+      "src/layouts/Base.astro",
+      "src/components/Nav.astro",
+      ...inputs.sections.map((section) => `src/components/Section${pascal(section.id)}.astro`),
+      ...pageFiles.filter((file) => file !== "src/pages/index.astro"),
+    ]),
     requirements: ["REQ-CHAT-QUALITY", "REQ-ONCE-OVER"],
     images: uniqueFiles([logo, ...sectionImages]),
   });
-  push({
-    title: "Check the built site on phone and desktop",
-    effort: "medium",
-    kind: "check",
-    sectionId: "",
-    files: uniqueFiles(["dist/index.html", "src/pages/index.astro", ...pageFiles]),
-    requirements: ["REQ-CHAT-CHECK", "REQ-GATE-VISUAL"],
-    images: uniqueFiles([logo, ...sectionImages]),
-  });
   return { steps };
+}
+
+export function chatTurnCap(projectDir: string, promptId: string): number {
+  const kind = readChatBuildPlan(projectDir)?.steps.find((step) => step.id === promptId)?.kind;
+  if (kind === "shell" || kind === "quality") return 16;
+  if (kind === "section") return 12;
+  return 12;
+}
+
+function chatMotionNeeded(inputs: ApprovedBuildInputs): boolean {
+  const motion = inputs.media.motion.trim();
+  const film = inputs.media.opening.trim();
+  const seams = inputs.transitions.filter((seam) => seam.transition !== "none");
+  return (motion !== "" && !/^none$/i.test(motion)) || film !== "" || seams.length > 0;
 }
 
 export function prepareChatSiteBuild(projectDir: string, briefMarkdown: string): string[] {
@@ -189,10 +200,60 @@ export function prepareChatSiteBuild(projectDir: string, briefMarkdown: string):
   writeChosenSitemap(projectDir, briefMarkdown, answers);
   writeMechanicalSite(projectDir, briefMarkdown, answers);
   writeChatDesignTokens(projectDir);
+  wireChatIndex(projectDir);
   const plan = planChatSiteBuild(projectDir);
   writePlanFiles(projectDir, briefMarkdown, plan);
   writeProgress(projectDir, plan.steps[0]?.id ?? "001", plan);
   return plan.steps.map((step) => step.id);
+}
+
+export function refreshChatBuildPrompts(projectDir: string, briefMarkdown: string): void {
+  const plan = readChatBuildPlan(projectDir) ?? planChatSiteBuild(projectDir);
+  writePlanFiles(projectDir, briefMarkdown, plan);
+}
+
+export function afterChatBuildStep(projectDir: string, promptId: string): void {
+  const step = readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId);
+  if (step?.kind === "shell" || step?.kind === "section" || step?.kind === "quality") wireChatIndex(projectDir);
+  patchBaseLayout(projectDir);
+}
+
+export function finishChatSiteBuild(projectDir: string, rebuild: boolean): void {
+  wireChatIndex(projectDir);
+  patchBaseLayout(projectDir);
+  const dist = path.join(projectDir, "dist", "index.html");
+  if (!rebuild && existsSync(dist)) return;
+  if (!existsSync(path.join(projectDir, "package.json"))) {
+    if (existsSync(dist)) return;
+    throw new Error("The site build did not finish.");
+  }
+  if (!existsSync(path.join(projectDir, "node_modules", "astro"))) {
+    const install = spawnSync("pnpm", ["install"], { cwd: projectDir, encoding: "utf8", timeout: 180_000 });
+    if (install.status !== 0 && !existsSync(path.join(projectDir, "node_modules", "astro"))) {
+      if (existsSync(dist)) return;
+      throw new Error("The site packages did not install.");
+    }
+  }
+  const build = spawnSync("pnpm", ["build"], { cwd: projectDir, encoding: "utf8", timeout: 180_000 });
+  if (!existsSync(dist)) {
+    const detail = `${build.stderr || build.stdout || ""}`.trim().split("\n").at(-1) ?? "";
+    throw new Error(detail === "" ? "The site build did not finish." : detail);
+  }
+}
+
+export function chatContinuationText(projectDir: string, promptId: string, filesWritten: readonly string[]): string {
+  const original = existsSync(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`))
+    ? readFileSync(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`), "utf8")
+    : "";
+  const written = uniqueFiles(filesWritten.map((file) => file.replaceAll("\\", "/")).filter((file) => file !== "" && !chatArtifact(file)));
+  return [
+    original.trim(),
+    "",
+    "You stopped at the turn limit. Continue this same task.",
+    written.length === 0 ? "No step files are written yet." : `Files already written: ${written.join(", ")}.`,
+    "Write the named files. Do not start over, and do not search outside this project.",
+    "",
+  ].join("\n");
 }
 
 /** Rewrite token files after the brand kit so a dealt direction cannot rename the chosen fonts. */
@@ -306,6 +367,7 @@ export function chatCloseFindings(projectDir: string, promptId: string, files: r
   const allowed = allowedWrites(step);
   for (const file of files) {
     const rel = file.replaceAll("\\", "/").replace(/^\.\//, "");
+    if (chatArtifact(rel)) continue;
     if (rel.startsWith("reference/comps/") || rel.includes("/reference/comps/")) {
       findings.push(`Do not write new reference comps: ${rel}.`);
       continue;
@@ -331,19 +393,17 @@ export function chatCloseFindings(projectDir: string, promptId: string, files: r
     const text = readFileSync(abs, "utf8");
     if (/\b(lorem ipsum|TODO|placeholder copy)\b/i.test(text)) findings.push(`${rel} still has placeholder copy.`);
   }
-  if (step?.kind === "shell" || step?.kind === "quality" || step?.kind === "check") {
+  if (step?.kind === "shell" || step?.kind === "quality") {
     findings.push(...chatShellFindings(projectDir));
   }
-  if (step?.kind === "check") {
+  if (step?.kind === "quality") {
     for (const section of inputs.sections) {
       const component = path.join(projectDir, "src", "components", `Section${pascal(section.id)}.astro`);
       if (!existsSync(component)) findings.push(`Section ${sectionLabel(section)} is missing.`);
     }
-    if (!existsSync(path.join(projectDir, "dist", "index.html"))) {
-      findings.push("dist/index.html is missing. Build the site before this check closes.");
-    }
   }
-  return findings;
+  findings.push(...chatCopyFindings(projectDir, inputs));
+  return uniqueFiles(findings);
 }
 
 function chatShellFindings(projectDir: string): string[] {
@@ -372,7 +432,7 @@ export function writeChatRepairPrompt(projectDir: string, promptId: string, reas
     "Fix only these problems. Do not start the step over.",
     `Edit only: ${files}.`,
     "Do not take screenshots, search the web, or read outside this project.",
-    "A font stack is correct when it starts with the chosen family.",
+    "A font stack is correct when it starts with the chosen family or uses var(--font-display) or var(--font-body).",
     "",
     reason.trim(),
     "",
@@ -464,6 +524,7 @@ function renderChatPrompt(
     `Routes: ${inputs.routes.join(", ") || "Home"}`,
     `Logo file: public/${logoPublicName(inputs)}`,
     `Fonts: ${inputs.font.display || "display"} for headlines, ${inputs.font.body || "body"} for body text.`,
+    "CSS tokens: --color-paper, --color-ink, --color-accent, --color-muted, --color-surface, --color-band, --color-leaf, --font-display, --font-body.",
     `Motion: ${inputs.media.motion || "Gentle fade"}`,
     inputs.media.opening === "" ? "Opening film: none." : `Opening film: ${inputs.media.opening}`,
     "",
@@ -480,15 +541,21 @@ function renderChatPrompt(
       ? ["No transitions."]
       : inputs.transitions.map((seam) => `- ${seam.from} to ${seam.to}: ${seam.transition}`)),
     "",
+    "## Existing files",
+    "",
+    ...inlineStepFiles(projectDir, step, section),
+    "",
     "## Task",
     "",
-    taskFor(step, inputs, section),
+    taskFor(step, inputs, section, projectDir),
     `Create or edit only these files: ${step.files.join(", ")}.`,
     "Touch nothing else.",
+    "Read and write files only. Do not run a shell, generate images, take screenshots, open a browser, search the web, or read outside this project.",
     "Do not write DESIGN.md, VISUAL-CONSTITUTION.md, VISUAL-TRUTH.md, BRAND.md, token files, or new reference comps.",
-    "Do not take screenshots, open a browser, search the web, or read outside this project.",
     imageNote,
-    "Write visitor copy from the brief. No placeholder copy, lorem, or TODO.",
+    "Write visitor copy for this step only. No placeholder copy, lorem, or TODO.",
+    "Do not paste taste notes, vibe words, or the business description into visitor copy.",
+    "Do not repeat the same business sentence in more than one section.",
     "The site must work on a phone and on a desktop.",
     "Do not deploy, write a handoff, or draft a launch kit.",
     `Requirements: ${step.requirements.join(", ")}`,
@@ -497,38 +564,48 @@ function renderChatPrompt(
   return `${lines.join("\n")}\n`;
 }
 
-function taskFor(step: ChatBuildStep, inputs: ApprovedBuildInputs, section: ApprovedSectionInput | undefined): string {
+function taskFor(
+  step: ChatBuildStep,
+  inputs: ApprovedBuildInputs,
+  section: ApprovedSectionInput | undefined,
+  projectDir: string,
+): string {
   if (step.kind === "shell") {
     return [
       "Build the document shell and navigation for these pages:",
       inputs.routes.join(", ") || "Home",
       "Match the chosen opening design for the header, logo placement, color, and type.",
       `Show the logo with an img pointing at /${logoPublicName(inputs)}.`,
-      "Leave a mount point for each chosen section in order:",
+      "Code will place the chosen sections on the home page after they are written:",
       inputs.sections.map((row) => sectionLabel(row)).join(", ") || "Opening",
     ].join(" ");
   }
   if (step.kind === "section" && section !== undefined) {
+    const photos = chatSectionPhotoRels(section);
+    const video = chatSectionVideoRel(projectDir, section.id);
+    const note = cleanSectionNote(section);
+    const media =
+      video === ""
+        ? `Place these photographs: ${photos.map((rel) => `/${rel.replace(/^public\//, "")}`).join(", ")}.`
+        : `Use /${video.replace(/^public\//, "")} as the section background video. Play it muted, looped, and inline, with poster /${(photos[0] ?? "").replace(/^public\//, "")}. Also show that poster as a still image when the visitor prefers reduced motion.`;
     return [
-      `Build the ${sectionLabel(section)} section to match the attached design.`,
-      "Match layout, color, and type.",
-      "Use real HTML and CSS for the page.",
-      "Generate or reuse clean photography without baked-in text for pictures inside the section.",
+      `Write src/components/Section${pascal(section.id)}.astro to match the attached design.`,
+      "Match layout, color, and type with real HTML and CSS.",
+      media,
+      "Do not generate, edit, or crop images. The photographs are already on disk.",
       "Do not paste the design screenshot as the section.",
-      cleanSectionNote(section) === "" ? "" : `Design notes: ${cleanSectionNote(section)}`,
-    ]
-      .filter((part) => part !== "")
-      .join(" ");
+      note === "" ? "Design notes: match the attached design." : `Design notes: ${note}`,
+    ].join(" ");
   }
   if (step.kind === "motion") {
     return [
-      `Apply the chosen motion style: ${inputs.media.motion || "Gentle fade"}.`,
+      `Write the motion files for: ${inputs.media.motion || "Gentle fade"}.`,
       inputs.transitions.length === 0
         ? "No section transitions were chosen."
         : `Apply these transitions: ${inputs.transitions.map((seam) => `${seam.from} to ${seam.to} (${seam.transition})`).join("; ")}.`,
       inputs.media.opening === ""
         ? "No opening film was requested."
-        : `Apply the opening film for: ${inputs.media.opening}. Use public/hero-film.mp4 when that file exists, otherwise save a silent opening film there.`,
+        : `If public/hero-film.mp4 exists, reference that file for: ${inputs.media.opening}.`,
       "Honor prefers-reduced-motion.",
     ].join(" ");
   }
@@ -536,9 +613,9 @@ function taskFor(step: ChatBuildStep, inputs: ApprovedBuildInputs, section: Appr
     return "Add the features named in the brief, with real copy and working controls. Keep the chosen section designs intact.";
   }
   if (step.kind === "quality") {
-    return "Compare the built pages with the attached chosen designs. Fix layout, color, type, spacing, and copy so the site looks like those designs on phone and desktop. Remove placeholder copy.";
+    return "Compare the written pages with the attached chosen designs. Fix layout, color, type, spacing, and copy so the site looks like those designs on phone and desktop. Remove placeholder copy, taste notes, and repeated business descriptions.";
   }
-  return "Build the site if needed, then check phone and desktop. Confirm every chosen section is present, the logo is an image file, the chosen fonts load, and there is no placeholder copy. Fix what fails.";
+  return "Write the named files for this step.";
 }
 
 export function cleanBriefForChat(briefMarkdown: string, inputs: ApprovedBuildInputs, projectDir: string): string {
@@ -608,10 +685,12 @@ function headingText(markdown: string, heading: string): string {
 }
 
 function cleanSectionNote(section: ApprovedSectionInput): string {
-  return section.description
-    .replace(/\b[A-Z]\s*·\s*[^.]+/g, "")
+  const text = section.description
+    .replace(/\b[A-Z]\s*·\s*/g, "")
     .replace(/\s+/g, " ")
     .trim();
+  if (text === "" || text === ".") return "Match the attached design.";
+  return text;
 }
 
 function writeMechanicalSite(projectDir: string, briefMarkdown: string, answers: readonly BriefAnswer[]): void {
@@ -628,6 +707,7 @@ function writeMechanicalSite(projectDir: string, briefMarkdown: string, answers:
   copyLogo(projectDir, inputs);
   copyMotionMedia(projectDir, inputs);
   writeLogoComponent(projectDir, inputs);
+  writeMotionStubs(projectDir);
   patchBaseLayout(projectDir);
 }
 
@@ -673,7 +753,6 @@ function writeRequirements(
     "REQ-CHAT-MOTION",
     "REQ-CHAT-FEATURES",
     "REQ-CHAT-QUALITY",
-    "REQ-CHAT-CHECK",
     ...pageIds.map((id) => `REQ-PAGE-${id}`),
     ...features.map((feature) => featureRequirement(feature)),
   ];
@@ -1035,12 +1114,113 @@ function checkFontStack(projectDir: string, rel: string, token: string, family: 
   const text = readFileSync(file, "utf8");
   const match = new RegExp(`--${token}\\s*:\\s*([^;]+);`).exec(text);
   const stack = match?.[1]?.trim() ?? "";
-  if (!stackStartsWith(stack, family)) findings.push(`${rel} ${token} must start with ${family}.`);
+  if (!stackStartsWith(stack, family)) findings.push(`${rel} ${token} must use ${family} or var(--${token}).`);
 }
 
 function stackStartsWith(stack: string, family: string): boolean {
-  const first = stack.split(",")[0]?.trim().replace(/^["']|["']$/g, "") ?? "";
+  const text = stack.trim();
+  if (/var\(\s*--font-(display|body)\s*\)/i.test(text)) return true;
+  if (text.toLowerCase().includes(family.toLowerCase())) return true;
+  const first = text.split(",")[0]?.trim().replace(/^["']|["']$/g, "") ?? "";
   return first.toLowerCase() === family.toLowerCase();
+}
+
+function chatArtifact(rel: string): boolean {
+  const normalized = rel.replaceAll("\\", "/").replace(/^\.\//, "");
+  return (
+    normalized.startsWith(".pnpm-store/") ||
+    normalized.startsWith("node_modules/") ||
+    normalized.startsWith("dist/") ||
+    normalized.startsWith(".astro/") ||
+    normalized.startsWith(".hitchhiker/") ||
+    normalized === "pnpm-lock.yaml" ||
+    normalized === "package-lock.json"
+  );
+}
+
+function chatCopyFindings(projectDir: string, inputs: ApprovedBuildInputs): string[] {
+  const findings: string[] = [];
+  const vibe = chosenVibe(readBrief(projectDir), projectDir);
+  const goal = headingText(readBrief(projectDir), "Goal").replace(/\s+/g, " ").trim();
+  const business = safeFacts(projectDir).find((row) => row.id === "Q-02")?.value.replace(/\s+/g, " ").trim() ?? "";
+  const files = [
+    "src/pages/index.astro",
+    ...inputs.sections.map((section) => `src/components/Section${pascal(section.id)}.astro`),
+  ];
+  let goalHits = 0;
+  for (const rel of files) {
+    const abs = path.join(projectDir, rel);
+    if (!existsSync(abs)) continue;
+    const text = readFileSync(abs, "utf8");
+    if (vibe !== "" && text.toLowerCase().includes(vibe.toLowerCase())) {
+      findings.push(`${rel} uses taste notes as visitor copy.`);
+    }
+    if ((goal !== "" && text.includes(goal)) || (business !== "" && text.includes(business))) goalHits += 1;
+  }
+  if (goalHits > 1) findings.push("The business description is repeated across sections.");
+  return findings;
+}
+
+function inlineStepFiles(projectDir: string, step: ChatBuildStep, section: ApprovedSectionInput | undefined): string[] {
+  const rels = uniqueFiles([
+    ...step.files,
+    "src/pages/index.astro",
+    "src/styles/tokens.css",
+    ...(section === undefined ? [] : chatSectionPhotoRels(section)),
+    ...(section === undefined ? [] : [chatSectionVideoRel(projectDir, section.id)].filter((rel) => rel !== "")),
+  ]);
+  const lines: string[] = [];
+  for (const rel of rels) {
+    const abs = path.join(projectDir, rel);
+    if (rel.startsWith("public/sections/")) {
+      lines.push(existsSync(abs) ? `Photo ready: /${rel.replace(/^public\//, "")}` : `Photo missing: /${rel.replace(/^public\//, "")}`);
+      continue;
+    }
+    if (!existsSync(abs) || !statSync(abs).isFile()) {
+      lines.push(`${rel} is not written yet.`);
+      continue;
+    }
+    const text = readFileSync(abs, "utf8");
+    lines.push(`### ${rel}`, "", text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text.trimEnd(), "");
+  }
+  return lines;
+}
+
+function wireChatIndex(projectDir: string): void {
+  const inputs = compileApprovedBuildInputs(projectDir);
+  const imports = ['import Base from "../layouts/Base.astro";', 'import Nav from "../components/Nav.astro";'];
+  const mounts: string[] = [];
+  for (const section of inputs.sections) {
+    const name = `Section${pascal(section.id)}`;
+    const rel = `src/components/${name}.astro`;
+    if (!existsSync(path.join(projectDir, rel))) continue;
+    imports.push(`import ${name} from "../components/${name}.astro";`);
+    mounts.push(`    <${name} />`);
+  }
+  const name = readName(projectDir);
+  const body = `---
+${imports.join("\n")}
+---
+<Base title=${JSON.stringify(name)} description=${JSON.stringify(name)}>
+  <Nav />
+  <main id="content">
+${mounts.join("\n")}
+  </main>
+</Base>
+`;
+  mkdirSync(path.join(projectDir, "src", "pages"), { recursive: true });
+  writeFileSync(path.join(projectDir, "src", "pages", "index.astro"), body, "utf8");
+}
+
+function writeMotionStubs(projectDir: string): void {
+  mkdirSync(path.join(projectDir, "src", "scripts"), { recursive: true });
+  mkdirSync(path.join(projectDir, "src", "styles"), { recursive: true });
+  const script = path.join(projectDir, "src", "scripts", "motion.ts");
+  const css = path.join(projectDir, "src", "styles", "motion.css");
+  if (!existsSync(script)) writeFileSync(script, "export const motionReady = true;\n", "utf8");
+  if (!existsSync(css)) {
+    writeFileSync(css, "@media (prefers-reduced-motion: reduce) {\n  * { animation: none !important; transition: none !important; }\n}\n", "utf8");
+  }
 }
 
 function allowedWrites(step: ChatBuildStep | undefined): Set<string> {
@@ -1049,12 +1229,10 @@ function allowedWrites(step: ChatBuildStep | undefined): Set<string> {
 
 function writeAllowed(rel: string, allowed: Set<string>, kind: ChatBuildStep["kind"]): boolean {
   if (allowed.has(rel)) return true;
-  if (kind === "section" && (rel.startsWith("public/") || rel.startsWith("src/assets/"))) return true;
-  if (kind === "motion" && rel.startsWith("public/")) return true;
   if (kind === "features" && (rel.startsWith("src/components/") || rel.startsWith("src/pages/") || rel.startsWith("src/data/"))) return true;
-  if (kind === "quality" && (rel.startsWith("src/") || rel.startsWith("public/"))) return true;
-  if (kind === "check" && (rel.startsWith("src/") || rel.startsWith("dist/") || rel.startsWith("public/"))) return true;
-  if (kind === "shell" && rel.startsWith("src/pages/")) return true;
+  if (kind === "quality" && rel.startsWith("src/")) return true;
+  if (kind === "shell" && rel.startsWith("src/pages/") && rel !== "src/pages/index.astro") return true;
+  if (kind === "motion" && (rel === "src/scripts/motion.ts" || rel === "src/styles/motion.css")) return true;
   return false;
 }
 

@@ -93,6 +93,8 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
   const included = flow.sections.filter((section) => section.included);
   const lineup = readSectionLineup(projectDir);
   const routes = routesFrom(facts.answers, lineup.map((section) => section.title));
+  const note = flow.changeNote.trim();
+  const noteOwner = changeNoteOwner(included, flow.picks, note);
   const sections = included.flatMap((section) => {
     const pick = flow.picks.find((row) => row.sectionId === section.id);
     if (pick === undefined) return [];
@@ -100,8 +102,10 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
     const file = designFile(projectDir, pick.optionId, option?.imageRel ?? "");
     const designHash = file === "" ? hashText(pick.optionId) : hashBytes(readFileSync(file));
     const image = file === "" ? "" : path.relative(projectDir, file).split(path.sep).join("/");
-    const note = flow.changeNote.trim();
-    const description = [option?.caption || pick.title || section.purpose, note === "" ? "" : `Change requested: ${note}`]
+    const description = [
+      sectionDescription(option?.caption ?? "", pick.title, section.purpose),
+      note !== "" && section.id === noteOwner ? `Change requested: ${note}` : "",
+    ]
       .filter((part) => part !== "")
       .join(" ");
     return [
@@ -322,6 +326,29 @@ function readyForBuildNow(state: ReturnType<typeof readSectionFlow>): boolean {
     const from = active[index];
     return from !== undefined && state.seams.some((seam) => seam.from === from.id && seam.to === next.id);
   });
+}
+
+function sectionDescription(caption: string, title: string, purpose: string): string {
+  const cleanedCaption = caption.replace(/\s+/g, " ").trim();
+  if (cleanedCaption !== "" && cleanedCaption !== ".") return cleanedCaption;
+  const cleanedPurpose = purpose.replace(/\s+/g, " ").trim();
+  if (cleanedPurpose !== "") return cleanedPurpose;
+  return title.replace(/^[A-Z]\s*·\s*/, "").replace(/\s+/g, " ").trim();
+}
+
+function changeNoteOwner(
+  included: ReadonlyArray<{ id: string }>,
+  picks: ReadonlyArray<{ sectionId: string; optionId: string; title: string }>,
+  note: string,
+): string {
+  if (note === "") return "";
+  const revised = included.find((section) => {
+    const pick = picks.find((row) => row.sectionId === section.id);
+    if (pick === undefined) return false;
+    return /edit/i.test(pick.optionId) || /\brevised\b/i.test(pick.title);
+  });
+  if (revised !== undefined) return revised.id;
+  return included.length === 1 ? (included[0]?.id ?? "") : (included[0]?.id ?? "");
 }
 
 function designFile(projectDir: string, optionId: string, imageRel = ""): string {
