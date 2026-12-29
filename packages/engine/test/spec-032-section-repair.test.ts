@@ -22,6 +22,7 @@ import {
   outputDigest,
   readBlueprintCompareReport,
   readBuildRevision,
+  readBuildRun,
   readSectionRepairHistory,
   readSectionRepairLatest,
   recordSectionRepair,
@@ -385,6 +386,59 @@ test("accepting a repair restores an unpaused queue", async () => {
     assert.equal(queue?.pause, undefined);
     assert.equal(queue?.items.find((item) => item.id === "003")?.status, "queued");
     assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /Hero unpaused/);
+  } finally {
+    clearProjectBuildRunner(dir);
+    setCompGateDeps(dir, null);
+    removeTempDir(dir);
+  }
+});
+
+test("a finished repair does not leave the build run marked running", async () => {
+  const dir = tempDir();
+  try {
+    lockTwoSections(dir);
+    await pauseForReview(dir);
+    setProjectBuildRunner(dir, stubRepair(dir, [], "Hero settled"));
+    passCompare(dir, []);
+    const recorded = recordSectionRepair(dir, { sectionId: "hero", dimension: "color", note: "Warm the lake light." });
+    await runOwnerSectionRepair(dir, recorded.id);
+    const run = readBuildRun(dir);
+    assert.notEqual(run?.status, "running");
+    assert.equal(run?.pid ?? null, null);
+    const queue = await loadQueue(dir);
+    assert.notEqual(queue?.items.find((item) => item.id === "002")?.status, "running");
+    await acceptSectionRepair(dir, recorded.id);
+    assert.notEqual(readBuildRun(dir)?.status, "running");
+    assert.equal((await loadQueue(dir))?.pause?.reason, "comp-mismatch");
+  } finally {
+    clearProjectBuildRunner(dir);
+    setCompGateDeps(dir, null);
+    removeTempDir(dir);
+  }
+});
+
+test("a compare that cannot capture pictures fails the repair", async () => {
+  const dir = tempDir();
+  try {
+    lockTwoSections(dir);
+    await pauseForReview(dir);
+    mkdirSync(path.join(dir, "qa", "compare", "002"), { recursive: true });
+    writeFileSync(path.join(dir, "qa", "compare", "002", "hero-desktop-shot.png"), PNG);
+    writeFileSync(path.join(dir, "qa", "compare", "002", "hero-mobile-shot.png"), PNG);
+    setProjectBuildRunner(dir, stubRepair(dir, [], "Hero unseen"));
+    setCompGateDeps(dir, {
+      preview: async () => {
+        throw new Error("Preview timed out.");
+      },
+      shoot: async (req) => ({ width: req.viewport.width, height: req.viewport.height }),
+      compare: async () => cleanScores(),
+      think: async () => ({ faults: [] }),
+    });
+    const recorded = recordSectionRepair(dir, { sectionId: "hero", dimension: "color", note: "Warm the lake light." });
+    const result = await runOwnerSectionRepair(dir, recorded.id);
+    assert.equal(result.status, "failed");
+    assert.match(result.reason ?? "", /compare|Preview|picture/i);
+    assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /Hero before/);
   } finally {
     clearProjectBuildRunner(dir);
     setCompGateDeps(dir, null);
