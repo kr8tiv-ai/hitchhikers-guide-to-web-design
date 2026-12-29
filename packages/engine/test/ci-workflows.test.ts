@@ -96,7 +96,7 @@ test("e2e workflow stays on Ubuntu and does not require a package script yet", (
   const workflow = readWorkflow(filePath);
 
   assert.equal(workflow.name, "E2E");
-  assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
+  assert.deepEqual(triggerNames(doc), ["pull_request", "push", "workflow_call"]);
   assertContentsRead(doc);
   assertConcurrency(doc);
   const e2e = workflow.jobs.e2e;
@@ -118,7 +118,7 @@ test("audit workflow calls the prompt 156 licence audit and scans with pinned gi
   const workflow = readWorkflow(filePath);
 
   assert.equal(workflow.name, "Audit");
-  assert.deepEqual(triggerNames(doc), ["pull_request", "push"]);
+  assert.deepEqual(triggerNames(doc), ["pull_request", "push", "workflow_call"]);
   assertContentsRead(doc);
   assertConcurrency(doc);
 

@@ -65,12 +65,15 @@ export interface BlueprintPreflight {
   resolution: TransitionResolution;
 }
 
+export type BlueprintProvenance = "generated" | "imported";
+
 export interface BlueprintCandidate {
   file: string;
   sha256: string;
   prompt: string;
   parentFile?: string;
   editNote?: string;
+  provenance?: BlueprintProvenance;
 }
 
 export interface SceneApproval {
@@ -214,6 +217,15 @@ export function clearOtherSceneOptionFormats(projectDir: string, sectionId: stri
 export function sceneUploadRel(sectionId: string, index: number, ext: string): string {
   const safe = ext === ".jpeg" ? ".jpg" : ext;
   return `reference/scenes/${sectionId}/upload-${index}${safe}`;
+}
+
+export function transitionUploadRel(from: string, to: string, index: number): string {
+  return `reference/transitions/${from}-${to}/upload-${index}.mp4`;
+}
+
+export function sniffMp4(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 8) return false;
+  return bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
 }
 
 export function sceneApprovedRel(sectionId: string, ext = ".png"): string {
@@ -727,7 +739,7 @@ export function addSceneCandidateBytes(
   bytes: Uint8Array,
   ext: string,
   prompt = "Uploaded by the owner.",
-  lineage: { parentFile?: string; editNote?: string } = {},
+  lineage: { parentFile?: string; editNote?: string; provenance?: BlueprintProvenance } = {},
 ): BlueprintCandidate {
   if (bytes.byteLength === 0) throw new BlueprintError("That scene upload is empty.");
   const sniffed = sniffImageExtension(bytes);
@@ -743,13 +755,49 @@ export function addSceneCandidateBytes(
   const abs = absFromRel(projectDir, rel);
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, bytes);
-  const candidate: BlueprintCandidate = { file: rel, sha256: sha256File(abs), prompt };
+  const provenance = lineage.provenance ?? (prompt === "Uploaded by the owner." ? "imported" : "generated");
+  const candidate: BlueprintCandidate = { file: rel, sha256: sha256File(abs), prompt, provenance };
   const parentFile = lineage.parentFile?.trim() ?? "";
   const editNote = lineage.editNote?.trim() ?? "";
   if (parentFile !== "") candidate.parentFile = parentFile;
   if (editNote !== "") candidate.editNote = editNote;
   section.candidates = [...section.candidates, candidate];
   section.candidatesStale = false;
+  writeBlueprints(projectDir, doc);
+  return candidate;
+}
+
+export function addTransitionCandidateBytes(
+  projectDir: string,
+  from: string,
+  to: string,
+  bytes: Uint8Array,
+  prompt = "Imported by the owner.",
+): BlueprintCandidate {
+  if (bytes.byteLength === 0) throw new BlueprintError("That transition upload is empty.");
+  if (!sniffMp4(bytes)) throw new BlueprintError("A transition upload must be an mp4 clip.");
+  if (!isSafeSectionId(from) || !isSafeSectionId(to)) throw new BlueprintError("That seam is not in the lineup.");
+  assertReadyForTransitionGeneration(projectDir);
+  const doc = syncBlueprintLineup(projectDir);
+  const seam = requireSeam(doc, from, to);
+  const index = seam.candidates.filter((item) => item.file.includes("/upload-")).length + 1;
+  const rel = transitionUploadRel(from, to, index);
+  const abs = absFromRel(projectDir, rel);
+  const root = path.resolve(projectDir);
+  const resolved = path.resolve(abs);
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+    throw new BlueprintError("That seam is not in the lineup.");
+  }
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, bytes);
+  const candidate: BlueprintCandidate = {
+    file: rel,
+    sha256: sha256File(abs),
+    prompt,
+    provenance: "imported",
+  };
+  seam.candidates = [...seam.candidates, candidate];
+  seam.candidatesStale = false;
   writeBlueprints(projectDir, doc);
   return candidate;
 }
@@ -1239,6 +1287,7 @@ function parseCandidate(value: unknown): BlueprintCandidate | null {
   };
   if (typeof value.parentFile === "string" && value.parentFile.trim() !== "") candidate.parentFile = value.parentFile;
   if (typeof value.editNote === "string" && value.editNote.trim() !== "") candidate.editNote = value.editNote;
+  if (value.provenance === "generated" || value.provenance === "imported") candidate.provenance = value.provenance;
   return candidate;
 }
 

@@ -8,6 +8,10 @@ dist/
 # Local dev scratch. Summaries here are not source.
 .hitchhiker-dev/
 
+# Copied into packages/cli only while npm pack runs.
+packages/cli/LICENSE
+packages/cli/README.md
+
 # OS junk
 .DS_Store
 Thumbs.db

@@ -12,6 +12,7 @@ import {
   SectionLineupError,
   addOwnerReference,
   addSceneCandidateBytes,
+  addTransitionCandidateBytes,
   approveScene,
   approveTransition,
   blueprintStatusLines,
@@ -50,7 +51,7 @@ const USAGE = [
   "       hh imagine mode --project <dir> --mode quick|studio|cinematic",
   "       hh imagine next quote|generate --project <dir>",
   "       hh imagine scenes quote|generate|approve|tweak|upload --project <dir> [--mode quick|studio|cinematic] [--explore]",
-  "       hh imagine transitions quote|generate|approve|fallback|prompt --project <dir> [--mode quick|studio|cinematic] [--explore]",
+  "       hh imagine transitions quote|generate|approve|fallback|prompt|upload --project <dir> [--mode quick|studio|cinematic] [--explore]",
   "       Paid draws need --yes after the quote.",
   "       Paid API generation needs --paid as a separate confirmation.",
 ].join("\n");
@@ -329,6 +330,13 @@ async function transitionsCommand(
     if (from === undefined || to === undefined || file === null) return { exitCode: 2, stdout: `${USAGE}\n` };
     const approved = approveTransition(project, from, to, file);
     return { exitCode: 0, stdout: `${approved.file}\n` };
+  }
+  if (action === "upload") {
+    const file = flag(argv, "--file");
+    if (from === undefined || to === undefined || file === null) return { exitCode: 2, stdout: `${USAGE}\n` };
+    const abs = path.resolve(file);
+    const saved = addTransitionCandidateBytes(project, from, to, readFileSync(abs));
+    return { exitCode: 0, stdout: `${saved.file}\n` };
   }
   if (action === "fallback") {
     if (from === undefined || to === undefined) return { exitCode: 2, stdout: `${USAGE}\n` };

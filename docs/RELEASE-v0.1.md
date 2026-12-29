@@ -104,7 +104,7 @@ These are the pack and the release workflow. They are not Specs 01 to 03. They a
 - [ ] `packages/cli/test/pack-243.test.ts`
 - [ ] `packages/engine/test/release-workflow.test.ts`
 
-The pack smoke installs a tarball in a temporary folder and does not publish. `hh --version` from that install prints the version in the packed manifest, which is `0.1.0` once this tree is packed. The release workflow test reads `.github/workflows/release.yml` and checks that an ordinary push does not publish, and that publish waits for the pack smoke.
+The pack smoke installs a tarball in a temporary folder and does not publish. `hh --version` from that install prints the version in the packed manifest, which is `0.1.0` once this tree is packed. The release workflow test reads `.github/workflows/release.yml` and checks that an ordinary push does not publish, and that publish waits for CI, the pack smoke, Playwright E2E, and the audit.
 
 ## Human steps that need Matt's explicit yes
 
@@ -113,6 +113,6 @@ Do not npm publish. Do not git push. Do not deploy. `npm publish` and `git push`
 Two acts stay outside this page, and outside every build session:
 
 - The `v0.1.0` tag. A person creates it. This repo's workflow does not create one. It needs Matt's explicit yes.
-- The registry upload of `hitchhikers-guide` at `0.1.0`. [`.github/workflows/release.yml`](../.github/workflows/release.yml) can perform it later, after CI and the pack smoke, and only from a hand start that types `publish` or from that tag. It needs Matt's explicit yes. This checklist is not that yes.
+- The registry upload of `hitchhikers-guide` at `0.1.0`. [`.github/workflows/release.yml`](../.github/workflows/release.yml) can perform it later, after CI, the pack smoke, Playwright E2E, and the audit, and only from a hand start that types `publish` or from that tag. It needs Matt's explicit yes. This checklist is not that yes.
 
 A ticked test above is evidence. It is not permission to tag or to upload. When the tests you meant to run are green, stop.

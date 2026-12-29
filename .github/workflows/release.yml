@@ -1,4 +1,4 @@
-# Publish hitchhikers-guide only after CI and the pack smoke.
+# Publish hitchhikers-guide only after CI, the pack smoke, Playwright E2E, and the audit.
 # Starts from a hand click (workflow_dispatch) or a v* tag.
 # An ordinary branch push does not run this file and does not publish.
 # This file does not create a version tag and does not open a GitHub release.
@@ -32,7 +32,7 @@ jobs:
 
       - name: Record the release gate
         if: github.event_name != 'workflow_dispatch' || github.event.inputs.confirm == 'publish'
-        run: echo "CI and the pack smoke run next. Publishing waits until both pass."
+        run: echo "CI, the pack smoke, Playwright E2E, and the audit run next. Publishing waits until all of them pass."
 
   ci:
     name: CI
@@ -125,9 +125,23 @@ jobs:
       - name: Pack smoke
         run: node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
 
+  e2e:
+    name: Playwright
+    needs: [confirm]
+    uses: ./.github/workflows/e2e.yml
+    permissions:
+      contents: read
+
+  audit:
+    name: Audit
+    needs: [confirm]
+    uses: ./.github/workflows/audit.yml
+    permissions:
+      contents: read
+
   publish:
     name: Publish to npm
-    needs: [ci, pack-smoke]
+    needs: [ci, pack-smoke, e2e, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
