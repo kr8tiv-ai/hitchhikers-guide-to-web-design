@@ -1396,6 +1396,7 @@ export {
   recordElementEdit,
   revertElementEdit,
   runElementEdit,
+  setElementEditGateHook,
   setElementEditRepairHook,
   startElementEdit,
   updateElementEdit,

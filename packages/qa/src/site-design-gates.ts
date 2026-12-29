@@ -3,7 +3,7 @@
  * `.hitchhiker/qa/SITE-DESIGN-GATES.json`. A required skip is not a pass.
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inspectColdPerformanceHtml, type ColdPerformanceReport } from "./cold-performance-gate.ts";
 import { withDesignBrowser } from "./design-gate-browser.ts";
@@ -23,13 +23,22 @@ export interface SiteDesignGateRequest {
   assets?: Readonly<Record<string, Buffer | string>>;
   designMd?: string;
   parts?: readonly SiteDesignPart[];
+  route?: string;
+  sectionId?: string;
+  editId?: string;
+  outputDir?: string;
 }
 
 export interface SiteDesignGateResult {
   checks: DesignCheck[];
   hold: boolean;
   performance?: ColdPerformanceReport;
+  route?: string;
+  sectionId?: string;
+  editId?: string;
 }
+
+const PREVIEW_SCRIPT_MARKS = ["preview-inspector", "data-hh-preview-inspector", "preview-edit.js"] as const;
 
 const ALL_PARTS: readonly SiteDesignPart[] = [
   "layout",
@@ -51,6 +60,18 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
   return withDesignBrowser(async (browser) => {
     const checks: DesignCheck[] = [];
     let performance: ColdPerformanceReport | undefined;
+    const leak = await previewScriptLeak(request);
+    if (leak !== null) {
+      checks.push({
+        id: "preview-exported-script",
+        ruleId: "preview.exported-script",
+        status: "fail",
+        level: "hard",
+        required: true,
+        selector: leak,
+        reason: `Preview-only script ${leak} reached the exported site.`,
+      });
+    }
     try {
       if (parts.includes("layout")) {
         checks.push(...(await inspectLayoutHtml(request.html, { assets, browser })).checks);
@@ -102,10 +123,18 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
         reason,
       });
     }
+    const stamped = checks.map((item) => ({
+      ...item,
+      ...(request.route === undefined ? {} : { route: request.route }),
+      ...(request.sectionId === undefined || request.sectionId === "" ? {} : { sectionId: request.sectionId }),
+    }));
     const result: SiteDesignGateResult = {
-      checks,
-      hold: designGatesHold(checks),
+      checks: stamped,
+      hold: designGatesHold(stamped),
       ...(performance === undefined ? {} : { performance }),
+      ...(request.route === undefined ? {} : { route: request.route }),
+      ...(request.sectionId === undefined ? {} : { sectionId: request.sectionId }),
+      ...(request.editId === undefined ? {} : { editId: request.editId }),
     };
     const file = siteDesignGatesPath(request.root);
     await mkdir(path.dirname(file), { recursive: true });
@@ -116,6 +145,9 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
           hold: result.hold,
           checks: result.checks,
           metrics: performance?.metrics ?? null,
+          route: result.route ?? null,
+          sectionId: result.sectionId ?? null,
+          editId: result.editId ?? null,
         },
         null,
         2,
@@ -124,4 +156,45 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
     );
     return result;
   });
+}
+
+async function previewScriptLeak(request: SiteDesignGateRequest): Promise<string | null> {
+  const htmlHit = PREVIEW_SCRIPT_MARKS.find((mark) => request.html.includes(mark));
+  if (htmlHit !== undefined) return htmlHit;
+  if (request.outputDir === undefined || request.outputDir.trim() === "") return null;
+  return findPreviewMark(request.outputDir);
+}
+
+async function findPreviewMark(dir: string): Promise<string | null> {
+  let names: string[] = [];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    const abs = path.join(dir, name);
+    let info;
+    try {
+      info = await stat(abs);
+    } catch {
+      continue;
+    }
+    if (info.isDirectory()) {
+      const nested = await findPreviewMark(abs);
+      if (nested !== null) return nested;
+      continue;
+    }
+    if (!info.isFile()) continue;
+    if (!/\.(html?|js|mjs|css)$/i.test(name)) continue;
+    let text = "";
+    try {
+      text = await readFile(abs, "utf8");
+    } catch {
+      continue;
+    }
+    const hit = PREVIEW_SCRIPT_MARKS.find((mark) => text.includes(mark));
+    if (hit !== undefined) return hit;
+  }
+  return null;
 }
