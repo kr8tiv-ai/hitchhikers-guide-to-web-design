@@ -15,6 +15,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ### Fixed
 
+- Spec 029 records expected visual checks before the compare gate scores a page. A pass needs evidence from the correct route, section, output, and revision. Missing or duplicate section targets are reported instead of a whole-page fallback. Motion with no locked video is not-applicable. Missing ffmpeg is a reasoned skip, and `hh doctor` plus the Blueprint Desk say when motion is unverified. V1 scene blueprints cover the home page section lineup; additional routes use route-aware page comps. Compare serves the current stack output from an isolated candidate folder and leaves the last good `preview.zip` in place when a candidate fails.
 - Spec 028 gives the desk, the guided sample, and `hh imagine next` one typed Imagine action. A button draws only the section or seam it names. Titles such as "How to order" stay scene draws. Remaining sections or seams stay available as an explicit batch. Subscription and guided draws show `$0 API cost (Grok subscription)` and the true output count. Paid quotes bill only new work, including every resubmitted source image.
 - The console gate waits until the network is idle before it closes each review width. Chrome asks for the linked icon after load, and closing immediately could miss that request or cut one that was still in flight. A missing icon still fails the gate.
 - Desk form posts stay accepted when Chromium sends `Origin: null` because the desk sets `Referrer-Policy: no-referrer`. The desk rejects a foreign Origin.

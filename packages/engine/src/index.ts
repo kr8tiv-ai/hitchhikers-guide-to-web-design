@@ -360,6 +360,7 @@ export {
   computeTaskInputHash,
   exportFilesHold,
   invalidatedBuildTasks,
+  compareEvidenceHolds as revisionCompareEvidenceHolds,
   readBuildRevision,
   readSiteBuildView,
   isBlueprintProject,
@@ -764,11 +765,13 @@ export type {
   StoredCompApproval,
 } from "./spec/comps.ts";
 export {
+  compareEvidenceHolds,
   readBlueprintCompareReport,
   runCompGate,
 } from "./spec/comp-gate.ts";
 export type {
   BlueprintCompareReport,
+  CompareCheck,
   CompDimension,
   CompFault,
   CompFixTurn,

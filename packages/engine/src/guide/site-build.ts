@@ -422,6 +422,10 @@ export function setCompGateDeps(projectDir: string, deps: CompGateDeps | null): 
   else compGates.set(key, deps);
 }
 
+export function compGateDepsFor(projectDir: string): CompGateDeps {
+  return compGates.get(path.resolve(projectDir)) ?? {};
+}
+
 /**
  * Tests point selection at a design-library directory (the folder that
  * contains `entries/`). Null uses the packaged library. A process-wide

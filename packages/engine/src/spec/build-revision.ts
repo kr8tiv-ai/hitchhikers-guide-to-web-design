@@ -593,6 +593,66 @@ function queueStatus(projectDir: string): SiteBuildStatus | null {
   return null;
 }
 
+export function compareEvidenceHolds(projectDir: string, revision: string, digest: string): boolean {
+  const dir = path.join(projectDir, ".hitchhiker", "qa");
+  if (!existsSync(dir)) return false;
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).filter((name) => /^blueprint-compare-.+\.json$/.test(name));
+  } catch {
+    return false;
+  }
+  if (names.length === 0) return false;
+  let current = 0;
+  for (const name of names) {
+    let report: {
+      revision?: string;
+      outputDigest?: string;
+      ready?: boolean;
+      checks?: Array<{
+        required?: boolean;
+        applicable?: boolean;
+        revision?: string;
+        outputDigest?: string;
+        status?: string;
+      }>;
+    };
+    try {
+      report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as typeof report;
+    } catch {
+      return false;
+    }
+    if (!Array.isArray(report.checks) || report.checks.length === 0) return false;
+    const reportRevision = typeof report.revision === "string" ? report.revision : "";
+    if (reportRevision !== "" && reportRevision !== revision) continue;
+    if (reportRevision === "" || reportRevision !== revision) return false;
+    if (
+      typeof report.outputDigest === "string" &&
+      report.outputDigest !== "" &&
+      digest !== "" &&
+      report.outputDigest !== digest
+    ) {
+      return false;
+    }
+    if (report.ready === false) return false;
+    for (const check of report.checks) {
+      if (typeof check.revision === "string" && check.revision !== "" && check.revision !== revision) return false;
+      if (
+        typeof check.outputDigest === "string" &&
+        check.outputDigest !== "" &&
+        digest !== "" &&
+        check.outputDigest !== digest
+      ) {
+        return false;
+      }
+      if (check.status === "fail" || check.status === "pending") return false;
+      if (check.required === true && check.applicable !== false && check.status !== "pass") return false;
+    }
+    current += 1;
+  }
+  return current > 0;
+}
+
 export function readSiteBuildView(projectDir: string): SiteBuildView {
   const record = readBuildRevision(projectDir);
   const digest = isBlueprintProject(projectDir) ? approvedRevisionDigest(projectDir) : "";
@@ -603,6 +663,9 @@ export function readSiteBuildView(projectDir: string): SiteBuildView {
   if (missing.length > 0) status = "missing-approvals";
   const queued = queueStatus(projectDir);
   if (queued !== null) status = queued;
+  const evidence =
+    !isBlueprintProject(projectDir) ||
+    compareEvidenceHolds(projectDir, digest, record.outputDigest || outputDigest(projectDir));
   const verified =
     missing.length === 0 &&
     queued === null &&
@@ -610,10 +673,11 @@ export function readSiteBuildView(projectDir: string): SiteBuildView {
     record.verified !== "" &&
     record.verified === digest &&
     record.built === digest &&
-    exportFilesHold(projectDir);
+    exportFilesHold(projectDir) &&
+    evidence;
   if (verified) status = "verified";
   else if (queued === null && older) status = "older";
-  else if (queued === null && output && record.built !== "" && record.verified === "") status = "pending-checks";
+  else if (queued === null && output && record.built !== "" && (record.verified === "" || !evidence)) status = "pending-checks";
   else if (queued === null && output && record.built === digest) status = "built";
   const canBuild = missing.length === 0 && status !== "running";
   let nextLabel = "Build";

@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { execFile, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { runCompGate } from "@hitchhiker/engine";
 
 export { runCompGate };
@@ -479,7 +479,8 @@ const SCROLL_SOURCE = `return (async () => {
   }
   const findSection = function (id) {
     if (!id) return null;
-    return document.querySelector("#" + CSS.escape(id) + ", [data-section='" + String(id).replace(/'/g, "") + "'], section[id='" + String(id).replace(/'/g, "") + "']");
+    const matches = Array.from(document.querySelectorAll("#" + CSS.escape(id) + ", [data-section='" + String(id).replace(/'/g, "") + "'], section[id='" + String(id).replace(/'/g, "") + "']"));
+    return matches.length === 1 ? matches[0] : null;
   };
   const fromEl = findSection(arg.sectionId);
   const toEl = findSection(arg.toSectionId);
@@ -700,6 +701,26 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
+function sectionSelector(sectionId: string): string {
+  const escaped = cssEscape(sectionId);
+  return `#${escaped}, [data-section="${escaped}"], section[id="${escaped}"]`;
+}
+
+async function assertHttpOk(response: { status(): number } | null): Promise<void> {
+  const status = response?.status() ?? 0;
+  if (status !== 200) {
+    throw new Error(`The page response was HTTP ${status}, not 200.`);
+  }
+}
+
+async function uniqueVisibleSection(page: Page, sectionId: string): Promise<Locator> {
+  const visible = page.locator(sectionSelector(sectionId)).filter({ visible: true });
+  const count = await visible.count();
+  if (count === 0) throw new Error(`Section ${sectionId} is missing.`);
+  if (count > 1) throw new Error(`Section ${sectionId} is duplicated.`);
+  return visible.nth(0);
+}
+
 /** Fold viewport, or the full page when the approved view is the long sketch. */
 export async function shootBuiltView(req: ShootRequest): Promise<{ width: number; height: number; file: string }> {
   assertNotDesk(req.url);
@@ -712,33 +733,22 @@ export async function shootBuiltView(req: ShootRequest): Promise<{ width: number
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(req.timeoutMs);
-    await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+    const response = await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+    await assertHttpOk(response);
     await page.evaluate(relay, { source: WAIT_SOURCE, input: Date.now() + req.timeoutMs });
     await mkdir(path.dirname(req.out), { recursive: true });
     const sectionId = req.sectionId?.trim() ?? "";
     let bytes: Buffer;
     if (sectionId !== "") {
-      const locator = page.locator(`#${cssEscape(sectionId)}, [data-section="${cssEscape(sectionId)}"], section[id="${cssEscape(sectionId)}"]`).first();
-      if ((await locator.count()) > 0) {
-        bytes = Buffer.from(
-          await locator.screenshot({
-            path: req.out,
-            type: "png",
-            animations: "disabled",
-            timeout: req.timeoutMs,
-          }),
-        );
-      } else {
-        bytes = Buffer.from(
-          await page.screenshot({
-            path: req.out,
-            fullPage: req.fullPage,
-            type: "png",
-            animations: "disabled",
-            timeout: req.timeoutMs,
-          }),
-        );
-      }
+      const locator = await uniqueVisibleSection(page, sectionId);
+      bytes = Buffer.from(
+        await locator.screenshot({
+          path: req.out,
+          type: "png",
+          animations: "disabled",
+          timeout: req.timeoutMs,
+        }),
+      );
     } else {
       bytes = Buffer.from(
         await page.screenshot({
@@ -771,9 +781,17 @@ function cssEscape(value: string): string {
 }
 
 const LIVE_TEXT_SOURCE = `return (() => {
-  const root = arg.sectionId
-    ? document.querySelector("#" + CSS.escape(arg.sectionId) + ", [data-section='" + arg.sectionId.replace(/'/g, "") + "'], section[id='" + arg.sectionId.replace(/'/g, "") + "']") || document.body
-    : document.body;
+  const matches = arg.sectionId
+    ? Array.from(document.querySelectorAll("#" + CSS.escape(arg.sectionId) + ", [data-section='" + arg.sectionId.replace(/'/g, "") + "'], section[id='" + arg.sectionId.replace(/'/g, "") + "']")).filter((node) => {
+        const style = window.getComputedStyle(node);
+        const rect = node.getBoundingClientRect();
+        return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+      })
+    : [];
+  if (arg.sectionId && matches.length !== 1) {
+    return { hasLiveText: false, bakedOnly: false, sample: "", missing: matches.length === 0, duplicate: matches.length > 1 };
+  }
+  const root = arg.sectionId ? matches[0] : document.body;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let sample = "";
   while (walker.nextNode()) {
@@ -815,7 +833,8 @@ export async function inspectLiveText(req: LiveTextRequest): Promise<LiveTextRep
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(req.timeoutMs);
-    await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+    const response = await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+    await assertHttpOk(response);
     await page.evaluate(relay, { source: WAIT_SOURCE, input: Date.now() + req.timeoutMs });
     const raw = await page.evaluate(liveText, { sectionId: req.sectionId?.trim() ?? "" });
     return {
@@ -844,7 +863,12 @@ export async function recordSectionMotion(req: MotionRecordRequest): Promise<{ v
     try {
       const page = await context.newPage();
       page.setDefaultTimeout(req.timeoutMs);
-      await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+      const response = await page.goto(req.url, { waitUntil: "load", timeout: req.timeoutMs });
+      await assertHttpOk(response);
+      const sectionId = req.sectionId?.trim() ?? "";
+      if (sectionId !== "") await uniqueVisibleSection(page, sectionId);
+      const toSectionId = req.toSectionId?.trim() ?? "";
+      if (toSectionId !== "") await uniqueVisibleSection(page, toSectionId);
       await page.evaluate(scroll, {
         seconds: req.seconds,
         band: req.band ?? null,
