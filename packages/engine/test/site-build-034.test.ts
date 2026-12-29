@@ -305,14 +305,11 @@ test("the watchdog fails a running row whose pid is already dead", { timeout: 10
   setProjectBuildRunner(dir, spawn);
   try {
     await queueFour(dir);
-    const job = ensureSiteBuild(dir);
-    let failed = false;
-    for (let attempt = 0; attempt < 40 && !failed; attempt += 1) {
-      failed = readBuildRun(dir)?.status === "failed";
-      if (!failed) await delay(25);
-    }
-    await job;
-    assert.equal(failed, true);
+    // The watchdog interval is 40 ms, but settling the failed row can take
+    // longer than a one-second poll on a loaded Windows runner. Wait for the
+    // build job, which resolves only after the watchdog stops the dead child.
+    await ensureSiteBuild(dir);
+    assert.equal(readBuildRun(dir)?.status, "failed");
     assert.deepEqual(seen, ["001"]);
     const queue = await loadQueue(dir);
     assert.equal(queue?.items[0]?.status, "failed");
