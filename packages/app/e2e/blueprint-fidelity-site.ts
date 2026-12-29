@@ -74,15 +74,17 @@ export function fidelitySiteHtml(options: FidelitySiteOptions): string {
       <a href="#offer">Offer</a>
       <button type="button" id="visit-toggle" aria-expanded="false" aria-controls="visit-panel">Visit hours</button>
     </nav>
-    <p id="visit-panel" hidden>Shoreline hours stay open from morning until the last still light.</p>
+    <div id="visit-panel" hidden>Shoreline hours stay open from morning until the last still light.</div>
   </header>
   <main>
-    <section id="${heroId}" data-section="${heroId}" data-hero-revision="${hero}" style="--field:${heroField};--mark:${heroMark}">
+    <section id="${heroId}" data-section="${heroId}" data-hero-revision="${hero}" tabindex="-1" style="--field:${heroField};--mark:${heroMark}">
       <div class="identity" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="mark" aria-hidden="true"></div>
+      <img class="poster" data-poster data-main-subject src="./hero-story-end.png" alt="" width="120" height="68">
       <div class="glass">
         <h1>${heroCopy.heading}</h1>
-        <p>${heroCopy.body}</p>
+        <p data-pitch>${heroCopy.body}</p>
+        <a class="cta" data-primary href="./#offer">Book a shoreline hour</a>
       </div>
     </section>
     ${seamHtml("hero-story", clips.heroStory, options.endFrameMiss === true)}
@@ -104,6 +106,7 @@ export function fidelitySiteHtml(options: FidelitySiteOptions): string {
       </div>
     </section>
   </main>
+  <footer>Still-lake shoreline hours.</footer>
   <script src="./site.js"></script>
 </body>
 </html>
@@ -112,8 +115,8 @@ export function fidelitySiteHtml(options: FidelitySiteOptions): string {
 
 function seamHtml(id: string, src: string, damagedEnd: boolean): string {
   return `<div class="seam" data-seam="${id}">
-      <video class="seam-clip" data-seam-clip="${id}" src="${src}" muted playsinline preload="auto"></video>
-      <img class="seam-fallback" data-seam-fallback="${id}" alt="" src="./${id}-end.png">
+      <video class="seam-clip" data-seam-clip="${id}" src="${src}" muted playsinline preload="none"></video>
+      <img class="seam-fallback" data-seam-fallback="${id}" alt="" src="./${id}-end.png" width="640" height="360">
       ${damagedEnd ? `<div class="seam-damage" data-damaged-end="${id}"></div>` : ""}
     </div>`;
 }
@@ -124,8 +127,12 @@ export function fidelitySiteCss(): string {
 .skip:focus { transform: none; }
 header { padding: 12px 16px; background: ${PALETTE.paper}; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; }
-nav a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+nav a, button, .cta { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+a:focus-visible, button:focus-visible, section:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 section { position: relative; min-height: 100vh; padding: 72px 20px 32px; box-sizing: border-box; background: var(--field); color: ${PALETTE.paper}; }
+.poster { position: absolute; top: 64px; right: 16px; width: 120px; height: 68px; object-fit: cover; }
+.cta { margin-top: 16px; background: ${PALETTE.paper}; color: ${PALETTE.ink}; text-decoration: none; }
+footer { padding: 16px; background: ${PALETTE.paper}; color: ${PALETTE.ink}; }
 #story, [data-section="story"] { color: ${PALETTE.ink}; }
 .identity { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; }
 .identity span { width: 28px; height: 28px; border-radius: 4px; }
@@ -138,7 +145,7 @@ section { position: relative; min-height: 100vh; padding: 72px 20px 32px; box-si
 h1, h2 { margin: 0 0 12px; line-height: 1.2; }
 p { margin: 0; max-width: 38rem; line-height: 1.5; }
 .seam { position: relative; min-height: 70vh; background: ${PALETTE.ink}; }
-.seam-clip, .seam-fallback { display: block; width: 100%; height: 70vh; object-fit: cover; background: ${PALETTE.ink}; }
+.seam-clip, .seam-fallback { display: block; width: 100%; height: 70vh; object-fit: cover; background: ${PALETTE.ink}; touch-action: pan-y; }
 .seam-fallback { display: none; }
 .seam-damage { position: absolute; inset: 0; background: ${PALETTE.miss}; }
 @media (max-width: 767px) {

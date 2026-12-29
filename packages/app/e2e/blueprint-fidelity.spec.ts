@@ -17,10 +17,12 @@ import {
   consumeExportAndBuild,
   decodeClipFrames,
   evidenceDigest,
+  failedDetail,
   ffmpegAvailable,
   fixturePath,
   landmarkDeltaForTest,
   meanPngDelta,
+  queueFailed,
   queueFinished,
   queuePaused,
   readManifest,
@@ -73,7 +75,12 @@ test("a damaged last frame fails even when the start matches", async ({ page }) 
   const child = startFidelityDesk(projectDir, "endframe");
   try {
     await approveThroughDesk(page, child, projectDir);
-    await expect.poll(() => queueFinished(projectDir) || queuePaused(projectDir), { timeout: 180_000 }).toBe(true);
+    await expect
+      .poll(() => queueFinished(projectDir) || queuePaused(projectDir) || queueFailed(projectDir), { timeout: 180_000 })
+      .toBe(true);
+    if (queueFailed(projectDir)) {
+      throw new Error(`The fidelity build failed: ${failedDetail(projectDir)}`);
+    }
     const reports = compareReports(projectDir);
     const motionFail = reports.some((report) =>
       report.faults.some((fault) => /ending|last frame|motion/i.test(fault.fault)),
@@ -98,7 +105,10 @@ test("a persistent defect pauses at the configured repair limit", async ({ page 
   const child = startFidelityDesk(projectDir, "persistent");
   try {
     await approveThroughDesk(page, child, projectDir);
-    await expect.poll(() => queuePaused(projectDir), { timeout: 180_000 }).toBe(true);
+    await expect.poll(() => queuePaused(projectDir) || queueFailed(projectDir), { timeout: 180_000 }).toBe(true);
+    if (queueFailed(projectDir)) {
+      throw new Error(`The fidelity build failed: ${failedDetail(projectDir)}`);
+    }
     const queue = readQueue(projectDir);
     expect(queue.pause?.reason).toBe("comp-mismatch");
     expect(repairRounds(projectDir)).toBeGreaterThan(0);
@@ -117,7 +127,10 @@ test("approving hero B rebuilds the page with revision B", async ({ page }) => {
   const child = startFidelityDesk(projectDir, "none");
   try {
     const url = await approveThroughDesk(page, child, projectDir);
-    await expect.poll(() => queueFinished(projectDir), { timeout: 180_000 }).toBe(true);
+    await expect.poll(() => queueFinished(projectDir) || queueFailed(projectDir), { timeout: 180_000 }).toBe(true);
+    if (queueFailed(projectDir)) {
+      throw new Error(`The fidelity build failed: ${failedDetail(projectDir)}`);
+    }
     await openDesk(page, url);
     const hero = page.locator('[data-scene-section="hero"]');
     const beforeUpload = await hero.locator("[data-scene-option]").count();
@@ -135,7 +148,10 @@ test("approving hero B rebuilds the page with revision B", async ({ page }) => {
     await approveSeam(page, "hero-story");
     await approveSeam(page, "story-offer");
     await page.locator("[data-blueprint-export]").getByRole("button", { name: /Build my website|Rebuild/ }).click();
-    await expect.poll(() => queueFinished(projectDir), { timeout: 180_000 }).toBe(true);
+    await expect.poll(() => queueFinished(projectDir) || queueFailed(projectDir), { timeout: 180_000 }).toBe(true);
+    if (queueFailed(projectDir)) {
+      throw new Error(`The fidelity build failed: ${failedDetail(projectDir)}`);
+    }
     const html = readFileSync(path.join(projectDir, "dist", "index.html"), "utf8");
     expect(html).toContain('data-hero-revision="B"');
     expect(html).toContain(FIDELITY_COPY.heroB.heading);
@@ -181,7 +197,12 @@ async function runGoodCase(
   try {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await approveThroughDesk(page, child, projectDir);
-    await expect.poll(() => queueFinished(projectDir) || queuePaused(projectDir), { timeout: 180_000 }).toBe(true);
+    await expect
+      .poll(() => queueFinished(projectDir) || queuePaused(projectDir) || queueFailed(projectDir), { timeout: 180_000 })
+      .toBe(true);
+    if (queueFailed(projectDir)) {
+      throw new Error(`The fidelity build failed: ${failedDetail(projectDir)}`);
+    }
     if (!queueFinished(projectDir)) {
       throw new Error(`The fidelity build paused: ${pauseDetail(projectDir)}`);
     }
@@ -365,9 +386,26 @@ async function assertBuiltSite(page: Page, projectDir: string, hero: "A" | "B"):
 
   const qa = (await import(pathToFileURL(packagedModule("qa", "src/index.ts")).href)) as {
     inspectReducedMotionHtml: (html: string) => Promise<{ ok: boolean; problems: readonly string[] }>;
+    runSiteDesignGates: (request: {
+      html: string;
+      root: string;
+      assets?: Readonly<Record<string, Buffer | string>>;
+      outputDir?: string;
+    }) => Promise<{ hold: boolean; checks: Array<{ status: string; level: string; required: boolean; reason: string }> }>;
   };
-  const reduced = await qa.inspectReducedMotionHtml(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8"));
+  const dist = path.join(projectDir, "dist");
+  const html = readFileSync(path.join(dist, "index.html"), "utf8");
+  const reduced = await qa.inspectReducedMotionHtml(html);
   expect(reduced.ok, reduced.problems.join(" ")).toBe(true);
+  const assets: Record<string, Buffer> = {};
+  for (const name of readdirSync(dist)) {
+    assets[`/${name}`] = readFileSync(path.join(dist, name));
+  }
+  const gates = await qa.runSiteDesignGates({ html, root: projectDir, assets, outputDir: dist });
+  const held = gates.checks.filter(
+    (check) => check.level !== "warn" && check.required && check.status !== "pass" && check.status !== "not-applicable",
+  );
+  expect(gates.hold, held.map((check) => check.reason).join(" ")).toBe(true);
 }
 
 async function openDesk(page: Page, root: string): Promise<void> {

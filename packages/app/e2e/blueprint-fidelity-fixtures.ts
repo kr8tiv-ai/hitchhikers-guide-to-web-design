@@ -9,6 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { inflateSync } from "node:zlib";
 import {
   approveComp,
   approveRequiredSketches,
@@ -672,7 +673,43 @@ function motionFaults(projectDir: string, req: ThinkRequest): unknown[] {
       );
     }
   }
+  const recorded = recordedBuiltFrames(req.shot);
+  if (recorded.length < 2) {
+    faults.push(fault("motion", req.sectionId ?? "seam", "The Chromium motion recording is missing.", "motion"));
+  } else {
+    const first = recorded[0] ?? "";
+    const last = recorded[recorded.length - 1] ?? "";
+    if (meanPngDelta(first, last) < 2) {
+      faults.push(fault("motion", req.sectionId ?? "seam", "The recorded transition never changed frames.", "motion"));
+    }
+    if (frameMostlyMiss(last)) {
+      faults.push(fault("motion", req.sectionId ?? "seam", "The recorded transition ending does not match the approved clip.", "motion"));
+    }
+  }
   return faults;
+}
+
+function recordedBuiltFrames(shot: string): string[] {
+  const dir = path.join(path.dirname(shot), "record", "built");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => name.startsWith("frame-") && name.endsWith(".png"))
+    .sort()
+    .map((name) => path.join(dir, name));
+}
+
+function frameMostlyMiss(file: string): boolean {
+  const image = decodePng(file);
+  const pixels = image.width * image.height;
+  if (pixels === 0) return true;
+  let miss = 0;
+  for (let i = 0; i < pixels; i += 1) {
+    const r = image.rgb[i * 3] ?? 0;
+    const g = image.rgb[i * 3 + 1] ?? 0;
+    const b = image.rgb[i * 3 + 2] ?? 0;
+    if (r > 200 && g < 40 && b > 120) miss += 1;
+  }
+  return miss / pixels > 0.2;
 }
 
 function seamIdFromComp(comp: string): "hero-story" | "story-offer" {
@@ -710,14 +747,95 @@ export function meanPngDelta(left: string, right: string): number {
   return sum / n;
 }
 
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
 function decodePng(file: string): { width: number; height: number; rgb: number[] } {
-  const header = readFileSync(file);
-  const width = header.readUInt32BE(16);
-  const height = header.readUInt32BE(20);
-  const raw = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], {
-    maxBuffer: 20_000_000,
-  });
-  return { width, height, rgb: [...raw] };
+  const bytes = readFileSync(file);
+  if (bytes.length < 8 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new Error(`PNG signature is missing in ${file}.`);
+  }
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 0;
+  const idat: Buffer[] = [];
+  while (offset + 12 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const type = bytes.toString("ascii", offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    const crcEnd = dataEnd + 4;
+    if (dataEnd < dataStart || crcEnd > bytes.length) throw new Error(`PNG chunk is truncated in ${file}.`);
+    const data = bytes.subarray(dataStart, dataEnd);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      const depth = data[8];
+      const color = data[9];
+      if (depth !== 8 || data[10] !== 0 || data[11] !== 0 || data[12] !== 0) {
+        throw new Error(`PNG bit depth, compression, or interlace is not supported in ${file}.`);
+      }
+      channels = color === 0 ? 1 : color === 2 ? 3 : color === 4 ? 2 : color === 6 ? 4 : 0;
+      if (channels === 0 || width < 1 || height < 1) throw new Error(`PNG color type or size is not supported in ${file}.`);
+    } else if (type === "IDAT") {
+      idat.push(Buffer.from(data));
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = crcEnd;
+  }
+  if (width < 1 || height < 1 || channels === 0 || idat.length === 0) {
+    throw new Error(`PNG is missing image data in ${file}.`);
+  }
+  const inflated = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  if (inflated.length < height * (stride + 1)) throw new Error(`PNG pixel data is short in ${file}.`);
+  const pixels = unfilterPng(inflated, height, stride, channels);
+  const rgb: number[] = [];
+  for (let i = 0; i < width * height; i += 1) {
+    const src = i * channels;
+    if (channels <= 2) {
+      const gray = pixels[src] ?? 0;
+      rgb.push(gray, gray, gray);
+    } else {
+      rgb.push(pixels[src] ?? 0, pixels[src + 1] ?? 0, pixels[src + 2] ?? 0);
+    }
+  }
+  return { width, height, rgb };
+}
+
+function unfilterPng(data: Buffer, height: number, stride: number, channels: number): Buffer {
+  const out = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y += 1) {
+    const filter = data[y * (stride + 1)];
+    const rowStart = y * (stride + 1) + 1;
+    const outStart = y * stride;
+    const prevStart = (y - 1) * stride;
+    for (let x = 0; x < stride; x += 1) {
+      const filtered = data[rowStart + x] ?? 0;
+      const left = x >= channels ? (out[outStart + x - channels] ?? 0) : 0;
+      const up = y > 0 ? (out[prevStart + x] ?? 0) : 0;
+      const upLeft = y > 0 && x >= channels ? (out[prevStart + x - channels] ?? 0) : 0;
+      let value = filtered;
+      if (filter === 1) value = (filtered + left) & 255;
+      else if (filter === 2) value = (filtered + up) & 255;
+      else if (filter === 3) value = (filtered + Math.floor((left + up) / 2)) & 255;
+      else if (filter === 4) value = (filtered + paeth(left, up, upLeft)) & 255;
+      else if (filter !== 0) throw new Error("PNG filter is not supported.");
+      out[outStart + x] = value;
+    }
+  }
+  return out;
+}
+
+function paeth(left: number, up: number, upLeft: number): number {
+  const estimate = left + up - upLeft;
+  const leftDelta = Math.abs(estimate - left);
+  const upDelta = Math.abs(estimate - up);
+  const diagonal = Math.abs(estimate - upLeft);
+  if (leftDelta <= upDelta && leftDelta <= diagonal) return left;
+  if (upDelta <= diagonal) return up;
+  return upLeft;
 }
 
 export function ffmpegAvailable(): boolean {
@@ -762,6 +880,20 @@ export function queuePaused(projectDir: string): boolean {
   if (!existsSync(file)) return false;
   const queue = JSON.parse(readFileSync(file, "utf8")) as { pause?: { reason?: string } };
   return queue.pause !== undefined;
+}
+
+export function queueFailed(projectDir: string): boolean {
+  const file = path.join(projectDir, ".hitchhiker", "queue.json");
+  if (!existsSync(file)) return false;
+  const queue = JSON.parse(readFileSync(file, "utf8")) as { items?: Array<{ status?: string }> };
+  return (queue.items ?? []).some((item) => item.status === "failed");
+}
+
+export function failedDetail(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "build-run.json");
+  if (!existsSync(file)) return "a queue item failed";
+  const run = JSON.parse(readFileSync(file, "utf8")) as { promptId?: string; reason?: string };
+  return `${run.promptId ?? "unknown"} ${run.reason ?? "a queue item failed"}`.trim();
 }
 
 export function readQueue(projectDir: string): { pause?: { reason?: string }; items?: Array<{ id?: string; status?: string }> } {
