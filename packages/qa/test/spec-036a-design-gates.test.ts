@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -538,6 +538,69 @@ test("typography defaults warn on five UI weights and 12px navigation, and honou
   assert.ok(recorded);
   assert.equal(recorded?.status, "pass");
   assert.match(recorded?.reason ?? "", /DESIGN\.md/);
+});
+
+test("design gates load exported CSS from the site output folder", { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hh-036a-output-assets-"));
+  const output = path.join(dir, "dist");
+  mkdirSync(output, { recursive: true });
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lake visit</title>
+<link rel="stylesheet" href="./site.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <main id="content" tabindex="-1">
+    <h1>Book a lake visit</h1>
+    <p data-pitch>Walk the quiet shore and keep the copy readable.</p>
+    <img data-poster src="${POSTER}" alt="Still water" width="320" height="180">
+    <p><a class="cta" data-primary href="#visit">Plan a visit</a></p>
+    <section id="visit"><h2>Plan a visit</h2><p>Hours stay on the page.</p></section>
+  </main>
+  <footer>The shore path stays open.</footer>
+</body>
+</html>`;
+  writeFileSync(path.join(output, "index.html"), html, "utf8");
+  writeFileSync(
+    path.join(output, "site.css"),
+    `body { margin: 0; font: 16px/1.5 Georgia, serif; }
+:focus-visible { outline: 3px solid #1a1a1a; outline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: 8px; min-width: 44px; min-height: 44px; }
+a.cta, nav a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+img { max-width: 100%; height: auto; }`,
+    "utf8",
+  );
+  try {
+    const bare = await runSiteDesignGates({ html, root: dir, parts: ["layout"], route: "/" });
+    const bareHit = bare.checks.find((check) => check.ruleId === "viewport.hit-area" && check.status === "fail");
+    assert.ok(bareHit, "an unstyled export should miss the hit-area floor");
+    const loaded = await runSiteDesignGates({
+      html,
+      root: dir,
+      parts: ["layout"],
+      route: "/",
+      outputDir: output,
+    });
+    const loadedHit = loaded.checks.filter((check) => check.ruleId === "viewport.hit-area");
+    assert.equal(loadedHit.length > 0, true);
+    assert.equal(
+      loadedHit.every((check) => check.status === "pass"),
+      true,
+      loadedHit.map((check) => check.reason).join(" "),
+    );
+    const skip = loaded.checks.filter((check) => check.ruleId === "viewport.skip-link");
+    assert.equal(
+      skip.every((check) => check.status === "pass"),
+      true,
+      skip.map((check) => check.reason).join(" "),
+    );
+  } finally {
+    removeTempDir(dir);
+  }
 });
 
 test("zero paid API calls and zero external network calls on the fixture path", { timeout: 60_000 }, async () => {

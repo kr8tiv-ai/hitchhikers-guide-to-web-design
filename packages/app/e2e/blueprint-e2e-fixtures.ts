@@ -191,10 +191,12 @@ export function siteHtml(broken = false): string {
     <p id="visit-panel" hidden>Shoreline hours stay open from morning until the last still light.</p>
   </header>
   <main>
-    <section id="hero" data-section="hero">
+    <section id="hero" data-section="hero" tabindex="-1">
       <div class="glass">
         <h1>${SECTION_COPY.hero.heading}</h1>
         <p>${SECTION_COPY.hero.body}</p>
+        <img data-poster src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQz/YCAAGBANUMoEQhAAAAAElFTkSuQmCC" alt="Still water at the lake" width="48" height="28">
+        <p><a class="cta" data-primary href="#offer">Book a shoreline hour</a></p>
       </div>
     </section>
     <section id="story" data-section="story">
@@ -210,6 +212,7 @@ export function siteHtml(broken = false): string {
       </div>
     </section>
   </main>
+  <footer>Shoreline hours stay on the page.</footer>
   <script src="./site.js"></script>
 </body>
 </html>
@@ -218,11 +221,15 @@ export function siteHtml(broken = false): string {
 
 export function siteCss(): string {
   return `html, body { margin: 0; background: #f4f1ea; color: #1a1a1a; font-family: Georgia, serif; font-size: 16px; }
+:focus-visible { outline: 3px solid #1a1a1a; outline-offset: 2px; }
 .skip { position: absolute; left: 8px; top: 8px; transform: translateY(-150%); min-width: 44px; min-height: 44px; padding: 0 12px; background: #f4f1ea; color: #1a1a1a; }
 .skip:focus { transform: none; }
 header { padding: 12px 16px; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; }
-nav a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+nav a, button, a.cta { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+a.cta { color: inherit; }
+img[data-poster] { display: block; width: 48px; max-width: 100%; height: 28px; margin-top: 8px; background: #1f6b4a; object-fit: cover; }
+footer { padding: 16px; }
 section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
 #hero, #story, #offer { background: #1f6b4a; color: #f4f1ea; }
 .glass { max-width: 36rem; padding: 24px; border: 1px solid rgba(244, 241, 234, 0.45); background: rgba(244, 241, 234, 0.16); backdrop-filter: blur(12px); }
@@ -230,6 +237,13 @@ h1, h2 { margin: 0 0 12px; line-height: 1.2; }
 p { margin: 0; max-width: 38rem; line-height: 1.5; }
 @media (max-width: 767px) {
   section { min-height: 70vh; }
+  #hero { padding-top: 16px; padding-bottom: 16px; }
+  #hero .glass { padding: 16px; }
+  #hero img[data-poster] { width: 48px; height: 28px; margin-top: 8px; }
+}
+@media (max-height: 500px) {
+  section { padding-top: 16px; padding-bottom: 16px; }
+  img[data-poster] { width: 48px; height: 28px; margin-top: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

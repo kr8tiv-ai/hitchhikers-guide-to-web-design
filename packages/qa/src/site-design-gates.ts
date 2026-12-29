@@ -3,7 +3,7 @@
  * `.hitchhiker/qa/SITE-DESIGN-GATES.json`. A required skip is not a pass.
  */
 
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inspectColdPerformanceHtml, type ColdPerformanceReport } from "./cold-performance-gate.ts";
 import { withDesignBrowser } from "./design-gate-browser.ts";
@@ -57,7 +57,7 @@ export function siteDesignGatesPath(root: string): string {
 export async function runSiteDesignGates(request: SiteDesignGateRequest): Promise<SiteDesignGateResult> {
   const parts = request.parts ?? ALL_PARTS;
   const assets = {
-    ...(request.outputDir === undefined || request.outputDir.trim() === "" ? {} : await loadOutputAssets(request.outputDir)),
+    ...(await assetsFromOutput(request.outputDir, request.route)),
     ...(request.assets ?? {}),
   };
   return withDesignBrowser(async (browser) => {
@@ -161,13 +161,35 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
   });
 }
 
-async function loadOutputAssets(outputDir: string): Promise<Record<string, Buffer>> {
+/**
+ * Exported pages link CSS, scripts, images, and clips beside the HTML. The gate
+ * server only answers paths in this map, so a compare that passes the HTML
+ * alone would measure an unstyled page.
+ */
+async function assetsFromOutput(
+  outputDir: string | undefined,
+  route: string | undefined,
+): Promise<Record<string, Buffer>> {
+  if (outputDir === undefined || outputDir.trim() === "") return {};
+  const root = path.resolve(outputDir);
   const assets: Record<string, Buffer> = {};
-  await collectOutputAssets(outputDir, "", assets);
+  await collectOutputAssets(root, root, assets);
+  const nested = routeAssetRoot(root, route);
+  if (nested !== root) await collectOutputAssets(nested, nested, assets);
   return assets;
 }
 
-async function collectOutputAssets(dir: string, prefix: string, assets: Record<string, Buffer>): Promise<void> {
+function routeAssetRoot(outputDir: string, route: string | undefined): string {
+  const clean = (route ?? "/").trim();
+  if (clean === "" || clean === "/") return outputDir;
+  const slug = clean.replace(/^\/+/, "").replace(/\/+$/, "");
+  const nested = path.resolve(outputDir, slug);
+  const prefix = outputDir.endsWith(path.sep) ? outputDir : `${outputDir}${path.sep}`;
+  if (nested !== outputDir && !nested.startsWith(prefix)) return outputDir;
+  return nested;
+}
+
+async function collectOutputAssets(dir: string, base: string, assets: Record<string, Buffer>): Promise<void> {
   let names: string[] = [];
   try {
     names = await readdir(dir);
@@ -178,19 +200,21 @@ async function collectOutputAssets(dir: string, prefix: string, assets: Record<s
     const abs = path.join(dir, name);
     let info;
     try {
-      info = await stat(abs);
+      info = await lstat(abs);
     } catch {
       continue;
     }
-    const rel = `${prefix}${name}`;
+    if (info.isSymbolicLink()) continue;
     if (info.isDirectory()) {
-      await collectOutputAssets(abs, `${rel}/`, assets);
+      await collectOutputAssets(abs, base, assets);
       continue;
     }
     if (!info.isFile()) continue;
     if (!/\.(css|js|mjs|png|jpe?g|webp|gif|svg|mp4|webm|mov|woff2?|glb)$/i.test(name)) continue;
+    const rel = path.relative(base, abs).split(path.sep).join("/");
+    if (rel === "" || rel.startsWith("..")) continue;
     try {
-      assets[`/${rel.replace(/\\/g, "/")}`] = await readFile(abs);
+      assets[`/${rel}`] = await readFile(abs);
     } catch {
       // A missing export file stays absent so the gate can report the page as served.
     }
