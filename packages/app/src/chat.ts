@@ -66,22 +66,34 @@ export function renderStepBar(current: number): string {
   return `<nav class="hh-steps" data-step-bar tabindex="0" aria-label="Project steps">${items.join("")}</nav>`;
 }
 
-export function renderAnswersList(answers: readonly ChatAnswer[]): string {
-  const rows =
-    answers.length === 0
-      ? `<p class="hh-side__empty">Answers appear here after you send one.</p>`
-      : answers
-          .map(
-            (answer) => `<div class="hh-ans" data-answer-row="${escapeHtml(answer.id)}">
+const SIDEBAR_IDS = ["Q-01", "Q-02", "Q-05", "Q-06", "Q-04", "Q-15", "Q-04a", "Q-21", "Q-22", "Q-12"] as const;
+
+function answerRow(answer: ChatAnswer): string {
+  return `<div class="hh-ans" data-answer-row="${escapeHtml(answer.id)}">
         <div class="hh-ans__q">${escapeHtml(answer.label)}</div>
         <div class="hh-ans__a"><span>${escapeHtml(answer.value)}</span><button type="button" class="hh-ans__edit" data-edit="${escapeHtml(answer.id)}">Edit</button></div>
-      </div>`,
-          )
-          .join("\n");
+      </div>`;
+}
+
+export function renderAnswersList(answers: readonly ChatAnswer[]): string {
+  const byId = new Map(answers.map((answer) => [answer.id, answer]));
+  const primary = SIDEBAR_IDS.map((id) => byId.get(id)).filter((answer) => answer !== undefined);
+  const primaryIds = new Set(primary.map((answer) => answer.id));
+  const rest = answers.filter((answer) => !primaryIds.has(answer.id));
+  const shown = primary.length > 0 ? primary : answers;
+  const rows =
+    shown.length === 0
+      ? `<p class="hh-side__empty">Answers appear here after you send one.</p>`
+      : shown.map((answer) => answerRow(answer)).join("\n");
+  const more =
+    primary.length > 0 && rest.length > 0
+      ? `<details class="hh-side__more" data-more-answers><summary>More answers</summary>${rest.map((answer) => answerRow(answer)).join("\n")}</details>`
+      : "";
   return `<div data-answers-root role="region" aria-label="Your answers">
     <aside class="hh-side" data-answers-list>
       <h2 class="hh-side__title">Your answers</h2>
       ${rows}
+      ${more}
       <p class="hh-side__foot">Click any earlier answer to change it.</p>
     </aside>
     <div class="hh-ansbar">
@@ -153,7 +165,7 @@ export function renderPublishConfirm(input: {
         <input type="hidden" name="csrf" value="${escapeHtml(input.token)}" />
         <input type="hidden" name="action" value="publish" />
         <label class="hh-publish__confirm"><input type="checkbox" name="confirmHost" value="yes" required /> I confirm this host and approve the publish.</label>
-        <button class="hh-btn hh-btn--primary" type="submit" data-publish-approve>Publish site</button>
+        <button class="hh-btn hh-btn--primary" type="submit" data-publish-approve>Confirm the host and publish</button>
       </form>
     </section>`;
 }
@@ -166,6 +178,7 @@ export function answerLabel(id: string, ask: string): string {
     "Q-06": "Main action",
     "Q-04": "References",
     "Q-15": "Taste",
+    "Q-04a": "Logo",
     "Q-21": "Motion",
     "Q-22": "Video",
     "Q-12": "Languages",

@@ -163,7 +163,6 @@ const EMPTY_ANSWER = "Write an answer or skip.";
 /** Shown under the voice button the first time that button is used. Chrome's Web Speech API uploads the audio. */
 export const VOICE_SERVICE_NOTE = "Chrome sends this audio to its speech service.";
 const DONE_TITLE = "Here is what I understood. Change anything before I design.";
-const DONE_WHY = "Each line can be edited. The next step stays one button.";
 const EMPTY_TITLE = "No question yet.";
 const EMPTY_WHY = "One card will sit here when the interview starts.";
 const SAVE_FAILED = "The answer did not save. Try again, or skip.";
@@ -378,7 +377,6 @@ function doneCard(state: CardState): string {
   if (brief === undefined || brief === null) {
     return `<article class="hh-qcard" data-done="true" data-question-id="" aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
-  <p class="hh-qcard__why">${escapeHtml(DONE_WHY)}</p>
 ${reviewLine}${summaryHtml}${nextHtml}</article>`;
   }
   const status = brief.status;
@@ -400,7 +398,6 @@ ${reviewLine}${summaryHtml}${nextHtml}</article>`;
   }
   return `<article class="hh-qcard" data-done="true" data-question-id="" data-brief-status="${status}" aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
-  <p class="hh-qcard__why">${escapeHtml(DONE_WHY)}</p>
 ${reviewLine}${summaryHtml}${nextHtml}${action}</article>`;
 }
 
@@ -418,19 +415,14 @@ function groupSummaryLines(
   ];
   const byId = new Map(lines.map((line) => [line.id, line]));
   const grouped: Array<{ id: string; label: string; value: string }> = [];
-  const used = new Set<string>();
   for (const group of groups) {
     const parts = group.ids.map((id) => byId.get(id)).filter((line) => line !== undefined);
     if (parts.length === 0) continue;
-    for (const part of parts) used.add(part.id);
     grouped.push({
       id: parts[0]?.id ?? group.ids[0] ?? "",
       label: group.label,
       value: parts.map((part) => part.value).join(". "),
     });
-  }
-  for (const line of lines) {
-    if (!used.has(line.id)) grouped.push(line);
   }
   return grouped;
 }
@@ -715,7 +707,7 @@ ${kickerBlock(question, state.counts)}${partLine}${reviewLine}${assumptionBlock(
 ${helpBlock(help)}${whyLine(why)}${galleryHtml}${tipLine}${whereToLook(resources)}${fontHtml}${pushLine}  <div class="hh-qcard__composer" data-chat-composer>
 ${choicesHtml}${treeButtonsHtml}  <label class="hh-qcard__field">
     <span class="hh-qcard__label">Your answer</span>
-    <textarea class="hh-qcard__input" id="hh-card-draft" name="draft" rows="5" autocomplete="off"${attr("placeholder", scrubCopy(sampleAnswer(question), question))}${described}>${escapeHtml(field)}</textarea>
+    <textarea class="hh-qcard__input" id="hh-card-draft" name="draft" rows="2" autocomplete="off"${attr("placeholder", scrubCopy(sampleAnswer(question), question))}${described}>${escapeHtml(field)}</textarea>
 ${draftStatus(state.draftNote, state.draftFade)}  </label>
 ${attachHtml}${hintLine}  <p class="${errorClass}" id="hh-card-error" data-card-error${alert}>${escapeHtml(state.error ?? "")}</p>
 ${timeoutRetry(state.error)}

@@ -1192,6 +1192,7 @@ export function mountDesk(env: DeskEnv): () => void {
   let filesSeededFor: string | null = null;
 
   const onClick = (event: DeskEvent): void => {
+    revealSkipTarget(event);
     if (isDeskLink(event.target)) flushLeaving();
     if (readMarked(event.target, "data-restart-open") !== null) {
       event.preventDefault();
@@ -1471,7 +1472,7 @@ export function mountDesk(env: DeskEnv): () => void {
       flushLeaving();
     }
   };
-  const onSkipClick = (event: DeskEvent): void => {
+  const revealSkipTarget = (event: DeskEvent): void => {
     let node = event.target;
     let link: DeskElement | null = null;
     while (node !== null) {
@@ -1601,7 +1602,6 @@ export function mountDesk(env: DeskEnv): () => void {
   env.document.addEventListener("contextmenu", onContextMenu);
   env.document.addEventListener("visibilitychange", onVisibility);
   env.document.addEventListener("focusin", onFocusIn);
-  env.document.addEventListener("click", onSkipClick);
   let splashDismissed = false;
   let splashFromSkip = false;
   /** Cover was already gone at mount. Reload can restore a scroll that dismissed the cue. */
@@ -1695,7 +1695,6 @@ export function mountDesk(env: DeskEnv): () => void {
     stopTour();
     stopTools();
     env.document.removeEventListener("click", onClick);
-    env.document.removeEventListener("click", onSkipClick);
     env.document.removeEventListener("input", onInput);
     env.document.removeEventListener("compositionend", onInput);
     env.document.removeEventListener("change", onChange);
@@ -5032,6 +5031,8 @@ export function mountDesk(env: DeskEnv): () => void {
   }
 
   function revealHeading(heading: DeskElement, view: DeskWindow | null): void {
+    // The tour owns the viewport while it is open. Scrolling the question hides it.
+    if (env.document.querySelector("[data-tour]") !== null) return;
     const box = typeof heading.getBoundingClientRect === "function" ? heading.getBoundingClientRect() : null;
     const height = view?.innerHeight;
     const alreadyVisible =
@@ -5052,7 +5053,9 @@ export function mountDesk(env: DeskEnv): () => void {
     const composer = env.document.querySelector("[data-chat-composer]");
     if (composer === null || typeof composer.getBoundingClientRect !== "function") return;
     const limit = composer.getBoundingClientRect().top - 12;
-    const why = env.document.querySelector(".hh-qcard__why");
+    let card: DeskElement | null = heading;
+    while (card !== null && card.getAttribute("data-question-id") === null) card = card.parentElement;
+    const why = card === null ? null : card.querySelector(".hh-qcard__why");
     const whyBox = why !== null && typeof why.getBoundingClientRect === "function" ? why.getBoundingClientRect() : null;
     const headingBox = heading.getBoundingClientRect();
     const blockBottom =

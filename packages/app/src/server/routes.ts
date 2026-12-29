@@ -241,6 +241,7 @@ import { renderFriendly, splitPublicError } from "../friendly.ts";
 import { renderReplayControl, renderTour } from "../tour.ts";
 import { renderElevatePickCards, type ElevatePickModel } from "../brand/approve-cards.ts";
 import { renderLaunchCard } from "../approval.ts";
+import { attemptConfirmedPublish } from "./publish-site.ts";
 import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } from "./brand-desk.ts";
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
 import { approveMain, brandBriefMain, dashboardBriefNote, type ApproveStage } from "./brief-page.ts";
@@ -5186,7 +5187,8 @@ async function publishConfirmedSite(projectDir: string): Promise<string> {
     file,
     `${JSON.stringify({ yes: true, host: recorded.host, cost: recorded.cost, previewCost: "none", confirmed: true }, null, 2)}\n`,
   );
-  return `The host is confirmed as ${named?.label ?? "Hostinger"}. The site was not sent because that host is not connected on this computer.`;
+  const sent = await attemptConfirmedPublish(projectDir, named?.id ?? "hostinger");
+  return `The host is confirmed as ${named?.label ?? "Hostinger"}. ${sent}`;
 }
 
 function launchCard(token: string, projectDir: string): string {

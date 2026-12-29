@@ -18,9 +18,9 @@ test.describe("spec 041 chat ui", () => {
   test("desktop chat, summary, built site, and reload keep the next step and Edit", async ({ page }) => {
     test.setTimeout(120_000);
     const projectDir = await mkdtemp(path.join(tmpdir(), "hh-041-e2e-"));
-    const child = startDesk(projectDir);
+    let child = startDesk(projectDir);
     try {
-      const url = await readUrl(child);
+      let url = await readUrl(child);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await expect(page.locator("[data-chat-shell]")).toBeVisible();
@@ -29,13 +29,20 @@ test.describe("spec 041 chat ui", () => {
       await expect(page.locator("[data-chat-composer]")).toBeVisible();
       await expect(page.locator("[data-interview-part]")).toContainText("Part 1 of 6");
       await expect(page.locator("[data-splash]")).toHaveCount(0);
-      await shot(page, "chat-desktop");
+      const askBox = await page.locator("#hh-card-ask").boundingBox();
+      const composerBox = await page.locator("[data-chat-composer]").boundingBox();
+      expect(askBox).not.toBeNull();
+      expect(composerBox).not.toBeNull();
+      expect(askBox!.y + askBox!.height).toBeLessThanOrEqual(composerBox!.y + 1);
+      expect(composerBox!.y + composerBox!.height).toBeGreaterThan(700);
 
       await page.locator("#hh-card-draft").fill("Finca Directa");
       await page.locator('[data-action="answer"]').click();
       await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
       await expect(page.locator("[data-answers-list]")).toContainText("Finca Directa");
       await expect(page.locator("[data-edit='Q-01']").first()).toBeVisible();
+      await expect(page.locator("[data-guide-notes]")).not.toContainText("could not finish checking");
+      await shot(page, "chat-desktop");
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
@@ -43,8 +50,16 @@ test.describe("spec 041 chat ui", () => {
       await expectVisibleFocus(page);
       await expect(page.locator("#hh-card-ask, #hh-card-draft, [data-chat-next]").first()).toBeVisible();
 
+      mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+      writeFileSync(
+        path.join(projectDir, ".hitchhiker", "interview.json"),
+        `${JSON.stringify({ version: 1, answers: finishedAnswers(), cursor: finishedAnswers().length, pushedIds: [] }, null, 2)}\n`,
+      );
       mkdirSync(path.join(projectDir, "dist"), { recursive: true });
       writeFileSync(path.join(projectDir, "dist", "index.html"), "<!doctype html><title>Site</title><h1>Farmland in Costa Rica</h1>\n", "utf8");
+      await stopChild(child);
+      child = startDesk(projectDir);
+      url = await readUrl(child);
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("button", { name: "Edit this site" }).or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible();
       await expect(page.getByText("Change a section")).toBeVisible();
@@ -73,14 +88,16 @@ test.describe("spec 041 chat ui", () => {
       await page.locator("#hh-card-draft").fill("Finca Directa");
       await page.locator('[data-action="answer"]').click();
       await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
+      await expect(page.locator("body")).not.toContainText("could not finish checking");
       await expect(page.locator("[data-chat-composer]")).toBeVisible();
       await expect(page.locator("[data-action='answer']")).toBeVisible();
       await expect(page.locator("[data-answers-toggle]")).toBeVisible();
+      await expect(page.locator("#hh-card-ask")).toBeVisible();
+      await page.screenshot({ path: path.join(ARTIFACTS, "chat-mobile.png"), fullPage: false });
       if (await page.locator("[data-answers-toggle]").count()) {
         await page.locator("[data-answers-toggle]").click();
       }
       await expect(page.locator("[data-edit='Q-01']").first()).toBeVisible();
-      await shot(page, "chat-mobile");
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
       await expect(page.locator("[data-action='answer']")).toBeVisible();
@@ -94,41 +111,7 @@ test.describe("spec 041 chat ui", () => {
     test.setTimeout(60_000);
     const projectDir = await mkdtemp(path.join(tmpdir(), "hh-041-summary-"));
     mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
-    const answers = [
-      ["Q-01", "Finca Directa"],
-      ["Q-01a", "Use the name already given."],
-      ["Q-02", "Farmland listings in Costa Rica"],
-      ["Q-03", "A first site for this project."],
-      ["Q-03a", "No earlier site."],
-      ["Q-04", "tabacon.com, artvillas.com, dirt.baby"],
-      ["Q-04a", "No logo yet."],
-      ["Q-05", "Local farmers and expats"],
-      ["Q-05a", "People looking for farmland."],
-      ["Q-06", "Browse and contact a seller"],
-      ["Q-06a", "Contact a seller."],
-      ["Q-07", "A visitor finds land and contacts a seller"],
-      ["Q-08", "A calm visit."],
-      ["Q-09", "Home, Listings, Contact"],
-      ["Q-10", "Listings with photos and video, accounts"],
-      ["Q-11", "Accounts for farmers and buyers."],
-      ["Q-11a", "Sign in with email."],
-      ["Q-12", "English and Spanish"],
-      ["Q-12a", "Both languages on every page."],
-      ["Q-13", "Photos and video on each listing."],
-      ["Q-14", "Calm nature sites."],
-      ["Q-14a", "Quiet and spacious."],
-      ["Q-15", "Calm, natural, spacious"],
-      ["Q-16", "Soft light and open space."],
-      ["Q-17", "Warm greens and sand"],
-      ["Q-18", "A quiet farm photograph."],
-      ["Q-19", "Clean sans letters."],
-      ["Q-20", "A simple farm photograph."],
-      ["Q-21", "Slow drift"],
-      ["Q-22", "Make videos with Grok Imagine"],
-      ["Q-22a", "Short clips only."],
-      ["Q-23", "A public farm photo."],
-      ["Q-24", "Privacy, Terms"],
-    ].map(([id, value]) => ({ id, status: "ANSWERED", value }));
+    const answers = finishedAnswers();
     writeFileSync(
       path.join(projectDir, ".hitchhiker", "interview.json"),
       `${JSON.stringify({ version: 1, answers, cursor: answers.length, pushedIds: [] }, null, 2)}\n`,
@@ -188,6 +171,44 @@ async function expectVisibleFocus(page: Page): Promise<void> {
   expect(focused.id === "hh-card-ask" || focused.id === "hh-card-draft").toBe(true);
 }
 
+function finishedAnswers(): Array<{ id: string; status: string; value: string }> {
+  return [
+    ["Q-01", "Finca Directa"],
+    ["Q-01a", "Use the name already given."],
+    ["Q-02", "Farmland listings in Costa Rica"],
+    ["Q-03", "A first site for this project."],
+    ["Q-03a", "No earlier site."],
+    ["Q-04", "tabacon.com, artvillas.com, dirt.baby"],
+    ["Q-04a", "No logo yet."],
+    ["Q-05", "Local farmers and expats"],
+    ["Q-05a", "People looking for farmland."],
+    ["Q-06", "Browse and contact a seller"],
+    ["Q-06a", "Contact a seller."],
+    ["Q-07", "A visitor finds land and contacts a seller"],
+    ["Q-08", "A calm visit."],
+    ["Q-09", "Home, Listings, Contact"],
+    ["Q-10", "Listings with photos and video, accounts"],
+    ["Q-11", "Accounts for farmers and buyers."],
+    ["Q-11a", "Sign in with email."],
+    ["Q-12", "English and Spanish"],
+    ["Q-12a", "Both languages on every page."],
+    ["Q-13", "Photos and video on each listing."],
+    ["Q-14", "Calm nature sites."],
+    ["Q-14a", "Quiet and spacious."],
+    ["Q-15", "Calm, natural, spacious"],
+    ["Q-16", "Soft light and open space."],
+    ["Q-17", "Warm greens and sand"],
+    ["Q-18", "A quiet farm photograph."],
+    ["Q-19", "Clean sans letters."],
+    ["Q-20", "A simple farm photograph."],
+    ["Q-21", "Slow drift"],
+    ["Q-22", "Make videos with Grok Imagine"],
+    ["Q-22a", "Short clips only."],
+    ["Q-23", "A public farm photo."],
+    ["Q-24", "Privacy, Terms"],
+  ].map(([id, value]) => ({ id, status: "ANSWERED", value }));
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   mkdirSync(ARTIFACTS, { recursive: true });
   await page.screenshot({ path: path.join(ARTIFACTS, `${name}.png`), fullPage: true });
@@ -213,7 +234,13 @@ function childSource(): string {
     const specifier = process.env.HH_E2E_SERVER;
     const projectDir = process.env.HH_E2E_PROJECT;
     const loaded = await import(specifier);
-    const handle = await loaded.startServer({ projectDir, open: false });
+    const guideThink = async (req) => {
+      if (req.task === "pushback-judge") {
+        return { value: { vague: false, quote: "", sharperChoice: "" }, raw: "{}", durationMs: 0, cassette: "hit" };
+      }
+      return { value: { message: "What is the site for, and who is it for?", explanationLevel: "beginner", joke: false }, raw: "{}", durationMs: 0, cassette: "hit" };
+    };
+    const handle = await loaded.startServer({ projectDir, open: false, guideThink });
     process.stdout.write(handle.url + "\\n");
   `;
 }
