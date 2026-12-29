@@ -771,6 +771,16 @@ function runnerFor(projectDir: string): BuildSpawn | null {
   return runner;
 }
 
+/** The spawn a desk or test installed for this project, or the process runner. */
+export function resolveBuildRunner(projectDir: string): BuildSpawn | null {
+  return runnerFor(projectDir);
+}
+
+/** True while the shared site-build queue is writing this project. */
+export function siteBuildInFlight(projectDir: string): boolean {
+  return jobs.has(path.resolve(projectDir));
+}
+
 export interface ProjectPlanCoverage {
   rows: CoverageRow[];
   ok: boolean;

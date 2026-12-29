@@ -33,13 +33,13 @@ import {
   readVisualIdentity,
   sceneApprovalHolds,
   seamApprovalHolds,
-  siteOutputReady,
   syncBlueprintLineup,
   visualIdentityHolds,
 } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
 import { isGuidedSampleProject, readGuidedSampleState } from "../guided-sample.ts";
 import { renderGuidedSampleChrome } from "./guided-sample-desk.ts";
+import { renderLivePreviewPanel } from "./preview-desk.ts";
 
 export function renderBlueprintDesk(projectDir: string, token: string): string {
   if (!designLockMatches(projectDir)) return "";
@@ -79,7 +79,7 @@ function renderNextAction(projectDir: string, csrf: string, guided = false): str
     view.missingApprovals.length === 0
       ? ""
       : `<p data-missing-approval>${escapeHtml(view.missingApprovals[0] ?? "")}</p>`;
-  const preview = renderLivePreview(projectDir, view);
+  const preview = renderLivePreview(projectDir);
   return `<div class="hh-blueprint-next" data-blueprint-next data-blueprint-stage="${escapeHtml(next.stage)}">
       <p data-blueprint-next-label>Next: ${escapeHtml(next.label)}</p>
       <p>${escapeHtml(next.detail)}</p>
@@ -90,14 +90,8 @@ function renderNextAction(projectDir: string, csrf: string, guided = false): str
     </div>`;
 }
 
-function renderLivePreview(projectDir: string, view: ReturnType<typeof readSiteBuildView>): string {
-  if (!siteOutputReady(projectDir)) return "";
-  const older = view.olderRevision
-    ? `<p data-older-revision>${escapeHtml(view.previewLabel === "" ? "Showing an older revision until the new build finishes." : view.previewLabel)}</p>`
-    : view.previewLabel === ""
-      ? ""
-      : `<p data-preview-revision>${escapeHtml(view.previewLabel)}</p>`;
-  return `${older}<p><a class="hh-btn hh-btn--primary" href="/site-preview/" target="_blank" rel="noopener">Open live preview</a></p>`;
+function renderLivePreview(projectDir: string): string {
+  return renderLivePreviewPanel(projectDir);
 }
 
 function nextActionButton(
@@ -1017,7 +1011,7 @@ function renderExport(projectDir: string, csrf: string): string {
         <input type="hidden" name="action" value="blueprint-build" />
         <button class="hh-btn hh-btn--primary" type="submit"${canBuild ? "" : " disabled"}>${escapeHtml(buildLabel)}</button>
       </form>
-      ${renderLivePreview(projectDir, view)}
+      ${renderLivePreview(projectDir)}
     </div>`;
 }
 
