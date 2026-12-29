@@ -64,15 +64,20 @@ test("unit workflow covers Ubuntu and Windows and replays cassettes", () => {
   assertScheduleCron(doc, "0 6 * * *");
   assertContentsRead(doc);
   assertConcurrency(doc);
-  assert.deepEqual(Object.keys(workflow.jobs), ["unit", "macos"]);
+  assert.deepEqual(Object.keys(workflow.jobs), [
+    "ubuntu-lint",
+    "ubuntu-unit",
+    "ubuntu-pack",
+    "ubuntu",
+    "windows-lint",
+    "windows-unit",
+    "windows-pack",
+    "windows",
+    "macos",
+  ]);
 
-  const unit = workflow.jobs.unit;
-  assert.ok(unit, "unit job");
-  assert.equal(unit["runs-on"], "${{ matrix.os }}");
-  assert.deepEqual(matrixOs(doc, "unit").sort(), ["ubuntu-latest", "windows-latest"]);
-  assert.equal(jobNumber(doc, "unit", "timeout-minutes"), 60);
-  assert.equal(jobFailFast(doc, "unit"), false);
-  assertCiSteps(unit.steps, true);
+  assertOsPipeline(doc, workflow, "ubuntu", "ubuntu-latest", false);
+  assertOsPipeline(doc, workflow, "windows", "windows-latest", true);
 
   const macos = workflow.jobs.macos;
   assert.ok(macos, "macos job");
@@ -99,14 +104,27 @@ test("e2e workflow stays on Ubuntu and does not require a package script yet", (
   assert.deepEqual(triggerNames(doc), ["pull_request", "push", "workflow_call"]);
   assertContentsRead(doc);
   assertConcurrency(doc);
+  assert.deepEqual(Object.keys(workflow.jobs), ["e2e", "playwright"]);
   const e2e = workflow.jobs.e2e;
   assert.ok(e2e, "e2e job");
   assert.equal(e2e["runs-on"], "ubuntu-latest");
-  assert.equal(Object.keys(workflow.jobs).length, 1);
+  assert.equal(jobName(doc, "e2e"), "Playwright shard ${{ matrix.shard }}/4");
+  assert.deepEqual(matrixShard(doc, "e2e"), [1, 2, 3, 4]);
+  assert.equal(jobFailFast(doc, "e2e"), false);
 
   const runs = stepRuns(e2e.steps);
   assert.ok(runs.some((run) => run.includes("playwright install --with-deps chromium")));
-  assert.ok(runs.some((run) => run.includes("pnpm -r run --if-present e2e")));
+  assert.ok(runs.some((run) => run.trim() === "node scripts/ci-e2e-shard.mjs"));
+  assert.equal(stepEnv(e2e.steps, "End-to-end tests", "SHARDS"), "4");
+
+  const summary = workflow.jobs.playwright;
+  assert.ok(summary, "playwright summary job");
+  assert.equal(jobName(doc, "playwright"), "Playwright");
+  assert.equal(jobIf(doc, "playwright"), "always()");
+  assert.deepEqual(jobNeeds(doc, "playwright"), ["e2e"]);
+  const summaryRuns = stepRuns(summary.steps).join("\n");
+  assert.match(summaryRuns, /needs\.e2e\.result/);
+  assert.match(summaryRuns, /!= "success"/);
   assertPinnedUses(raw, doc);
   assertNoSecretsOrRelease(raw, doc);
 });
@@ -211,6 +229,62 @@ function assertScheduleCron(doc: YamlMap, cron: string): void {
   assert.equal(entry.cron, cron);
 }
 
+function assertOsPipeline(
+  doc: YamlMap,
+  workflow: { jobs: Record<string, WorkflowJob> },
+  prefix: "ubuntu" | "windows",
+  runsOn: string,
+  windowsLongpaths: boolean,
+): void {
+  const lint = workflow.jobs[`${prefix}-lint`];
+  const unit = workflow.jobs[`${prefix}-unit`];
+  const pack = workflow.jobs[`${prefix}-pack`];
+  const summary = workflow.jobs[prefix];
+  assert.ok(lint, `${prefix}-lint`);
+  assert.ok(unit, `${prefix}-unit`);
+  assert.ok(pack, `${prefix}-pack`);
+  assert.ok(summary, prefix);
+  assert.equal(lint["runs-on"], runsOn);
+  assert.equal(unit["runs-on"], runsOn);
+  assert.equal(pack["runs-on"], runsOn);
+  assert.equal(summary["runs-on"], runsOn);
+  assert.equal(jobName(doc, prefix), `Lint, typecheck, unit tests, and pack smoke (${runsOn})`);
+  assert.equal(jobIf(doc, prefix), "always()");
+  assert.deepEqual(jobNeeds(doc, prefix), [`${prefix}-lint`, `${prefix}-unit`, `${prefix}-pack`]);
+  assert.deepEqual(matrixShard(doc, `${prefix}-unit`), [1, 2, 3, 4]);
+  assert.equal(jobFailFast(doc, `${prefix}-unit`), false);
+
+  const lintRuns = stepRuns(lint.steps);
+  if (windowsLongpaths) {
+    assert.ok(lintRuns.some((run) => run.includes("core.longpaths true")));
+    assert.ok(stepRuns(unit.steps).some((run) => run.includes("core.longpaths true")));
+    assert.ok(stepRuns(pack.steps).some((run) => run.includes("core.longpaths true")));
+  }
+  assert.ok(lintRuns.some((run) => run.includes("pnpm install --frozen-lockfile")));
+  assert.ok(lintRuns.some((run) => run.includes("pnpm -r run --if-present lint")));
+  assert.ok(lintRuns.some((run) => run.includes("pnpm exec tsc -b")));
+  assert.ok(lintRuns.some((run) => run.includes("pnpm -r run --if-present eval")));
+  assert.equal(stepEnv(lint.steps, "Evals from cassettes", "HH_CASSETTE"), "replay");
+
+  const unitRuns = stepRuns(unit.steps);
+  assert.ok(unitRuns.some((run) => run.includes("pnpm install --frozen-lockfile")));
+  assert.ok(unitRuns.some((run) => run.trim() === "node scripts/ci-unit-shard.mjs"));
+  assert.equal(stepEnv(unit.steps, "Unit tests", "HH_CASSETTE"), "replay");
+  assert.equal(stepEnv(unit.steps, "Unit tests", "SHARDS"), "4");
+
+  const packRuns = stepRuns(pack.steps);
+  assert.ok(packRuns.some((run) => run.includes("pnpm install --frozen-lockfile")));
+  assert.ok(
+    packRuns.some((run) => run.trim() === "node --experimental-strip-types --test packages/cli/test/pack-243.test.ts"),
+  );
+
+  const summaryRuns = stepRuns(summary.steps).join("\n");
+  assert.match(summaryRuns, new RegExp(`needs\\.${prefix}-lint\\.result`));
+  assert.match(summaryRuns, new RegExp(`needs\\.${prefix}-unit\\.result`));
+  assert.match(summaryRuns, new RegExp(`needs\\.${prefix}-pack\\.result`));
+  assert.match(summaryRuns, /!= "success"/);
+}
+
 function assertCiSteps(steps: unknown[], windowsLongpaths: boolean): void {
   const runs = stepRuns(steps);
   if (windowsLongpaths) {
@@ -281,7 +355,7 @@ function jobFailFast(doc: YamlMap, jobId: string): boolean {
   return failFast;
 }
 
-function matrixOs(doc: YamlMap, jobId: string): string[] {
+function matrixShard(doc: YamlMap, jobId: string): number[] {
   const jobs = doc.jobs;
   if (!isMap(jobs)) throw new Error("jobs");
   const job = jobs[jobId];
@@ -290,9 +364,21 @@ function matrixOs(doc: YamlMap, jobId: string): string[] {
   if (!isMap(strategy)) throw new Error("strategy");
   const matrix = strategy.matrix;
   if (!isMap(matrix)) throw new Error("matrix");
-  const os = matrix.os;
-  if (!isStringArray(os)) throw new Error("matrix.os");
-  return os;
+  const shard = matrix.shard;
+  if (!Array.isArray(shard) || !shard.every((item) => typeof item === "number")) {
+    throw new Error("matrix.shard");
+  }
+  return shard;
+}
+
+function jobNeeds(doc: YamlMap, jobId: string): string[] {
+  const jobs = doc.jobs;
+  if (!isMap(jobs)) throw new Error("jobs");
+  const job = jobs[jobId];
+  if (!isMap(job)) throw new Error(jobId);
+  const needs = job.needs;
+  if (!isStringArray(needs)) throw new Error(`${jobId}.needs`);
+  return needs;
 }
 
 function stepRuns(steps: unknown[]): string[] {
