@@ -110,6 +110,7 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.getByRole("button", { name: "Gentle fade" })).toBeVisible();
     await expect(page.locator(".hh-transition__stage")).toHaveCount(4);
     await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
+    await expect(page.locator("#hh-sections[data-phase='design'], #hh-sections[data-phase='ready']")).toBeVisible({ timeout: 30_000 });
     for (let step = 0; step < 12; step += 1) {
       const phase = await page.locator("#hh-sections").getAttribute("data-phase");
       if (phase === "ready") break;
