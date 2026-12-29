@@ -4,7 +4,7 @@
  * the returned pictures, and the saved brand-kit file.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const LOGO_IDEAS_REL = ".hitchhiker/logo-ideas.json";
@@ -116,7 +116,73 @@ export function savedLogoFile(projectDir: string): string | null {
     const file = path.join(brand, name);
     if (existsSync(file)) return file;
   }
+  const fromAsset = logoFileFromAssetRecord(projectDir);
+  if (fromAsset !== null) return fromAsset;
+  const fromIntake = logoFileFromIntake(projectDir);
+  if (fromIntake !== null) return fromIntake;
+  return logoFileFromQuestionUploads(projectDir);
+}
+
+const LOGO_FILE_EXT = /\.(?:svg|png|jpe?g|webp)$/i;
+const LOGO_QUESTION_FOLDERS = ["Q-04", "Q-04a", "DP-0.4", "DP-1.1"] as const;
+
+function logoFileFromAssetRecord(projectDir: string): string | null {
+  const record = path.join(projectDir, ".hitchhiker", "brand", "logo-asset.json");
+  if (!existsSync(record)) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(record, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const file = (parsed as { file?: unknown }).file;
+    if (typeof file !== "string" || file.trim() === "") return null;
+    return existingLogoInside(projectDir, file);
+  } catch {
+    return null;
+  }
+}
+
+function logoFileFromIntake(projectDir: string): string | null {
+  const intake = path.join(projectDir, ".hitchhiker", "brand", "logo-intake.json");
+  if (!existsSync(intake)) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(intake, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const safeName = (parsed as { safeName?: unknown }).safeName;
+    if (typeof safeName !== "string" || safeName.trim() === "") return null;
+    return existingLogoInside(projectDir, path.posix.join(".hitchhiker", "uploads", safeName.replace(/\\/g, "/")));
+  } catch {
+    return null;
+  }
+}
+
+function logoFileFromQuestionUploads(projectDir: string): string | null {
+  const uploads = path.join(projectDir, ".hitchhiker", "uploads");
+  for (const folder of LOGO_QUESTION_FOLDERS) {
+    const dir = path.join(uploads, folder);
+    if (!existsSync(dir)) continue;
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names.sort()) {
+      if (!LOGO_FILE_EXT.test(name)) continue;
+      const found = existingLogoInside(projectDir, path.posix.join(".hitchhiker", "uploads", folder, name));
+      if (found !== null) return found;
+    }
+  }
   return null;
+}
+
+function existingLogoInside(projectDir: string, rel: string): string | null {
+  const cleaned = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (cleaned === "" || cleaned.includes("\0") || cleaned.split("/").includes("..")) return null;
+  if (!LOGO_FILE_EXT.test(cleaned)) return null;
+  const root = path.resolve(projectDir);
+  const file = path.resolve(root, cleaned);
+  const relative = path.relative(root, file);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return existsSync(file) ? file : null;
 }
 
 function logoExtension(fileName: string): string {
@@ -219,6 +285,22 @@ export function failLogoImagine(projectDir: string, message: string): LogoState 
   const current = readLogoIdeas(projectDir);
   const options = current.options.map((option) => (option.status === "ready" ? option : { ...option, status: "failed" as const }));
   return writeLogoIdeas(projectDir, { ...current, options, imagineError: message });
+}
+
+/**
+ * Put failed logo ideas back to loading with the same prompts.
+ * A later Imagine run can draw them again. Ready pictures stay ready.
+ */
+export function retryLogoImagine(projectDir: string): LogoState {
+  const current = readLogoIdeas(projectDir);
+  const options = current.options.map((option) =>
+    option.status === "failed" ? { ...option, status: "loading" as const } : option,
+  );
+  return writeLogoIdeas(projectDir, { ...current, options, imagineError: "" });
+}
+
+export function logoIdeasFailed(state: LogoState): boolean {
+  return state.imagineError !== "" || state.options.some((option) => option.status === "failed");
 }
 
 export function logoIdeasPending(state: LogoState): boolean {
