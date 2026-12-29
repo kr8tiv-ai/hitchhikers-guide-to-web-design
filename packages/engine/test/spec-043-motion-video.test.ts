@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,9 @@ import type { Facts } from "../src/guide/schemas.ts";
 import {
   CHOICE_DESTINATIONS,
   MOTION_COPY,
+  findOwnerVideo,
   mediaPlanFromAnswers,
+  resolveProjectMedia,
 } from "../src/spec/media-plan.ts";
 import { writeSectionStillPlan } from "../src/spec/section-stills.ts";
 import { scrollFilmFrame, seamJoin } from "../src/spec/scroll-film.ts";
@@ -93,6 +95,33 @@ test("motion buttons stay in plain language and every choice has a destination",
   for (const id of ["Q-21", "Q-22", "Q-22a", "Q-10"]) {
     const named = CHOICE_DESTINATIONS[id] ?? BUILDER_INPUTS[id];
     assert.ok(named !== undefined && named.length > 0, id);
+  }
+});
+
+test("findOwnerVideo reads an owner upload from .hitchhiker/uploads/Q-22", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-owner-"));
+  try {
+    assert.equal(findOwnerVideo(dir), null);
+    mkdirSync(path.join(dir, ".hitchhiker", "uploads", "Q-22"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "uploads", "Q-22", "opening.mp4"), "fake-mp4");
+    assert.equal(findOwnerVideo(dir), ".hitchhiker/uploads/Q-22/opening.mp4");
+    const bound = resolveProjectMedia(dir, [{ id: "Q-22", value: "I will upload my own videos" }]);
+    assert.equal(bound.resolved.kind, "video");
+    if (bound.resolved.kind === "video") {
+      assert.equal(bound.resolved.asset, ".hitchhiker/uploads/Q-22/opening.mp4");
+    }
+    const missing = mkdtempSync(path.join(tmpdir(), "hh-043-missing-"));
+    try {
+      mkdirSync(path.join(missing, ".hitchhiker", "uploads", "Q-19"), { recursive: true });
+      writeFileSync(path.join(missing, ".hitchhiker", "uploads", "Q-19", "notes.txt"), "not a video");
+      assert.equal(findOwnerVideo(missing), null);
+      const waiting = resolveProjectMedia(missing, [{ id: "Q-22", value: "I will upload my own videos" }]);
+      assert.equal(waiting.resolved.kind, "awaiting-upload");
+    } finally {
+      removeTempDir(missing);
+    }
+  } finally {
+    removeTempDir(dir);
   }
 });
 

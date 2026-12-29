@@ -698,7 +698,8 @@ export function renderCard(state: CardState): string {
     label: scrubCopy(item.label, question),
     note: scrubCopy(item.note, question),
   }));
-  const attachHtml = renderAttach(question.id, state.attach);
+  // Q-22 keeps one upload field, shown only after the owner-upload choice.
+  const attachHtml = question.id === "Q-22" ? "" : renderAttach(question.id, state.attach);
   const attachReady = (state.attach?.chips ?? []).some((chip) => chip.ready && chip.error === undefined);
   const uploading = (state.attach?.uploading ?? null) !== null;
   const answerOff = state.pending || uploading || (field.trim() === "" && !attachReady);

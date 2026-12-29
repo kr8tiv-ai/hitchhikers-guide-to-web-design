@@ -70,6 +70,24 @@
   color: #fff;
 }
 
+.hh-upload {
+  display: grid;
+  gap: 8px;
+  font: inherit;
+  color: #17191c;
+}
+
+.hh-upload[hidden],
+.hh-added-list[hidden] {
+  display: none;
+}
+
+.hh-added-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .hh-added-list strong {
   color: #1d7a43;
 }

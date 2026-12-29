@@ -3867,19 +3867,22 @@ export function mountDesk(env: DeskEnv): () => void {
 
   async function uploadMotionFile(file: File, input: DeskElement): Promise<void> {
     const question = view?.question ?? null;
-    if (question === null || token === null) return;
+    if (question === null || question.id !== "Q-22" || token === null) return;
     const body = new FormData();
     body.append("file", file, file.name);
     try {
-      const response = await env.fetch(`/api/attach/${encodeURIComponent(question.id)}`, {
+      const response = await env.fetch("/api/attach/Q-22", {
         method: "POST",
         cache: "no-store",
         headers: { "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
         body,
       });
+      const payload = (await response.json()) as { files?: Array<{ ok?: boolean; originalName?: string }> };
+      const saved = (payload.files ?? []).find((row) => row.ok === true);
       const list = region()?.querySelector("[data-added-list]");
-      if (response.ok && list !== null && list !== undefined && typeof list.insertAdjacentHTML === "function") {
-        list.insertAdjacentHTML("beforeend", `<li><span>${escapeHtml(file.name)}</span> <strong>Added</strong></li>`);
+      if (response.ok && saved !== undefined && list !== null && list !== undefined && typeof list.insertAdjacentHTML === "function") {
+        const name = saved.originalName && saved.originalName !== "" ? saved.originalName : file.name;
+        list.insertAdjacentHTML("beforeend", `<li><span>${escapeHtml(name)}</span> <strong>Added</strong></li>`);
       }
     } catch {
       // The interview answer still records the video choice.
