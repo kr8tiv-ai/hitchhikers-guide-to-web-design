@@ -367,6 +367,53 @@ test("one Neither keeps the taste question open for a second pick", async () => 
   }
 });
 
+test("a personal name waits for the business answer before the name follow-up is skipped", async () => {
+  const dir = tempDir();
+  try {
+    const session = await openInterview(dir, "standard");
+    await session.command({ type: "answer", text: "Jane Smith" });
+    assert.equal(session.next()?.id, "Q-02");
+    const afterName = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8")) as {
+      answers: Array<{ id: string; status: string }>;
+    };
+    assert.equal(afterName.answers.some((row) => row.id === "Q-01a"), false);
+    await session.command({ type: "answer", text: "A bakery business for neighbors who want bread." });
+    assert.equal(session.next()?.id, "Q-01a");
+    await session.command({ type: "skip" });
+    assert.notEqual(session.next()?.id, "Q-01a");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a skip stored before the business answer reopens the name follow-up", async () => {
+  const dir = tempDir();
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      `${JSON.stringify(
+        {
+          version: 1,
+          answers: [
+            { id: "Q-01", status: "ANSWERED", value: "Jane Smith" },
+            { id: "Q-01a", status: "SKIPPED", value: "Use the name already given." },
+            { id: "Q-02", status: "ANSWERED", value: "A bakery business for neighbors who want bread." },
+          ],
+          cursor: 2,
+          pushedIds: [],
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    const session = await openInterview(dir, "standard");
+    assert.equal(session.next()?.id, "Q-01a");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("the project name, logo, fonts, and signature moment reach the builder", () => {
   const answers = [
     { id: "Q-01", value: "Finca Directa", status: "ANSWERED" },
