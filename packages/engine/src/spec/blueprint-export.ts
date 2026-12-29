@@ -38,6 +38,7 @@ import {
   syncBlueprintLineup,
 } from "./scene-blueprints.ts";
 import { recordExportedRevision } from "./build-revision.ts";
+import { ensureSceneSpecs, sceneSpecPromptLines } from "./scene-spec.ts";
 import { readSectionLineup } from "./section-lineup.ts";
 import { readVisualIdentity, visualIdentityPromptBlock } from "./visual-identity.ts";
 
@@ -77,6 +78,7 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   if (!lockedBlueprintHashesHold(projectDir)) {
     throw new BlueprintError("A locked scene or motion clip hash no longer matches its file.");
   }
+  ensureSceneSpecs(projectDir);
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
   const inputHash = currentExportHash(projectDir);
@@ -330,6 +332,8 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
     "Do not use the blueprint as a background image. Words stay live HTML.",
     "",
     `Purpose: ${section?.purpose ?? ""}`,
+    "",
+    ...sceneSpecPromptLines(projectDir, sectionId),
     "",
   ];
   const identity = visualIdentityPromptBlock(projectDir);

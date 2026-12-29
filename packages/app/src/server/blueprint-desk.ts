@@ -28,6 +28,7 @@ import {
   readBlueprintCompareReport,
   readBlueprints,
   readPendingTasteRule,
+  readReviewProtocol,
   readSectionRepairLatest,
   readSiteBuildView,
   readVisualIdentity,
@@ -62,6 +63,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       ${renderModeAndPreflight(projectDir, csrf, doc)}
       ${renderTransitionMotion(csrf, doc)}
       ${renderVisualIdentity(projectDir)}
+      ${renderReviewPanel(projectDir, csrf)}
       ${renderCompareReview(projectDir, csrf, doc)}
       ${renderReferences(projectDir, csrf, token)}
       ${renderLineup(projectDir, csrf)}
@@ -355,6 +357,87 @@ function renderModeAndPreflight(
     </div>`;
 }
 
+function reviewRecordingsHtml(forward: string, reverse: string): string {
+  if (forward === "" && reverse === "") return "<p>No motion recordings for this revision yet.</p>";
+  return `<div class="hh-review-recordings">
+          ${
+            forward === ""
+              ? ""
+              : `<figure><video data-review-forward controls src="${sketchSrc(forward)}"></video><figcaption>Forward ${escapeHtml(forward)}</figcaption></figure>`
+          }
+          ${
+            reverse === ""
+              ? ""
+              : `<figure><video data-review-reverse controls src="${sketchSrc(reverse)}"></video><figcaption>Reverse ${escapeHtml(reverse)}</figcaption></figure>`
+          }
+          <p>
+            <button class="hh-btn hh-btn--secondary" type="button" data-review-speed="1">Normal speed</button>
+            <button class="hh-btn hh-btn--secondary" type="button" data-review-speed="0.25">Quarter speed</button>
+          </p>
+        </div>
+        <script>
+          document.querySelectorAll("[data-review-speed]").forEach((button) => {
+            button.addEventListener("click", () => {
+              const rate = Number(button.getAttribute("data-review-speed") || "1");
+              document.querySelectorAll(".hh-review-recordings video").forEach((video) => {
+                video.playbackRate = rate;
+              });
+            });
+          });
+        </script>`;
+}
+
+function renderReviewPanel(projectDir: string, csrf: string): string {
+  const protocol = readReviewProtocol(projectDir);
+  if (protocol === null) return "";
+  const pass = (id: "movement" | "composition" | "comprehension" | "resilience", title: string): string => {
+    const item = protocol.passes[id];
+    return `<article data-review-pass="${id}">
+        <h4>${escapeHtml(title)}</h4>
+        <p data-review-status="${escapeHtml(item.status)}">${escapeHtml(item.status)}</p>
+        <p>${escapeHtml(item.reason)}</p>
+      </article>`;
+  };
+  const forward = protocol.recordings.forward;
+  const reverse = protocol.recordings.reverse;
+  const sampleDir = path.join(projectDir, ".hitchhiker", "qa", "review", protocol.revision, "samples", "1440x900");
+  const samples = existsSync(sampleDir)
+    ? readdirSync(sampleDir)
+        .filter((name) => /^fwd-.*\.png$/.test(name))
+        .sort()
+        .map((name) => `.hitchhiker/qa/review/${protocol.revision}/samples/1440x900/${name}`)
+    : [];
+  const sampleHtml =
+    samples.length === 0
+      ? ""
+      : `<div class="hh-review-samples" data-review-samples>${samples
+          .map(
+            (rel) =>
+              `<figure><img src="${sketchSrc(rel)}" alt="${escapeHtml(rel)}" /><figcaption>${escapeHtml(path.basename(rel))}</figcaption></figure>`,
+          )
+          .join("")}</div>`;
+  const recordings = reviewRecordingsHtml(forward, reverse);
+  return `<div class="hh-blueprint-panel" data-review-panel>
+      <h3>Revision review</h3>
+      <p>Revision ${escapeHtml(protocol.revision)}. Four passes. Recordings sit beside the stills.</p>
+      ${pass("movement", "Pass 1, movement")}
+      ${recordings}
+      ${pass("composition", "Pass 2, composition")}
+      ${sampleHtml}
+      ${pass("comprehension", "Pass 3, comprehension")}
+      <form method="post" action="/approve" data-review-comprehension>
+        <input type="hidden" name="csrf" value="${csrf}" />
+        <input type="hidden" name="action" value="review-comprehension" />
+        <p>Watch the opening for five seconds, then answer.</p>
+        <label>What does it do? <input name="does" /></label>
+        <label>What can a visitor try for free? <input name="tryFree" /></label>
+        <label>Where would they click? <input name="click" /></label>
+        <button class="hh-btn hh-btn--secondary" type="submit">Save answers</button>
+      </form>
+      ${pass("resilience", "Pass 4, resilience")}
+    </div>`;
+}
+
 function renderCompareReview(
   projectDir: string,
   csrf: string,
@@ -493,6 +576,7 @@ function renderSectionRepairReview(projectDir: string, csrf: string): string {
       <p data-section-repair-state>${escapeHtml(statusLine)}</p>
       <p>Section ${escapeHtml(repair.sectionId)}, ${escapeHtml(repair.dimension === "" ? "composition" : repair.dimension)}.</p>
       ${repair.reason === undefined || repair.reason === "" ? "" : `<p data-section-repair-reason>${escapeHtml(repair.reason)}</p>`}
+      ${review === "" ? "" : reviewRecordingsHtml(readReviewProtocol(projectDir)?.recordings.forward ?? "", readReviewProtocol(projectDir)?.recordings.reverse ?? "")}
       ${review}
     </div>`;
 }

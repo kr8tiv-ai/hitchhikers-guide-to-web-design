@@ -34,6 +34,15 @@ import {
   isBlueprintProject,
   outputDigest,
 } from "./build-revision.ts";
+import {
+  readSceneReviewReport,
+  repairTargetsFromChecks,
+  sceneReviewEvidenceHolds,
+  sceneReviewHolds,
+  type SceneReviewReport,
+} from "./repair-targets.ts";
+import { lessonsForRepair } from "./lessons.ts";
+import { ensureSceneSpecs } from "./scene-spec.ts";
 
 const DESK_PORT = 4175;
 const SHOOT_MS = 20_000;
@@ -118,6 +127,10 @@ export interface CompFault {
   blocking: boolean;
   dimension?: CompDimension;
   sectionId?: string;
+  route?: string;
+  measured?: string;
+  evidence?: string;
+  ruleId?: string;
 }
 
 export interface CompFixTurn {
@@ -461,6 +474,82 @@ function fixText(
   for (const file of composites) lines.push(`Composite: ${file}`);
   for (const file of compPaths) lines.push(`Sketch: ${file}`);
   return lines.join("\n");
+}
+
+function faultsFromSceneReview(report: SceneReviewReport): CompFault[] {
+  return repairTargetsFromChecks(report.checks)
+    .filter((target) => target.blocking || target.ruleId !== "")
+    .map((target) => {
+      const fault: CompFault = {
+        view: target.view,
+        area: target.area,
+        fault: target.fault,
+        expected: target.expected,
+        fix: target.fix,
+        blocking: target.blocking,
+        route: target.route,
+        measured: target.measured,
+        evidence: target.evidence,
+        ruleId: target.ruleId,
+      };
+      if (target.dimension !== undefined) fault.dimension = target.dimension;
+      if (target.sectionId !== undefined) fault.sectionId = target.sectionId;
+      return fault;
+    });
+}
+
+async function runProductionSceneReview(
+  projectDir: string,
+  url: string,
+  route: string,
+  ffmpeg?: () => Promise<boolean>,
+): Promise<{ faults: CompFault[]; skipped: boolean; reason: string }> {
+  ensureSceneSpecs(projectDir, { revision: approvedRevisionDigest(projectDir) || "current" });
+  const revisionNow = approvedRevisionDigest(projectDir) || "current";
+  const digestNow = outputDigest(projectDir);
+  const existing = readSceneReviewReport(projectDir);
+  if (
+    existing !== null &&
+    existing.revision === revisionNow &&
+    existing.outputDigest === digestNow &&
+    sceneReviewHolds(existing)
+  ) {
+    return { faults: [], skipped: false, reason: "" };
+  }
+  const href = pathToFileURL(packagedModule("qa", "src/scene-review.ts")).href;
+  const qa = (await import(href)) as {
+    runSceneReview(req: {
+      projectDir: string;
+      url: string;
+      route: string;
+      revision: string;
+      outputDigest: string;
+      ffmpeg?: () => Promise<boolean>;
+    }): Promise<SceneReviewReport>;
+  };
+  const revision = approvedRevisionDigest(projectDir) || "current";
+  const digest = outputDigest(projectDir);
+  const report = await qa.runSceneReview({
+    projectDir,
+    url,
+    route,
+    revision,
+    outputDigest: digest,
+    ...(ffmpeg === undefined ? {} : { ffmpeg }),
+  });
+  const faults = faultsFromSceneReview(report).filter((fault) => fault.blocking || fault.ruleId !== undefined);
+  const skipped = report.checks.some((check) => check.required && check.status === "skipped");
+  const reason = report.checks.find((check) => check.status === "skipped")?.reason ?? "";
+  return { faults, skipped, reason };
+}
+
+function withLessons(projectDir: string, text: string, faults: readonly CompFault[]): string {
+  const first = faults[0];
+  const lesson = lessonsForRepair(projectDir, {
+    ...(first?.ruleId === undefined ? {} : { ruleId: first.ruleId }),
+    ...(first?.sectionId === undefined ? {} : { sectionKind: first.sectionId }),
+  });
+  return lesson === "" ? text : `${text}\n${lesson}`;
 }
 
 function asDimension(value: unknown): CompDimension | undefined {
@@ -1117,7 +1206,8 @@ export function compareEvidenceHolds(projectDir: string, revision: string, diges
     if (report.ready === false) return false;
     current += 1;
   }
-  return current > 0;
+  if (current === 0) return false;
+  return sceneReviewEvidenceHolds(projectDir, revision, digest);
 }
 
 export function readBlueprintCompareReport(projectDir: string, promptId: string): BlueprintCompareReport | null {
@@ -1587,6 +1677,22 @@ export async function runCompGate(
           note(deps, "Skipped the motion compare. The clip could not be read.");
         }
       }
+      if (needsBrowser && blocking(faults).length === 0) {
+        try {
+          const review = await runProductionSceneReview(projectDir, url, route, deps.ffmpeg);
+          faults = [...faults, ...review.faults];
+          if (review.skipped) {
+            writeReports(projectDir, promptId, route, roundsUsed, false, review.reason, floors, reports, faults);
+            await pauseQueue(projectDir, promptId, composites, deps);
+            note(deps, review.reason);
+            return { status: "paused", reason: review.reason, roundsUsed, composites, faults };
+          }
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "Scene review did not finish.";
+          note(deps, message);
+          return pauseInfra();
+        }
+      }
       const blocked = blocking(faults);
       if (blocked.length === 0) {
         writeReports(projectDir, promptId, route, roundsUsed, true, "", floors, reports, faults);
@@ -1600,7 +1706,7 @@ export async function runCompGate(
       }
       note(deps, "Comp compare failed. Sending the page back for a fix.");
       await deps.rerun({
-        text: fixText(blocked, shot.compPaths, composites),
+        text: withLessons(projectDir, fixText(blocked, shot.compPaths, composites), blocked),
         faults: blocked,
         compPaths: [...shot.compPaths],
         composites: [...composites],
@@ -1799,6 +1905,23 @@ async function runBlueprintGate(
           note(deps, error instanceof Error ? error.message : "The hero review did not finish.");
         }
       }
+      if (needsBrowser && blocking(faults).length === 0) {
+        try {
+          const review = await runProductionSceneReview(projectDir, url, route, deps.ffmpeg);
+          faults = [...faults, ...review.faults];
+          if (review.skipped) {
+            writeReports(projectDir, promptId, route, repairRounds, false, review.reason, floors, reports, faults);
+            writeBlueprintReport(projectDir, promptId, repairRounds, false, faults, composites, identity, checks);
+            await pauseQueue(projectDir, promptId, composites, deps);
+            note(deps, review.reason);
+            return { status: "paused", reason: review.reason, roundsUsed: repairRounds, composites, faults };
+          }
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "Scene review did not finish.";
+          note(deps, message);
+          return pauseInfra();
+        }
+      }
       const blocked = blocking(faults);
       const ready = blocked.length === 0 && checksReady(checks);
       writeReports(projectDir, promptId, route, repairRounds, ready, "", floors, reports, faults);
@@ -1823,7 +1946,7 @@ async function runBlueprintGate(
       ];
       note(deps, "Blueprint compare failed. Sending the failing section back for a fix.");
       await deps.rerun({
-        text: fixText(blocked, shot.compPaths, composites, failingSection),
+        text: withLessons(projectDir, fixText(blocked, shot.compPaths, composites, failingSection), blocked),
         faults: blocked,
         compPaths: [...shot.compPaths],
         composites: [...composites],

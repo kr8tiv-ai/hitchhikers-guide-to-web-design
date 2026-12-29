@@ -194,6 +194,7 @@ test(
       for (const rel of [
         "dist/shipped/packages/assets/src/blueprint-generate.js",
         "dist/shipped/packages/qa/src/comp-compare.js",
+        "dist/shipped/packages/qa/src/scene-review.js",
         "dist/shipped/packages/deploy/src/preview.js",
       ]) {
         assert.ok(archive.files.has(`package/${rel}`), `tarball is missing ${rel}`);

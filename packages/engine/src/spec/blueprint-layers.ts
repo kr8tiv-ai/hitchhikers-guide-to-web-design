@@ -114,6 +114,7 @@ export interface SceneLayerPlan {
   shader: ShaderLayer;
   cameraAndScroll: CameraAndScrollLayer;
   mobile: MobileChoreographyPlan;
+  sceneSpecRel?: string;
 }
 
 export interface SeamMotionPlan {
@@ -138,6 +139,7 @@ export interface SceneLayerPatch {
   shader?: Partial<ShaderLayer>;
   cameraAndScroll?: Partial<CameraAndScrollLayer>;
   mobile?: Partial<MobileChoreographyPlan>;
+  sceneSpecRel?: string;
 }
 
 export function ambientAssetRel(sectionId: string): string {
@@ -317,7 +319,11 @@ export function layerSeparationChecklist(plan: SceneLayerPlan): string[] {
     `- Camera and scroll: ${plan.cameraAndScroll.engine}, ${plan.cameraAndScroll.smoothScroll}, pin ${plan.cameraAndScroll.pin ? "on" : "off"}, scrub ${plan.cameraAndScroll.scrub ? "on" : "off"}. ${plan.cameraAndScroll.reducedMotionFallback}`,
     ...mobileChecklistLines(plan.mobile),
     "The locked scene blueprint is visual truth only. Do not drop it in as a page image or a background video.",
+    "Background plates, ambient videos, and transition clips: no interface, no text, no letters, no logos, no cards, no navigation, no duplicate of the foreground subject.",
   ];
+  if (plan.sceneSpecRel !== undefined && plan.sceneSpecRel !== "") {
+    lines.push(`Scene spec: ${plan.sceneSpecRel}`);
+  }
   return lines;
 }
 
@@ -533,7 +539,7 @@ function applyScenePatch(current: SceneLayerPlan, patch: SceneLayerPatch): Scene
 
   const mobile = mergeMobile(current.mobile, patch.mobile);
 
-  return {
+  const next: SceneLayerPlan = {
     sectionId: current.sectionId,
     typography,
     glassPanels,
@@ -543,6 +549,9 @@ function applyScenePatch(current: SceneLayerPlan, patch: SceneLayerPatch): Scene
     cameraAndScroll,
     mobile,
   };
+  const sceneSpecRel = patch.sceneSpecRel ?? current.sceneSpecRel;
+  if (sceneSpecRel !== undefined && sceneSpecRel.trim() !== "") next.sceneSpecRel = sceneSpecRel.trim();
+  return next;
 }
 
 function mergeMobile(
@@ -577,6 +586,9 @@ function parseSection(value: unknown): SceneLayerPlan | null {
     shader: parseShader(value.shader),
     cameraAndScroll: parseCamera(value.cameraAndScroll),
     mobile: parseMobilePlan(value.mobile),
+    ...(typeof value.sceneSpecRel === "string" && value.sceneSpecRel.trim() !== ""
+      ? { sceneSpecRel: value.sceneSpecRel.trim() }
+      : {}),
   });
 }
 

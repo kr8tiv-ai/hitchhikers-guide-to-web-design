@@ -565,6 +565,15 @@ async function releaseBrowser(browser: Browser, owned: boolean): Promise<void> {
   if (owned) await closeBrowser(browser);
 }
 
+/** Share the compare-run Chromium. The caller releases only a browser it owns. */
+export async function borrowCompareBrowser(): Promise<{ browser: Browser; owned: boolean }> {
+  return borrowBrowser();
+}
+
+export async function releaseCompareBrowser(browser: Browser, owned: boolean): Promise<void> {
+  await releaseBrowser(browser, owned);
+}
+
 function launchedProcess(browser: Browser): ChildProcess | null {
   const owner = browser as Browser & { process?: () => ChildProcess | null };
   if (typeof owner.process !== "function") return null;

@@ -54,6 +54,8 @@ import {
   readBuildRevision,
   writeBuildRevision,
 } from "../spec/build-revision.ts";
+import { lessonsForRepair, onAcceptedCorrection } from "../spec/lessons.ts";
+import { readReviewProtocol } from "../spec/review-protocol.ts";
 import { visualTruthForPrompt, writeVisualTruth } from "../spec/visual-truth.ts";
 import { RenderApprovalError, clearPageRenderRunner } from "../spec/page-renders.ts";
 import { clearReferenceCaptureRunner } from "../spec/reference-shots.ts";
@@ -2768,6 +2770,26 @@ async function spawnCompFix(
     recoveryRerun: false,
   });
   const promptPath = path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`);
+  const lesson = lessonsForRepair(projectDir, {
+    ...(turn.sectionId === undefined ? {} : { sectionKind: turn.sectionId }),
+    ...(turn.faults[0]?.ruleId === undefined ? {} : { ruleId: turn.faults[0].ruleId }),
+  });
+  if (lesson !== "") {
+    writeRun(projectDir, {
+      promptId,
+      status: "running",
+      model: same && previous !== null && previous.model !== "" ? previous.model : BUILD_MODEL,
+      effort: same && previous !== null && previous.effort !== "" ? previous.effort : BUILD_EFFORT,
+      startedAt,
+      elapsedMs: same && previous !== null ? elapsed(previous) : 0,
+      lastLines: same && previous !== null ? previous.lastLines : [],
+      filesWritten: same && previous !== null ? previous.filesWritten : [],
+      reason: publicText(`${turn.text}\n${lesson}`),
+      pid: null,
+      recovery: `${turn.text}\n${lesson}`,
+      recoveryRerun: false,
+    });
+  }
   const spawned = await spawnPrompt(projectDir, spawnFn, promptId, promptPath, "");
   if (spawned.halt) throw new Error("The build did not start.");
   if (spawned.attempt.result.code !== 0 || spawned.attempt.result.errorCode !== null) {
@@ -2825,7 +2847,28 @@ export async function acceptSectionRepair(projectDir: string, repairId: string):
   if (request.status !== "repaired") throw new Error("Accept a repair after the before-and-after review.");
   restoreRepairRunFile(projectDir, request.id);
   await restoreRepairQueue(projectDir, request);
-  return updateSectionRepair(projectDir, request.id, { status: "accepted" });
+  const accepted = updateSectionRepair(projectDir, request.id, { status: "accepted" });
+  await saveAcceptedRepairLesson(projectDir, accepted);
+  return accepted;
+}
+
+async function saveAcceptedRepairLesson(projectDir: string, request: SectionRepairRequest): Promise<void> {
+  const protocol = readReviewProtocol(projectDir);
+  const note = request.note.trim();
+  const sentence = note.includes(".") ? note : `${note === "" ? `The ${request.sectionId} section was repaired` : note}.`;
+  const dimension = request.dimension.trim() === "" ? "composition" : request.dimension.trim();
+  await onAcceptedCorrection(projectDir, {
+    route: "/",
+    sectionId: request.sectionId,
+    ruleId: dimension,
+    sectionKind: request.sectionId,
+    note: sentence,
+    hard: true,
+    forwardClip: protocol?.recordings.forward ?? "",
+    reverseClip: protocol?.recordings.reverse ?? "",
+    beforeEvidence: request.before?.desktopShot ?? "",
+    afterEvidence: request.after?.desktopShot ?? "",
+  });
 }
 
 export async function revertSectionRepair(projectDir: string, repairId: string): Promise<SectionRepairRequest> {

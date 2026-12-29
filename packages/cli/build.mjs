@@ -60,6 +60,7 @@ const SIDE_ENTRIES = [
   "packages/qa/src/report.ts",
   "packages/qa/src/comp-compare.ts",
   "packages/qa/src/site-design-gates.ts",
+  "packages/qa/src/scene-review.ts",
   "packages/orchestrator/src/elevate-drive.ts",
   "packages/orchestrator/src/ship-gate.ts",
   "packages/orchestrator/src/phase-lock.ts",
