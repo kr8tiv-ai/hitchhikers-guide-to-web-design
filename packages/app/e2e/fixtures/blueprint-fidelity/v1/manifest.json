@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "minted": "offline-original",
+  "tolerances": {
+    "landmark": 36,
+    "frame": 42,
+    "layout": 0.55
+  },
+  "landmarks": {
+    "heroA": {
+      "field": "#1f6b4a",
+      "mark": "#c4a35a"
+    },
+    "heroB": {
+      "field": "#1b3a4b",
+      "mark": "#c46b4a"
+    },
+    "story": {
+      "field": "#f4f1ea",
+      "mark": "#8c3a2f"
+    },
+    "offer": {
+      "field": "#1a2744",
+      "mark": "#d4a017"
+    }
+  },
+  "files": {
+    "hero-A-desktop.png": "3ff944181b001eb1e91149ae3fd81b85033088fb70c4b307148c3d528aa90915",
+    "hero-A-phone.png": "d1ee6552f2b5137120d10fc7c00c81ef13d9ead454877570212e5950bf077507",
+    "hero-B-desktop.png": "f58f6f6936d9eccb5bd25c8c1afb6c93ec322d07553af7bcb95719e01b479dc7",
+    "hero-B-phone.png": "40e35ec8fb8fcce1e7489868492a80c4a9fd9983e46881939fe77441302892ae",
+    "story-desktop.png": "360fabbef6a4e158387980e4fbfe1e3befbb72750ed5ecf5c4bdb62def7968f2",
+    "story-phone.png": "48c3144f63b42f543c3379f4b608cb123f33a90075d1a3bda780d05bd858813e",
+    "offer-desktop.png": "29abcb5ac01661439c449ad48f1d24e8c91abf1bc4d1ce2e757dff9bdad69021",
+    "offer-phone.png": "95c1f363c2dedb6ae629b2c4a4e87d1238be8bc137e928a25ef91ce4a8d8a9e6",
+    "desktop-hero-A.png": "06d7f6d1ed974d888a1654c1c9cc9c3e9d7ee61d47e144a9ecf32763649650f4",
+    "phone-hero-A.png": "18f6b3c10569f5f5045e6df620c9869cc0954f280b5cdcb0946df61880147741",
+    "desktop-hero-B.png": "5f304df632f830ff48bb507de948d92bd9a76e1079d050832b684e57ef223a44",
+    "phone-hero-B.png": "5b680fb4e0dd130f13a1c16bfb22b8f9617b779173a688c0317c31cfe47b7f71",
+    "hero-story.mp4": "c8a24ef6d667bbf75136ccf04425de1b1a49bc6c9d2e43b4180d158b4a50faf9",
+    "story-offer.mp4": "4b8b5172308c691fb7de5eb5b9ef4d7e88afcb20274256294c179debf6ffac5f",
+    "hero-story-damaged.mp4": "878e18db09d835818b1666f0a66f84d4265c226f8d9758d817bfd8c01ccfa3f0",
+    "hero-story-first.png": "e6c1f01ba3b8724a526d535722a4d469375c92b721866ec86cba5adbb6d62824",
+    "hero-story-middle.png": "f431150c6fb0cf1af9aa413cdbc1acaf583dcbe9fcf5e69f9dfdb7655b3baf38",
+    "hero-story-last.png": "61cbccbf46fde9e0a5e8934b2e88cd4d917f638c4a8f3da9fb11dc5e900679e4",
+    "story-offer-first.png": "f431150c6fb0cf1af9aa413cdbc1acaf583dcbe9fcf5e69f9dfdb7655b3baf38",
+    "story-offer-middle.png": "3188fdc1db881d6b59c93fb8a03c180a74022056dfae9c21844c0b85371683c3",
+    "story-offer-last.png": "b6eb31c220776fa757cc5979f1e2e3e95f3750786970b323f6044a37e99420a9",
+    "hero-story-end.png": "61cbccbf46fde9e0a5e8934b2e88cd4d917f638c4a8f3da9fb11dc5e900679e4",
+    "story-offer-end.png": "b6eb31c220776fa757cc5979f1e2e3e95f3750786970b323f6044a37e99420a9"
+  }
+}
