@@ -309,6 +309,7 @@ export function sceneSpecPromptLines(projectDir: string, sectionId: string, rout
     "Background plates, ambient videos, and transition clips are generated separately from interface mockups.",
     "No interface, no text, no letters, no logos, no cards, no navigation, no duplicate of the foreground subject.",
     "Foreground subjects, type, and UI stay live layers on top. Words stay live HTML.",
+    "When the signed-in Grok CLI cannot pin a last frame, import a hand-made transition clip for that seam.",
   ];
   if (spec !== null) {
     lines.push(`Subject: ${spec.subject.map((item) => item.description).join("; ")}`);

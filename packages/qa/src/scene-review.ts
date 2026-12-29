@@ -1,6 +1,6 @@
 /**
  * Spec 036b orchestrator. Scene specs, clean plates, two-way motion, and lighting
- * become Spec 029 checks and repair targets. Parts 5 to 9 stay with Spec 036a.
+ * become Spec 029 checks and repair targets. Pass 4 reads the Spec 036a site-design report.
  */
 
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -82,6 +82,20 @@ function listPlates(projectDir: string): string[] {
   });
 }
 
+/** Seam clips live under reference/transitions/<from>-<to>/. The from section owns the check. */
+export function plateOwnerSection(file: string, fallback: string): string {
+  const normalized = file.replaceAll("\\", "/");
+  const seam = /(?:^|\/)reference\/transitions\/([^/]+)\//.exec(normalized);
+  const seamName = seam?.[1] ?? "";
+  if (seamName !== "") {
+    const from = seamName.split("-")[0] ?? "";
+    if (from !== "") return from;
+  }
+  const base = path.basename(file).replace(/\.[^.]+$/, "");
+  const head = base.split("-")[0] ?? "";
+  return head === "" ? fallback : head;
+}
+
 function routeSlug(route: string): string {
   const trimmed = route.replace(/^\/+|\/+$/g, "");
   return trimmed === "" ? "home" : trimmed.replaceAll("/", "-");
@@ -103,7 +117,7 @@ function sampleProgress(file: string): number {
 }
 
 
-async function plateFrames(
+export async function plateFrames(
   plate: string,
   evidenceDir: string,
   ffmpeg: () => Promise<boolean>,
@@ -185,7 +199,7 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
     );
   } else {
     for (const plate of plates) {
-      const sectionId = path.basename(plate).split("-")[0] ?? firstSection;
+      const sectionId = plateOwnerSection(plate, firstSection);
       const spec = readSceneSpec(req.projectDir, routeSlug(req.route), sectionId) ?? readSceneSpec(req.projectDir, "home", sectionId);
       const crop = spec?.reference.path ?? "";
       const cropAbs = crop === "" ? "" : path.join(req.projectDir, crop);
@@ -229,7 +243,9 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
               evidence: result.evidence === "" ? "" : posix(path.relative(req.projectDir, result.evidence)),
               measured: String(result.textScore),
               expected: "A clean plate with no baked text, UI, or duplicate subject.",
-              fix: "Regenerate the plate with no interface, no text, no letters, no logos, and no duplicate subject.",
+              fix: /reference[\\/]transitions/i.test(plate)
+                ? "Import a hand-made transition clip for this seam. The signed-in Grok CLI cannot pin a last frame."
+                : "Regenerate the plate with no interface, no text, no letters, no logos, and no duplicate subject.",
               dimension: "composition",
             }),
           ),
@@ -277,7 +293,7 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
           sectionId: firstSection,
           reason: motion.reason,
           expected: "Frames just before, at, and just after every transition.",
-          fix: "Capture the transition frames at desktop and phone widths.",
+          fix: "Capture the transition frames at desktop and phone widths. If the clip misses the last frame, import a hand-made transition clip. The signed-in Grok CLI cannot pin a last frame.",
           dimension: "motion",
         }),
       ),
@@ -294,7 +310,7 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
           reason: motion.reversibility.reason,
           measured: String(motion.reversibility.delta),
           expected: "Equal progress shows the same pose.",
-          fix: "Make the reverse scroll land on the same pose as the forward scroll.",
+          fix: "Make the reverse scroll land on the same pose as the forward scroll. If a seam clip cannot hold its last frame, import a hand-made transition clip.",
           dimension: "motion",
         }),
       ),

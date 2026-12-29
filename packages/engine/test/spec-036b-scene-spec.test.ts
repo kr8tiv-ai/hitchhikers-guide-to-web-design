@@ -108,6 +108,7 @@ test("export writes the scene spec into the section build prompt", () => {
     assert.match(prompt, /scene spec/i);
     assert.match(prompt, /spec\/scenes\/home\/hero\.scene\.json/);
     assert.match(prompt, /no interface, no text, no letters, no logos/i);
+    assert.match(prompt, /import a hand-made transition clip/i);
   } finally {
     removeTempDir(dir);
   }

@@ -388,6 +388,7 @@ function renderSeamPrompt(projectDir: string, from: string, to: string, n: numbe
     "",
     "Build the scroll transition between these two locked scenes.",
     "The approved clip or handover note is the motion blueprint.",
+    "When the signed-in Grok CLI cannot pin a last frame, import a hand-made transition clip for this seam.",
     "Do not dump the clip in as a background video unless the locked note says the clip itself is the handover.",
     "Honor prefers-reduced-motion with the designed handover.",
     "Follow spec/STACK.md for GSAP, ScrollTrigger, and Lenis.",
