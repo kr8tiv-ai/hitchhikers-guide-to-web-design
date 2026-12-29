@@ -68,22 +68,50 @@ function raw(
   pathname: string,
   headers: Record<string, string> = {},
   body?: string,
-): Promise<{ status: number; body: string }> {
+): Promise<{ status: number; body: string; reused: boolean }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: "127.0.0.1", port, path: pathname, method, headers: { host: `127.0.0.1:${port}`, ...headers } },
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: pathname,
+        method,
+        // Node 22 keeps the global agent alive. The desk closes an idle socket
+        // after keepAliveTimeout, and a reused socket can reset on Windows.
+        agent: false,
+        headers: { host: `127.0.0.1:${port}`, connection: "close", ...headers },
+      },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") });
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString("utf8"),
+            reused: req.reusedSocket,
+          });
         });
+        res.on("error", reject);
       },
     );
     req.on("error", reject);
     if (body !== undefined) req.write(body);
     req.end();
   });
+}
+
+async function waitForDriveStatus(port: number): Promise<string> {
+  const deadline = Date.now() + 30_000;
+  let progress = "";
+  while (Date.now() < deadline) {
+    const next = await raw(port, "GET", "/api/drive/progress");
+    progress = next.body;
+    if (progress.includes('"status":"running"') || progress.includes('"status":"failed"')) return progress;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+  }
+  return progress;
 }
 
 function tokenFrom(html: string): string {
@@ -170,15 +198,8 @@ test("approve starts one build and the drive shows model, effort, and files", as
     const home = await raw(handle.port, "GET", "/approve");
     const token = tokenFrom(home.body);
     await approveBriefThenPlan(handle.port, token, dir);
-    let progress = "";
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      const next = await raw(handle.port, "GET", "/api/drive/progress");
-      progress = next.body;
-      if (progress.includes('"status":"running"') || progress.includes('"status":"failed"')) break;
-      await new Promise((resolve) => {
-        setImmediate(resolve);
-      });
-    }
+    const progress = await waitForDriveStatus(handle.port);
+    assert.match(progress, /"status":"running"/);
     assert.match(progress, /grok-4\.7-build-fast/);
     assert.match(progress, /xhigh/);
     assert.match(progress, /Writing the home page/);
@@ -208,6 +229,28 @@ test("approve starts one build and the drive shows model, effort, and files", as
     release();
     live.stop();
     await siteBuildSettled(dir);
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
+});
+
+test("a desk request after the keep-alive idle close still returns the drive progress", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-app-build-idle-"));
+  seed(dir);
+  let handle: ServerHandle | undefined;
+  try {
+    handle = await startServer({ projectDir: dir, open: false, guideThink: guideThink() as never });
+    const first = await raw(handle.port, "GET", "/api/drive/progress");
+    assert.equal(first.status, 200);
+    // Default keepAliveTimeout is 5s, plus the Node 22 idle buffer.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 8_000);
+    });
+    const second = await raw(handle.port, "GET", "/api/drive/progress");
+    assert.equal(second.status, 200);
+    assert.equal(second.reused, false);
+    assert.match(second.body, /"run":/);
+  } finally {
     if (handle !== undefined) await handle.close();
     removeTempDir(dir);
   }
@@ -296,12 +339,13 @@ test("a failing stub shows the failure and Retry starts the same prompt again", 
     const token = tokenFrom(home.body);
     await approveBriefThenPlan(handle.port, token, dir);
     let page = "";
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
       const next = await raw(handle.port, "GET", "/hh-dashboard");
       page = next.body;
       if (page.includes('data-status="failed"')) break;
       await new Promise((resolve) => {
-        setImmediate(resolve);
+        setTimeout(resolve, 25);
       });
     }
     assert.match(page, /data-status="failed"/);

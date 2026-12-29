@@ -37,8 +37,14 @@ export async function inspectResilienceHtml(html: string, options: ResilienceOpt
     checks.push(htmlFirstCheck(raw));
 
     const assets = options.assets ?? {};
-    const glbs = Object.keys(assets).filter((key) => key.endsWith(".glb"));
-    const videos = Object.keys(assets).filter((key) => /\.(mp4|webm|mov)$/i.test(key));
+    const glbs = uniquePaths([
+      ...Object.keys(assets).filter((key) => key.endsWith(".glb")),
+      ...mediaSourcesFromHtml(html, /\.glb(?:$|[?#])/i),
+    ]);
+    const videos = uniquePaths([
+      ...mediaSourcesFromHtml(html, /\.(?:mp4|webm|mov)(?:$|[?#])/i),
+      ...Object.keys(assets).filter((key) => /\.(mp4|webm|mov)$/i.test(key)),
+    ]);
     const hasCanvas = /<canvas\b/i.test(html);
     const hasVideo = /<video\b/i.test(html) || videos.length > 0;
     const hasGlb = glbs.length > 0 || /\.glb\b/i.test(html);
@@ -124,7 +130,11 @@ function readPitchFromHtml(html: string): PitchFacts {
   const headline = /<h1\b[^>]*>[\s\S]*?\S[\s\S]*?<\/h1>/i.test(text);
   const pitch = /data-pitch\b/i.test(text) || /<p\b[^>]*>[\s\S]*?\S[\s\S]*?<\/p>/i.test(text);
   const poster = /<img\b[^>]*(data-poster|poster|src=)/i.test(text);
-  const primary = /<a\b[^>]*href\s*=\s*["'][^"'#][^"']*["']/i.test(text) || /<a\b[^>]*data-primary\b[^>]*href=/i.test(text);
+  const primary =
+    /<a\b[^>]*data-primary\b[^>]*href\s*=\s*["'][^"']+["']/i.test(text) ||
+    /<a\b[^>]*href\s*=\s*["'][^"']+["'][^>]*data-primary\b/i.test(text) ||
+    /<a\b[^>]*class\s*=\s*["'][^"']*\bcta\b[^"']*["'][^>]*href\s*=\s*["'][^"']+["']/i.test(text) ||
+    /<a\b[^>]*href\s*=\s*["'][^"'#][^"']*["']/i.test(text);
   const footer = /<footer\b/i.test(text);
   const empty = text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().length < 8;
   return { headline, pitch, poster, primary, footer, empty };
@@ -229,10 +239,17 @@ async function visiblePitch(page: Page): Promise<PitchFacts> {
       const rect = el.getBoundingClientRect();
       return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0 && rect.width + rect.height > 0;
     };
-    const headline = visible(view.document.querySelector("h1"));
-    const pitch = visible(view.document.querySelector("[data-pitch], main p, p"));
-    const poster = visible(view.document.querySelector("[data-poster], img"));
-    const primary = visible(view.document.querySelector("a[data-primary], a.cta, main a[href]"));
+    const firstVisible = (selector: string): boolean => {
+      const nodes = view.document.querySelectorAll(selector);
+      for (let i = 0; i < nodes.length; i += 1) {
+        if (visible(nodes[i] ?? null)) return true;
+      }
+      return false;
+    };
+    const headline = firstVisible("h1");
+    const pitch = firstVisible("[data-pitch], main p, p");
+    const poster = firstVisible("[data-poster], img");
+    const primary = firstVisible("a[data-primary], a.cta, main a[href]");
     const footer = view.document.querySelector("footer") !== null;
     const empty = (view.document.body?.innerText ?? "").trim().length < 8;
     return { headline, pitch, poster, primary, footer, empty };
@@ -329,4 +346,35 @@ function notApplicable(name: string, reason: string): DesignCheck {
 
 function safeName(value: string): string {
   return value.replace(/[^a-z0-9._-]+/gi, "-");
+}
+
+function mediaSourcesFromHtml(html: string, pattern: RegExp): string[] {
+  const found: string[] = [];
+  const tags = html.matchAll(/<(?:video|source|img|a)\b[^>]*>/gi);
+  for (const tag of tags) {
+    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag[0] ?? "");
+    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag[0] ?? "");
+    const value = src?.[1] ?? href?.[1] ?? "";
+    if (value !== "" && pattern.test(value)) found.push(normalizeAssetPath(value));
+  }
+  return found;
+}
+
+function normalizeAssetPath(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("data:")) return trimmed;
+  const clean = trimmed.replace(/^\.\//, "").replace(/^\/+/, "");
+  return `/${clean}`;
+}
+
+function uniquePaths(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const key = normalizeAssetPath(value);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
 }

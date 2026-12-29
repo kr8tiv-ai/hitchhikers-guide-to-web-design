@@ -71,6 +71,8 @@ async function judgeScrollTrap(
     const view = globalThis as unknown as GateView;
     const doc = view.document;
     const cssPath = (el: GateEl): string => {
+      const seam = el.getAttribute("data-seam-clip");
+      if (seam) return `video[data-seam-clip="${seam}"]`;
       if (el.id) return `#${el.id}`;
       const cls = (el.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean)[0];
       return cls ? `${el.tagName.toLowerCase()}.${cls}` : el.tagName.toLowerCase();
@@ -97,10 +99,11 @@ async function judgeScrollTrap(
         undeclared.push({ selector: cssPath(el), action });
       }
     }
-    const targets = list.map((el) => {
+    const targets = list.map((el, index) => {
       const rect = el.getBoundingClientRect();
       return {
         selector: cssPath(el),
+        index,
         x: rect.left + rect.width / 2,
         y: Math.min(view.innerHeight - 8, Math.max(8, rect.top + Math.min(rect.height / 2, 80))),
         declared: el.getAttribute("data-horizontal-drag") !== null,
@@ -140,12 +143,49 @@ async function judgeScrollTrap(
         }),
   );
 
-  const before = await page.evaluate(() => (globalThis as unknown as GateView).scrollY);
-  const target = facts.targets[0] ?? { selector: "body", x: viewport.width / 2, y: viewport.height / 2, declared: false };
-  await swipeUp(page, target.x, target.y);
-  const after = await page.evaluate(() => (globalThis as unknown as GateView).scrollY);
-  const moved = after > before + 1;
-  const trapped = facts.canScroll && !moved;
+  const swipeTargets =
+    facts.targets.length > 0
+      ? facts.targets
+      : [{ selector: "body", index: -1, x: viewport.width / 2, y: viewport.height / 2, declared: false }];
+  let target = swipeTargets[0] ?? { selector: "body", index: -1, x: viewport.width / 2, y: viewport.height / 2, declared: false };
+  let before = 0;
+  let after = 0;
+  let trapped = false;
+  for (const candidate of swipeTargets) {
+    await scrollTargetIntoView(page, candidate.selector, candidate.index);
+    const point = await targetPoint(page, candidate.selector, viewport, candidate.index);
+    before = await settledScrollY(page);
+    await swipeUp(page, point.x, point.y);
+    after = await settledScrollY(page);
+    const canScroll = await page.evaluate(() => {
+      const view = globalThis as unknown as GateView;
+      return view.scrollY + view.innerHeight < view.document.documentElement.scrollHeight - 2;
+    });
+    if (canScroll && after <= before + 1) {
+      trapped = true;
+      target = { ...candidate, x: point.x, y: point.y };
+      break;
+    }
+    target = { ...candidate, x: point.x, y: point.y };
+  }
+  if (!trapped) {
+    const landed = await landOnInPageScene(page);
+    if (landed !== null) {
+      await scrollTargetIntoView(page, landed.selector, landed.index);
+      const point = await targetPoint(page, landed.selector, viewport, landed.index);
+      before = await settledScrollY(page);
+      await swipeUp(page, point.x, point.y);
+      after = await settledScrollY(page);
+      const canScroll = await page.evaluate(() => {
+        const view = globalThis as unknown as GateView;
+        return view.scrollY + view.innerHeight < view.document.documentElement.scrollHeight - 2;
+      });
+      if (canScroll && after <= before + 1) {
+        trapped = true;
+        target = { selector: landed.selector, index: landed.index, x: point.x, y: point.y, declared: false };
+      }
+    }
+  }
   checks.push(
     trapped
       ? check({
@@ -169,7 +209,7 @@ async function judgeScrollTrap(
           selector: target.selector,
           measurement: { scrollBefore: before, scrollAfter: after },
           reason: facts.canScroll
-            ? `A vertical swipe over ${target.selector} moved the page at ${viewName}.`
+            ? `A vertical swipe over ${swipeTargets.map((item) => item.selector).join(", ")} moved the page at ${viewName}.`
             : `The page cannot scroll further at ${viewName}.`,
         }),
   );
@@ -188,17 +228,6 @@ async function judgeScrollTrap(
           measurement: { nonPassive: 1, scrollAfter: after },
           reason: `${target.selector} listens for vertical touch or wheel without passive and blocks scroll at ${viewName}.`,
         })
-      : facts.nonPassive && facts.canScroll && !moved
-        ? check({
-            id: `prevent-${viewport.id}`,
-            ruleId: "scroll-trap.prevent-default",
-            status: "fail",
-            level: "hard",
-            required: true,
-            viewport: viewName,
-            selector: target.selector,
-            reason: `A non-passive touch or wheel listener blocked vertical movement at ${viewName}.`,
-          })
         : check({
             id: `prevent-${viewport.id}`,
             ruleId: "scroll-trap.prevent-default",
@@ -213,30 +242,36 @@ async function judgeScrollTrap(
   if (facts.nonPassive) {
     const blocked = await page.evaluate(() => {
       const view = globalThis as unknown as GateView;
-      const canvas = view.document.querySelector("canvas, video, .scene");
-      if (canvas === null) return false;
-      const event = new view.Event("touchmove", { cancelable: true });
-      canvas.dispatchEvent(event);
-      const prevented = event.defaultPrevented;
-      const wheel = new view.Event("wheel", { cancelable: true });
-      canvas.dispatchEvent(wheel);
-      return prevented || wheel.defaultPrevented;
+      const nodes = view.document.querySelectorAll("canvas, video, .scene, [data-seam-clip]");
+      for (let i = 0; i < nodes.length; i += 1) {
+        const canvas = nodes[i];
+        if (canvas === undefined) continue;
+        const event = new view.Event("touchmove", { cancelable: true });
+        canvas.dispatchEvent(event);
+        const wheel = new view.Event("wheel", { cancelable: true });
+        canvas.dispatchEvent(wheel);
+        if (event.defaultPrevented || wheel.defaultPrevented) {
+          const seam = canvas.getAttribute("data-seam-clip");
+          return seam ? `video[data-seam-clip="${seam}"]` : canvas.id ? `#${canvas.id}` : canvas.tagName.toLowerCase();
+        }
+      }
+      return "";
     });
-    if (blocked) {
+    if (blocked !== "") {
       const existing = checks.find((item) => item.ruleId === "scroll-trap.prevent-default");
       if (existing !== undefined) {
         existing.status = "fail";
-        existing.reason = `${target.selector} calls preventDefault on vertical movement at ${viewName}.`;
-        existing.selector = target.selector;
+        existing.reason = `${blocked} calls preventDefault on vertical movement at ${viewName}.`;
+        existing.selector = blocked;
       }
     }
   }
 
   const drag = facts.targets.find((item) => item.declared);
   if (drag !== undefined) {
-    const y0 = await page.evaluate(() => (globalThis as unknown as GateView).scrollY);
+    const y0 = await settledScrollY(page);
     await swipeUp(page, drag.x, drag.y);
-    const y1 = await page.evaluate(() => (globalThis as unknown as GateView).scrollY);
+    const y1 = await settledScrollY(page);
     const can = await page.evaluate(() => {
       const view = globalThis as unknown as GateView;
       return view.scrollY + view.innerHeight < view.document.documentElement.scrollHeight - 2;
@@ -285,6 +320,82 @@ async function judgeScrollTrap(
   }
 
   return checks;
+}
+
+async function scrollTargetIntoView(page: Page, selector: string, index: number): Promise<void> {
+  await page.evaluate(
+    ({ sel, at }) => {
+      const view = globalThis as unknown as GateView;
+      const el =
+        at >= 0
+          ? (view.document.querySelectorAll("canvas, video, .scene, [data-scene], [data-horizontal-drag]")[at] ?? null)
+          : view.document.querySelector(sel);
+      el?.scrollIntoView({ block: "center", inline: "nearest" });
+    },
+    { sel: selector, at: index },
+  );
+}
+
+async function targetPoint(
+  page: Page,
+  selector: string,
+  viewport: { width: number; height: number },
+  index: number,
+): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ({ sel, at, width, height }) => {
+      const view = globalThis as unknown as GateView;
+      const el =
+        at >= 0
+          ? (view.document.querySelectorAll("canvas, video, .scene, [data-scene], [data-horizontal-drag]")[at] ?? null)
+          : view.document.querySelector(sel);
+      if (el === null) return { x: width / 2, y: height / 2 };
+      const rect = el.getBoundingClientRect();
+      return {
+        x: Math.min(width - 8, Math.max(8, rect.left + rect.width / 2)),
+        y: Math.min(height - 8, Math.max(8, rect.top + Math.min(rect.height / 2, 80))),
+      };
+    },
+    { sel: selector, at: index, width: viewport.width, height: viewport.height },
+  );
+}
+
+async function landOnInPageScene(page: Page): Promise<{ selector: string; index: number } | null> {
+  return page.evaluate(() => {
+    const view = globalThis as unknown as GateView;
+    const links = view.document.querySelectorAll("nav a[href^='#'], a[href^='#']");
+    for (let i = 0; i < links.length; i += 1) {
+      const link = links[i];
+      const href = link?.getAttribute("href") ?? "";
+      const id = href.startsWith("#") ? href.slice(1) : "";
+      if (id === "" || /skip/i.test(`${link?.className ?? ""} ${link?.textContent ?? ""}`)) continue;
+      const target = view.document.getElementById(id);
+      if (target === null) continue;
+      target.scrollIntoView({ block: "start" });
+      const seam = view.document.querySelector(`#${id} video, #${id} canvas, [data-seam="${id}"] video, video[data-seam-clip]`);
+      if (seam === null) continue;
+      const nodes = view.document.querySelectorAll("canvas, video, .scene, [data-scene], [data-horizontal-drag]");
+      let index = -1;
+      for (let n = 0; n < nodes.length; n += 1) {
+        if (nodes[n] === seam) index = n;
+      }
+      const clip = seam.getAttribute("data-seam-clip");
+      const selector = clip ? `video[data-seam-clip="${clip}"]` : seam.id ? `#${seam.id}` : seam.tagName.toLowerCase();
+      return { selector, index };
+    }
+    return null;
+  });
+}
+
+async function settledScrollY(page: Page): Promise<number> {
+  let last = await page.evaluate(() => (globalThis as unknown as GateView).scrollY);
+  for (let i = 0; i < 16; i += 1) {
+    await page.waitForTimeout(40);
+    const next = await page.evaluate(() => (globalThis as unknown as GateView).scrollY);
+    if (Math.abs(next - last) < 1) return next;
+    last = next;
+  }
+  return last;
 }
 
 async function swipeUp(page: Page, x: number, y: number): Promise<void> {

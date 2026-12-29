@@ -5,8 +5,9 @@
  * may stay. Lenis is optional.
  */
 
-import type { Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import type { DeviceProject } from "./device-matrix.ts";
+import { blockExternal, serveHtml } from "./design-gate-browser.ts";
 import { withChromium } from "./playwright-opener.ts";
 import {
   OPACITY_KEEP_MS,
@@ -470,19 +471,36 @@ export async function measureReducedMotionHandover(page: Page): Promise<ReducedM
   });
 }
 
-export async function inspectReducedMotionHtml(html: string): Promise<ReducedMotionHandoverReport> {
-  return withChromium(async (browser) => {
-    const page = await browser.newPage({
+export async function inspectReducedMotionHtml(
+  html: string,
+  options: { assets?: Readonly<Record<string, Buffer | string>>; browser?: Browser } = {},
+): Promise<ReducedMotionHandoverReport> {
+  const assets = options.assets ?? {};
+  const site = Object.keys(assets).length === 0 ? null : await serveHtml(html, assets);
+  const run = async (browser: Browser): Promise<ReducedMotionHandoverReport> => {
+    const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       reducedMotion: "reduce",
     });
+    const page = await context.newPage();
     try {
-      await page.setContent(html, { waitUntil: "load" });
+      if (site === null) {
+        await page.setContent(html, { waitUntil: "load" });
+      } else {
+        await blockExternal(page);
+        await page.goto(site.url, { waitUntil: "load" });
+      }
       return evaluateReducedMotionHandover(await measureReducedMotionHandover(page));
     } finally {
-      await page.close();
+      await context.close();
     }
-  });
+  };
+  try {
+    if (options.browser !== undefined) return await run(options.browser);
+    return await withChromium(run);
+  } finally {
+    if (site !== null) await site.close();
+  }
 }
 
 interface ReducedEl {
