@@ -19,6 +19,7 @@ import {
   flowValuesForBuild,
   loadGallery,
   pickLogo,
+  recordImagineLogo,
   readFlow,
   readSiteBrief,
   readTaste,
@@ -93,12 +94,14 @@ test("gallery and logo choices write through to saved project files", () => {
     const dealt = dealTailored(emptyTailored(), pack, { answers: [{ id: "Q-02", value: "Farmland listings" }] });
     writeTailored(dir, continueTailored(dealt.state));
     const logo = startLogoIdeas(dir, "Finca Directa");
+    const picture = Buffer.from("saved-logo");
+    recordImagineLogo(dir, logo.options[0]?.id ?? "", picture, "png");
     pickLogo(dir, logo.options[0]?.id ?? "");
     savePickedLogo(dir);
     const tailored = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "tailored-gallery.json"), "utf8")) as { continued: boolean };
     assert.equal(tailored.continued, true);
-    const kit = readFileSync(path.join(dir, ".hitchhiker", "brand", "logo.svg"), "utf8");
-    assert.match(kit, /Finca Directa/);
+    const kit = readFileSync(path.join(dir, ".hitchhiker", "brand", "logo.png"));
+    assert.equal(kit.equals(picture), true);
   } finally {
     removeTempDir(dir);
   }

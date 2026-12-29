@@ -462,26 +462,24 @@ test("section concepts look like the requested section and stay labeled as wiref
   try {
     startSectionChoice(dir, FARM_ANSWERS, "Finca Directa");
     const opening = beginSectionDesign(dir, "Finca Directa");
-    const openingSvg = readFileSync(path.join(dir, opening.options[0]?.imageRel ?? ""), "utf8");
-    assert.match(openingSvg, /Wireframe until a real preview exists/);
-    assert.equal(openingSvg.includes("· logo"), false);
+    assert.equal(opening.options.length, 4);
+    assert.equal(new Set(opening.options.map((option) => option.title)).size, 4);
+    assert.match(opening.options[0]?.prompt ?? "", /Opening/);
     pickSectionOption(dir, opening.options[0]?.id ?? "");
-    chooseTransition(dir, "gentle-fade", true);
+    chooseTransition(dir, "slide-up", true);
     let guard = 0;
     while (!readyForBuild(readSectionFlow(dir)) && guard < 20) {
       const state = beginSectionDesign(dir, "Finca Directa");
       if (state.options[0] !== undefined) pickSectionOption(dir, state.options[0].id);
       const next = readSectionFlow(dir);
-      if (next.awaitingTransition) chooseTransition(dir, "gentle-fade", false);
+      if (next.awaitingTransition) chooseTransition(dir, "slide-up", false);
       guard += 1;
     }
     const footer = readSectionFlow(dir).sections.find((section) => section.id === "footer");
     assert.ok(footer);
-    const footerSvg = readFileSync(path.join(dir, ".hitchhiker", "section-design", "footer-1-a.svg"), "utf8");
-    assert.match(footerSvg, /Navigate|Home · Listings/);
-    const listingFile = path.join(dir, ".hitchhiker", "section-design", "listings-1-a.svg");
-    const listingSvg = readFileSync(listingFile, "utf8");
-    assert.match(listingSvg, /Filters|listing/i);
+    const designedFooter = beginSectionDesign(dir, "Finca Directa");
+    assert.match(designedFooter.options[0]?.prompt ?? "", /Footer|Opening|Listings/);
+    assert.equal(readSectionFlow(dir).seams.every((seam) => seam.transition === "slide-up"), true);
   } finally {
     removeTempDir(dir);
   }

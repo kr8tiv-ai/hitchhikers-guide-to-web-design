@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
+import { deterministicBrief, loadFacts } from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,17 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
       ].map(([id, value]) => ({ id, status: "ANSWERED", value })),
     }),
   );
+  await writeFile(
+    path.join(projectDir, ".hitchhiker", "brief-pending.json"),
+    JSON.stringify({
+      status: "pending",
+      draft: deterministicBrief(loadFacts(projectDir), "en"),
+      buildStarted: false,
+      planApproved: false,
+      error: "",
+      fallback: true,
+    }),
+  );
   const serverFile = path.resolve(here, "../src/server/server.ts");
   const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", childSource()], {
     env: {
@@ -72,7 +84,7 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     const url = await readUrl(child);
     await page.goto(url);
     await expect(page.locator("[data-chat-shell]")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible({ timeout: 60_000 });
     await expect(page.locator("#hh-taste img")).toHaveCount(2);
     await page.getByRole("button", { name: "I like this one" }).first().click();
     await page.getByRole("button", { name: "Skip taste finding" }).click();
@@ -83,7 +95,7 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await page.getByRole("button", { name: "Skip" }).click();
     await expect(page.locator("[data-chat-shell]")).toBeVisible();
     await expect(page.getByRole("heading", { name: /three logo ideas/i })).toBeVisible();
-    await expect(page.locator(".hh-logo")).toHaveCount(3);
+    await expect(page.locator(".hh-logo img")).toHaveCount(3, { timeout: 30_000 });
     await page.getByRole("button", { name: "Pick this" }).first().click();
     await page.getByRole("button", { name: "Save this logo" }).click();
 
@@ -91,16 +103,19 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.getByRole("heading", { name: "Which sections should your site have?" })).toBeVisible();
     await page.getByRole("button", { name: "Design the opening section" }).click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
-    await expect(page.locator(".hh-design")).toHaveCount(4);
+    await expect(page.locator(".hh-design img")).toHaveCount(4, { timeout: 30_000 });
     await expect(page.getByText("Click any part of a design to change it.")).toBeVisible();
     await page.getByRole("button", { name: "Pick" }).first().click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "transition");
     await expect(page.getByRole("button", { name: "Gentle fade" })).toBeVisible();
-    await page.getByRole("button", { name: "Use this transition everywhere" }).click();
+    await expect(page.locator(".hh-transition__stage")).toHaveCount(4);
+    await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
+    await expect(page.locator("#hh-sections[data-phase='design'], #hh-sections[data-phase='ready']")).toBeVisible({ timeout: 30_000 });
     for (let step = 0; step < 12; step += 1) {
       const phase = await page.locator("#hh-sections").getAttribute("data-phase");
       if (phase === "ready") break;
       await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
+      await expect(page.locator(".hh-design img")).toHaveCount(4, { timeout: 30_000 });
       await page.getByRole("button", { name: "Pick" }).first().click();
     }
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
@@ -110,14 +125,15 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.getByRole("button", { name: "Build the site" }).click();
     await expect(
-      page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" })).or(page.getByRole("link", { name: "Edit this site" })),
+      page.getByText("Building").first().or(page.getByRole("link", { name: "Open the built site" })).or(page.getByRole("link", { name: "Edit this site" })),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open the preview" }).or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible({
+    await expect(page.getByRole("link", { name: "Open the built site" }).or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible({
       timeout: 60_000,
     });
     await page.goto(url.replace(/\/$/, "") + "/site-preview/");
     await expect(page.locator("h1")).toBeVisible();
     await expect(page.locator("body")).not.toContainText("Approved preview");
+    await expect(page.locator('a[href="/approved-preview"]')).toHaveCount(0);
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

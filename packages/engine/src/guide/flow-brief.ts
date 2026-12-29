@@ -6,6 +6,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readSiteBrief } from "./brief-loop.ts";
+import { readSectionFlow } from "../spec/section-design-flow.ts";
+import { readTailored } from "./tailored-gallery.ts";
 
 export const FLOW_BUILD_REL = ".hitchhiker/flow-build.json";
 
@@ -38,6 +40,26 @@ export function applyFlowChoice(projectDir: string, choiceId: string, value: str
     writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
     return readSiteBrief(projectDir) ?? "";
   }
+  if (choiceId === "gallery-not-for-me") {
+    const brief = writeBriefHeading(projectDir, "References", keptReferences(projectDir, value));
+    writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
+    return brief;
+  }
+  if (choiceId === "gallery-love") {
+    const loved = lovedReferences(projectDir);
+    const brief = writeBriefHeading(projectDir, "References", loved === "" ? value : loved);
+    writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
+    return brief;
+  }
+  if (choiceId === "section-toggle" || choiceId === "section-add" || choiceId === "section-pick" || choiceId === "transition-pick" || choiceId === "transition-everywhere") {
+    const pages = readSectionFlow(projectDir)
+      .sections.filter((section) => section.included)
+      .map((section) => section.title)
+      .join(", ");
+    const brief = pages === "" ? (readSiteBrief(projectDir) ?? "") : writeBriefHeading(projectDir, "Pages", pages);
+    writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
+    return brief;
+  }
   const heading = headingFor(choiceId);
   if (heading === "skip-write") {
     writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
@@ -69,7 +91,7 @@ export function writeFlowBuild(projectDir: string, inputs: FlowBuildInputs): voi
 function headingFor(choiceId: string): string | null {
   if (choiceId.startsWith("taste-")) return HEADINGS.vibe ?? "Vibe";
   if (choiceId === "gallery-love" || choiceId === "gallery-continue") return HEADINGS.references ?? "References";
-  if (choiceId === "gallery-not-for-me" || choiceId === "gallery-skip") return HEADINGS.references ?? "References";
+  if (choiceId === "gallery-skip") return HEADINGS.references ?? "References";
   if (choiceId.startsWith("logo-")) return HEADINGS.logo ?? "Logo";
   if (
     choiceId === "section-toggle" ||
@@ -82,6 +104,25 @@ function headingFor(choiceId: string): string | null {
     return "skip-write";
   }
   return null;
+}
+
+function lovedReferences(projectDir: string): string {
+  return readTailored(projectDir)
+    .reactions.filter((row) => row.reaction === "love")
+    .map((row) => row.url)
+    .join("\n");
+}
+
+function keptReferences(projectDir: string, rejected: string): string {
+  const loved = lovedReferences(projectDir);
+  if (loved !== "") return loved;
+  const current = sectionOf(readSiteBrief(projectDir) ?? "", "References");
+  const blocked = rejected.trim();
+  return current
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && line !== blocked && !line.includes(blocked))
+    .join("\n");
 }
 
 function replaceHeading(markdown: string, heading: string, value: string): string {

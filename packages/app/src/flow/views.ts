@@ -3,6 +3,8 @@
  * Phase 2 places these same views in the chat.
  */
 
+import { existsSync } from "node:fs";
+import path from "node:path";
 import {
   SECTION_TRANSITIONS,
   assumedLabel,
@@ -116,10 +118,15 @@ export function renderTailoredGallery(
 </section>`;
 }
 
-export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer: boolean, savedLogoHref = ""): string {
-  const pairs = sampleFontPairings()
-    .map((pair) => `<li>${escapeHtml(pair.sample)}</li>`)
-    .join("");
+export function renderLogoView(
+  logo: LogoState,
+  brandName: string,
+  hasLogoAnswer: boolean,
+  savedLogoHref = "",
+  chosenFont = "",
+  notice = "",
+): string {
+  const pairs = fontPairingChoices(chosenFont);
   if (logo.uploaded) {
     const art =
       logo.options[0]?.svg !== undefined && logo.options[0].svg !== ""
@@ -130,48 +137,78 @@ export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer
     return `<section id="hh-logo" data-phase="added">
   <p class="hh-kicker">Part 4 of 6 · Brand and look</p>
   <h1 class="hh-headline">Your logo is saved</h1>
-  <p>The branding kit uses this file. Check it before you continue.</p>
+  <p>Added. The branding kit uses this file. Check it before you continue.</p>
+  ${notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
   ${art}
-  <ul class="hh-fonts">${pairs}</ul>
+  <h2>Font pairings</h2>
+  <div class="hh-fonts">${pairs}</div>
   ${flowButton("logo", "save", "Use this logo", "hh-btn hh-btn--primary")}
 </section>`;
   }
   if (hasLogoAnswer && logo.options.length === 0) {
     return `<section id="hh-logo" data-phase="upload">
   <h1 class="hh-headline">Upload your logo</h1>
+  ${notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
   <form method="post" action="/flow/logo" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{csrf}}" />
     <input type="hidden" name="from" value="{{from}}" />
     <input type="hidden" name="action" value="upload" />
-    <input type="file" name="logo" accept=".svg,.png,.jpg,.jpeg,.webp" />
+    <input type="file" name="logo" accept=".svg,.png,.jpg,.jpeg,.webp" required />
     <button class="hh-btn hh-btn--primary" type="submit">Upload my own logo</button>
   </form>
 </section>`;
   }
+  const pending = logo.options.some((option) => option.status === "loading");
+  const failed = logo.imagineError !== "" || logo.options.some((option) => option.status === "failed");
   const cards = logo.options
     .map((option) => {
       const picked = logo.pickedId === option.id;
-      return `<article class="hh-logo${picked ? " is-picked" : ""}">
-  <div class="hh-logo__art">${option.svg}</div>
+      const art =
+        option.status === "ready" && option.imageRel !== ""
+          ? `<img class="hh-logo__saved" src="/logo-idea/${escapeHtml(pathName(option.imageRel))}" alt="${escapeHtml(option.title)}" />`
+          : option.svg !== ""
+            ? `<div class="hh-logo__art">${option.svg}</div>`
+            : option.status === "failed"
+              ? `<p class="hh-error">This logo did not draw.</p>`
+              : `<p class="hh-loading">Drawing this logo with Grok Imagine.</p>`;
+      return `<article class="hh-logo${picked ? " is-picked" : ""}" data-status="${escapeHtml(option.status)}">
+  ${art}
   <h2>${escapeHtml(option.title)}</h2>
   <p>${escapeHtml(option.caption)}</p>
-  ${flowButton("logo", "pick", picked ? "Picked" : "Pick this", picked ? "hh-btn hh-btn--primary" : "hh-btn", option.id)}
+  ${option.status === "ready" ? flowButton("logo", "pick", picked ? "Picked" : "Pick this", picked ? "hh-btn hh-btn--primary" : "hh-btn", option.id) : ""}
 </article>`;
     })
     .join("\n");
-  return `<section id="hh-logo" data-phase="ideas">
+  const error = logo.imagineError === "" ? "" : `<p class="hh-error">${escapeHtml(logo.imagineError)}</p>`;
+  return `<section id="hh-logo" data-phase="ideas" data-imagine="${pending ? "pending" : "ready"}">
   <p class="hh-kicker">Part 4 of 6 · Brand and look</p>
   <h1 class="hh-headline">No problem. I made three logo ideas for ${escapeHtml(brandName)}.</h1>
   <p>Pick one, and I will refine it with you. It goes into your branding kit. Grok Imagine uses your Grok subscription. The paid API stays off unless you chose it.</p>
+  ${pending ? `<p class="hh-loading" data-imagine-loading>Drawing the logo ideas with Grok Imagine.</p>` : ""}
+  ${notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
+  ${error}
+  ${failed && !pending ? flowButton("logo", "retry", "Retry", "hh-btn hh-btn--primary") : ""}
   <div class="hh-logos">${cards}</div>
+  <form method="post" action="/flow/logo" class="hh-flow-form">
+    <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
+    <input type="hidden" name="action" value="refine" />
+    <label>What should change? <input name="note" /></label>
+    <button class="hh-btn hh-btn--primary" type="submit">Refine the one I picked</button>
+  </form>
   <div class="hh-taste__more">
-    ${flowButton("logo", "refine", "Refine the one I picked", "hh-btn hh-btn--primary")}
     ${flowButton("logo", "more", "Show three more ideas")}
-    ${flowButton("logo", "upload", "Upload my own logo")}
     ${logo.pickedId !== null ? flowButton("logo", "save", "Save this logo", "hh-btn hh-btn--primary") : ""}
   </div>
+  <form method="post" action="/flow/logo" enctype="multipart/form-data" class="hh-flow-form">
+    <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
+    <input type="hidden" name="action" value="upload" />
+    <label>Upload my own logo <input type="file" name="logo" accept=".svg,.png,.jpg,.jpeg,.webp" required /></label>
+    <button class="hh-btn" type="submit">Upload my own logo</button>
+  </form>
   <h2>Font pairings</h2>
-  <ul class="hh-fonts">${pairs}</ul>
+  <div class="hh-fonts">${pairs}</div>
 </section>`;
 }
 
@@ -180,7 +217,10 @@ export function renderSectionView(
   brandName: string,
   buildError = "",
   jobId = "",
+  buildLine = "",
   siteReady = false,
+  projectDir = "",
+  transitionPending = false,
   rebuildNeeded = false,
 ): string {
   if (!state.designing) {
@@ -211,19 +251,47 @@ export function renderSectionView(
   }
   const progress = sectionProgress(state);
   if (state.awaitingTransition) {
-    const buttons = SECTION_TRANSITIONS.map(
-      (item) => `<article class="hh-transition">
+    const included = state.sections.filter((section) => section.included);
+    const from = included[state.index];
+    const to = included[state.index + 1];
+    const fromPick = state.picks.find((pick) => pick.sectionId === from?.id);
+    const fromOption = state.options.find((option) => option.id === fromPick?.optionId);
+    const fromImage =
+      fromOption?.imageRel !== undefined && fromOption.imageRel !== ""
+        ? `/section-design/${escapeHtml(pathName(fromOption.imageRel))}`
+        : fromPick === undefined
+          ? ""
+          : `/section-design/${escapeHtml(fromPick.optionId)}.png`;
+    const buttons = SECTION_TRANSITIONS.map((item) => {
+      const clipRel =
+        from !== undefined && to !== undefined ? `.hitchhiker/section-design/transition-${from.id}-${to.id}-${item.id}.mp4` : "";
+      const clipReady = projectDir !== "" && clipRel !== "" && existsSync(path.join(projectDir, clipRel));
+      const clip = clipReady ? `/section-design/${path.basename(clipRel)}` : "";
+      return `<article class="hh-transition" data-transition="${escapeHtml(item.id)}">
+  <div class="hh-transition__stage hh-transition__stage--${escapeHtml(item.id)}" data-from="${escapeHtml(fromPick?.optionId ?? "")}">
+    ${fromImage === "" ? "" : `<img class="hh-transition__from" src="${fromImage}" alt="${escapeHtml(from?.title ?? "This section")}" />`}
+    <span class="hh-transition__to">${escapeHtml(to?.title ?? "Next section")}</span>
+  </div>
+  ${clip === "" ? "" : `<video class="hh-transition__clip" src="${escapeHtml(clip)}" muted loop playsinline autoplay></video>`}
   <h2>${escapeHtml(item.label)}</h2>
   <p>${escapeHtml(item.caption)}</p>
   ${flowButton("sections", "transition", item.label, "hh-btn", item.id)}
-</article>`,
-    ).join("\n");
-    return `<section id="hh-sections" data-phase="transition">
+  ${flowButton("sections", "everywhere", "Use this transition everywhere", "hh-btn", item.id)}
+</article>`;
+    }).join("\n");
+    return `<section id="hh-sections" data-phase="transition" data-imagine="${transitionPending ? "pending" : "ready"}">
   <p class="hh-kicker">Between sections</p>
   <h1 class="hh-headline">How should the page move from ${escapeHtml(progress.title)} to the next section?</h1>
-  <p>Pick a transition. Each button plays a short preview.</p>
+  <p>Pick a transition. Each preview moves the way that choice will move.</p>
+  ${transitionPending ? `<p class="hh-loading" data-imagine-loading>Drawing the transition previews with Grok Imagine.</p>` : ""}
+  <form method="post" action="/flow/sections" class="hh-flow-form">
+    <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
+    <input type="hidden" name="action" value="transition-note" />
+    <label>How should this move? <input name="note" value="${escapeHtml(state.transitionNote ?? "")}" /></label>
+    <button class="hh-btn" type="submit">Use these words</button>
+  </form>
   <div class="hh-transitions">${buttons}</div>
-  ${flowButton("sections", "everywhere", "Use this transition everywhere")}
   ${flowButton("sections", "back", "Go back")}
 </section>`;
   }
@@ -231,14 +299,17 @@ export function renderSectionView(
     const review = state.picks
       .map((pick) => `<li data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">${escapeHtml(pick.title)}</li>`)
       .join("");
-    const building = jobId !== "" && !siteReady && buildError === "" ? `<p data-job="${escapeHtml(jobId)}">Building</p>` : "";
+    const running = buildLine !== "" && buildError === "" && !siteReady;
+    const building = running
+      ? `<p${jobId === "" ? "" : ` data-job="${escapeHtml(jobId)}"`} data-build-progress>${escapeHtml(buildLine)}</p>`
+      : "";
     const error = buildError === "" ? "" : `<p class="hh-error">${escapeHtml(buildError)}</p>${flowButton("sections", "build", "Retry", "hh-btn hh-btn--primary")}`;
     const build =
-      buildError === "" && (rebuildNeeded || (jobId === "" && !siteReady))
+      !running && buildError === "" && (rebuildNeeded || !siteReady)
         ? flowButton("sections", "build", rebuildNeeded ? "Rebuild the site" : "Build the site", "hh-btn hh-btn--primary")
         : "";
-    const preview = siteReady ? `<p><a class="hh-btn" href="/site-preview/">Open the preview</a></p>` : "";
-    return `<section id="hh-sections" data-phase="ready">
+    const preview = siteReady ? `<p><a class="hh-btn hh-btn--primary" href="/site-preview/">Open the built site</a></p>` : "";
+    return `<section id="hh-sections" data-phase="ready"${running ? ' data-build="running"' : ""}>
   <h1 class="hh-headline">Every chosen section has a design</h1>
   <p>${escapeHtml(clickToEditHint())}</p>
   <ul class="hh-picked">${review}</ul>
@@ -249,41 +320,80 @@ export function renderSectionView(
   ${flowButton("sections", "back", "Go back")}
 </section>`;
   }
+  const pending = state.options.some((option) => option.status === "loading");
+  const failed = state.imagineError !== "" || state.options.some((option) => option.status === "failed");
   const options = state.options
     .map((option) => {
       const picked = state.picks.some((pick) => pick.optionId === option.id);
-      return `<article class="hh-design${picked ? " is-picked" : ""}">
-  <img src="/section-design/${escapeHtml(pathName(option.imageRel))}" alt="${escapeHtml(option.title)}" />
+      const picture =
+        option.status === "ready"
+          ? `<img src="/section-design/${escapeHtml(pathName(option.imageRel))}" alt="${escapeHtml(option.title)}" />`
+          : option.status === "failed"
+            ? `<p class="hh-error">This design did not draw.</p>`
+            : `<p class="hh-loading">Drawing this design with Grok Imagine.</p>`;
+      return `<article class="hh-design${picked ? " is-picked" : ""}" data-status="${escapeHtml(option.status)}">
+  ${picture}
   <h2>${escapeHtml(option.title)}</h2>
   <p>${escapeHtml(option.caption)}</p>
-  ${flowButton("sections", "pick", picked ? "Picked" : "Pick", picked ? "hh-btn hh-btn--primary" : "hh-btn", option.id)}
-  ${flowButton("sections", "edit", "Edit this design", "hh-btn", option.id)}
+  ${option.status === "ready" ? flowButton("sections", "pick", picked ? "Picked" : "Pick", picked ? "hh-btn hh-btn--primary" : "hh-btn", option.id) : ""}
+  <form method="post" action="/flow/sections" class="hh-flow-form">
+    <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
+    <input type="hidden" name="action" value="edit" />
+    <input type="hidden" name="value" value="${escapeHtml(option.id)}" />
+    <label>Edit this design <input name="note" /></label>
+    <button class="hh-btn" type="submit">Edit this design</button>
+  </form>
 </article>`;
     })
     .join("\n");
-  return `<section id="hh-sections" data-phase="design">
+  const error = state.imagineError === "" ? "" : `<p class="hh-error">${escapeHtml(state.imagineError)}</p>`;
+  return `<section id="hh-sections" data-phase="design" data-imagine="${pending ? "pending" : "ready"}">
   <p class="hh-kicker">Section ${progress.current} of ${progress.total} · ${escapeHtml(progress.title)}</p>
   <h1 class="hh-headline">Here are four designs for your ${escapeHtml(progress.title.toLowerCase())} section.</h1>
-  <p>Each one uses your logo, your taste and your photos. These are wireframes until a real preview exists. Pick one, or ask for changes.</p>
+  <p>Each one uses your logo, your taste and your photos. Pick one, or ask for changes.</p>
+  ${pending ? `<p class="hh-loading" data-imagine-loading>Drawing these designs with Grok Imagine.</p>` : ""}
+  ${error}
+  ${failed && !pending ? flowButton("sections", "retry", "Retry", "hh-btn hh-btn--primary") : ""}
   <p class="hh-edit-hint">${escapeHtml(clickToEditHint())}</p>
   <div class="hh-designs">${options}</div>
+  <form method="post" action="/flow/sections" class="hh-flow-form">
+    <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
+    <input type="hidden" name="action" value="change" />
+    <label>What should change? <input name="note" /></label>
+    <button class="hh-btn" type="submit">Change this design</button>
+  </form>
   <div class="hh-taste__more">
     ${flowButton("sections", "more", "Show four more")}
-    ${flowButton("sections", "change", "Change this design")}
     ${flowButton("sections", "back", "Go back")}
   </div>
   <p class="hh-muted">${escapeHtml(brandName)}</p>
 </section>`;
 }
 
-export function renderLocked(phase: string): string {
-  return `<section id="hh-locked"><h1 class="hh-headline">Finish the earlier step first</h1><p>The ${escapeHtml(phase)} step stays closed until the step before it is approved.</p></section>`;
+export function renderLocked(phase: string, href = "/taste", label = "Go back to the unfinished step"): string {
+  return `<section id="hh-locked"><h1 class="hh-headline">Finish the earlier step first</h1><p>The ${escapeHtml(phase)} step stays closed until the step before it is approved.</p><p><a class="hh-btn hh-btn--primary" href="${escapeHtml(href)}">${escapeHtml(label)}</a></p></section>`;
+}
+
+function fontPairingChoices(chosenFont: string): string {
+  return sampleFontPairings()
+    .map((pair) => {
+      const picked = chosenFont === pair.sample;
+      return `<form method="post" action="/flow/logo" class="hh-flow-form">
+  <input type="hidden" name="csrf" value="{{csrf}}" />
+  <input type="hidden" name="from" value="{{from}}" />
+  <input type="hidden" name="action" value="font" />
+  <input type="hidden" name="value" value="${escapeHtml(String(pair.id))}" />
+  <button class="${picked ? "hh-btn hh-btn--primary" : "hh-btn"}" type="submit">${picked ? "Picked: " : ""}${escapeHtml(pair.sample)}</button>
+</form>`;
+    })
+    .join("\n");
 }
 
 function tasteCard(side: { label: string; caption: string; kind: string; previewId: string }, choice: string): string {
-  const kind = side.kind === "video" ? "Short video · 4s" : "Still image";
   return `<article class="hh-taste__card">
-  <p class="hh-kicker">${escapeHtml(kind)}</p>
+  <p class="hh-kicker">Still image</p>
   <img src="${escapeHtml(galleryPreviewHref(side.previewId))}" alt="${escapeHtml(side.label)}" width="640" height="400" />
   <h2>${escapeHtml(side.label)}</h2>
   <p>${escapeHtml(side.caption)}</p>

@@ -31,6 +31,18 @@ export interface SectionOption {
   title: string;
   caption: string;
   imageRel: string;
+  prompt: string;
+  status: "loading" | "ready" | "failed";
+}
+
+export interface SectionDesignContext {
+  brandName: string;
+  business: string;
+  taste: string;
+  logo: string;
+  photos: string;
+  earlier: string;
+  changeNote: string;
 }
 
 export interface SectionPick {
@@ -57,6 +69,10 @@ export interface SectionFlowState {
   built: boolean;
   stale: string[];
   changeNote: string;
+  generation: number;
+  chosenTransition: SectionTransitionId | null;
+  imagineError: string;
+  transitionNote: string;
 }
 
 export interface SectionAnswer {
@@ -78,6 +94,10 @@ export function emptySectionFlow(): SectionFlowState {
     built: false,
     stale: [],
     changeNote: "",
+    generation: 0,
+    chosenTransition: null,
+    imagineError: "",
+    transitionNote: "",
   };
 }
 
@@ -107,58 +127,64 @@ export function writeSectionFlow(projectDir: string, state: SectionFlowState): S
 export function seedSectionsFromAnswers(answers: readonly SectionAnswer[], projectName = "the site"): SectionChoice[] {
   const text = answers.map((answer) => `${answer.value ?? ""} ${answer.text ?? ""}`).join(" ").toLowerCase();
   const name = projectName.trim() === "" ? "the site" : projectName.trim();
+  const business = answerText(answers, "Q-02") || name;
+  const action = answerText(answers, "Q-06") || "get in touch";
+  const journey = answerText(answers, "Q-07");
+  const pages = answerText(answers, "Q-09");
+  const features = answerText(answers, "Q-10");
   const sections: SectionChoice[] = [
-    { id: "opening", title: "Opening", purpose: "Full-screen welcome with the main message", included: true },
+    { id: "opening", title: "Opening", purpose: `Welcome visitors to ${business}`, included: true },
   ];
-  if (/\b(?:search|filter|listing|farm|land)\b/.test(text)) {
-    sections.push({
-      id: "search",
-      title: "Search and filters",
-      purpose: "Find land by region, size and price",
-      included: true,
-    });
-    sections.push({
-      id: "listings",
-      title: "Listings",
-      purpose: "Cards with photos, video and price",
-      included: true,
-    });
+  const add = (id: string, title: string, purpose: string, included = true): void => {
+    if (sections.some((section) => section.id === id)) return;
+    sections.push({ id, title, purpose, included });
+  };
+  for (const page of pages.split(/,| and /).map((part) => part.trim()).filter((part) => part !== "" && !/^home$/i.test(part))) {
+    add(slug(page), page, `${page} for ${business}`);
   }
-  sections.push({
-    id: "how-it-works",
-    title: "How it works",
-    purpose: "Steps for visitors",
-    included: true,
-  });
-  sections.push({
-    id: "about",
-    title: "About",
-    purpose: `Who runs ${name} and why`,
-    included: false,
-  });
+  if (/\b(?:search|filter)\b/.test(`${text} ${features}`)) {
+    add("search", "Search and filters", `Help a visitor find what ${business} offers`);
+  }
+  const namedMenu = sections.some((section) => section.id === "menu" || /^menus?$/i.test(section.title));
+  const listingWords = namedMenu
+    ? /\b(?:listing|listings|catalog|catalogue|products|shop)\b/
+    : /\b(?:listing|listings|catalog|catalogue|menu|products|shop)\b/;
+  if (listingWords.test(`${text} ${features}`)) {
+    add("listings", "Listings", `Show what ${business} offers`);
+  }
+  const accountsAnswer = answerText(answers, "Q-11");
+  if (
+    /\b(?:account|accounts|sign in|login)\b/.test(`${text} ${features} ${accountsAnswer}`) &&
+    !refusesAccounts(accountsAnswer) &&
+    !refusesAccounts(text)
+  ) {
+    add("accounts", "Accounts", "Sign in and manage an account");
+  }
+  if (/\b(?:book|booking|appointment|reserve)\b/.test(text)) {
+    add("booking", "Booking", `Book with ${name}`);
+  }
+  add("how-it-works", "How it works", journey || `How a visitor can ${action}`);
+  add("about", "About", `Who runs ${name} and why`, false);
   const blogAnswer = answers.find((answer) => answer.id === "Q-11");
   const blogText = `${blogAnswer?.value ?? ""} ${blogAnswer?.text ?? ""}`.trim().toLowerCase();
   if ((/\bblog\b/.test(text) || /^(?:yes|yep)\b/.test(blogText)) && !/\bno blog\b/.test(text) && !/^(?:no|nope)\b/.test(blogText)) {
-    sections.push({
-      id: "blog",
-      title: "Blog",
-      purpose: "Notes and guides for visitors",
-      included: true,
-    });
+    add("blog", "Blog", `Notes and guides about ${business}`);
   }
-  sections.push({
-    id: "contact",
-    title: "Contact",
-    purpose: "A simple way to reach a seller",
-    included: true,
-  });
-  sections.push({
-    id: "footer",
-    title: "Footer",
-    purpose: "Links, languages, privacy and terms",
-    included: true,
-  });
+  add("contact", "Contact", `How visitors can ${action}`);
+  add("footer", "Footer", "Links, languages, privacy and terms");
   return sections;
+}
+
+function answerText(answers: readonly SectionAnswer[], id: string): string {
+  const found = answers.find((answer) => answer.id === id);
+  return `${found?.value ?? ""} ${found?.text ?? ""}`.trim();
+}
+
+function refusesAccounts(value: string): boolean {
+  const text = value.trim().toLowerCase();
+  if (text === "") return false;
+  if (/\bno(?:\s+\w+){0,3}\s+(?:accounts?|sign[\s-]?in|login)\b/.test(text)) return true;
+  return /^(?:no|nope|none)\b/.test(text) && /\b(?:accounts?|sign[\s-]?in|login)\b/.test(text);
 }
 
 export function startSectionChoice(projectDir: string, answers: readonly SectionAnswer[], projectName: string): SectionFlowState {
@@ -190,19 +216,26 @@ export function addSection(projectDir: string, title: string): SectionFlowState 
   return writeSectionFlow(projectDir, markLater({ ...state, sections: next }, "sections"));
 }
 
-export function beginSectionDesign(projectDir: string, brandName: string, taste = ""): SectionFlowState {
+export function beginSectionDesign(
+  projectDir: string,
+  brandName: string,
+  taste = "",
+  context?: SectionDesignContext,
+): SectionFlowState {
   const state = readSectionFlow(projectDir);
   const included = state.sections.filter((section) => section.included);
   const current = included[state.index] ?? included[0];
   if (current === undefined) return state;
-  const options = optionsFor(current, brandName, 1, taste);
-  persistOptions(projectDir, options, brandName, taste, current.id);
+  const generation = state.generation > 0 && state.options.length > 0 ? state.generation : 1;
+  const options = optionsFor(current, context ?? plainContext(brandName, taste), generation);
   return writeSectionFlow(projectDir, {
     ...state,
     designing: true,
     index: Math.max(0, included.findIndex((section) => section.id === current.id)),
     options,
+    generation,
     awaitingTransition: false,
+    imagineError: "",
   });
 }
 
@@ -246,14 +279,14 @@ export function pickSectionOption(projectDir: string, optionId: string): Section
   });
 }
 
-export function moreSectionOptions(projectDir: string, brandName: string): SectionFlowState {
+export function moreSectionOptions(projectDir: string, brandName: string, context?: SectionDesignContext): SectionFlowState {
   const state = readSectionFlow(projectDir);
   const included = state.sections.filter((section) => section.included);
   const current = included[state.index];
   if (current === undefined) return state;
-  const options = optionsFor(current, brandName, state.options.length + 1);
-  persistOptions(projectDir, options, brandName, "", current.id);
-  return writeSectionFlow(projectDir, { ...state, options });
+  const generation = state.generation + 1;
+  const options = optionsFor(current, context ?? plainContext(brandName, ""), generation);
+  return writeSectionFlow(projectDir, { ...state, options, generation, imagineError: "" });
 }
 
 export function chooseTransition(
@@ -284,9 +317,20 @@ export function chooseTransition(
     index: done ? state.index : nextIndex,
     awaitingTransition: false,
     useEverywhere: everywhere ? transition : state.useEverywhere,
+    chosenTransition: transition,
     options: done ? state.options : [],
     built: false,
   });
+}
+
+export function rememberTransition(projectDir: string, transition: SectionTransitionId): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  return writeSectionFlow(projectDir, { ...state, chosenTransition: transition });
+}
+
+export function rememberTransitionNote(projectDir: string, note: string): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  return writeSectionFlow(projectDir, { ...state, transitionNote: note.trim() });
 }
 
 export function goBackSection(projectDir: string): SectionFlowState {
@@ -317,131 +361,194 @@ export function clickToEditHint(): string {
   return "Click any part of a design to change it.";
 }
 
-export function askSectionChange(projectDir: string, note: string): SectionFlowState {
+export function askSectionChange(
+  projectDir: string,
+  note: string,
+  context?: SectionDesignContext,
+  optionId = "",
+): SectionFlowState {
   const state = readSectionFlow(projectDir);
   const text = note.trim();
   if (text === "") return state;
-  return writeSectionFlow(projectDir, { ...state, changeNote: text, built: false });
+  const included = state.sections.filter((section) => section.included);
+  const current = included[state.index];
+  if (current === undefined) return writeSectionFlow(projectDir, { ...state, changeNote: text, built: false });
+  const generation = state.generation + 1;
+  const design = { ...(context ?? plainContext("the site", "")), changeNote: text };
+  const fresh = optionsFor(current, design, generation);
+  const options =
+    optionId === ""
+      ? fresh
+      : state.options.map((option) => {
+          if (option.id !== optionId) return option;
+          const replacement = fresh[0];
+          if (replacement === undefined) return option;
+          return { ...replacement, id: `${option.id}-edit-${generation}`, letter: option.letter, title: `${option.letter} · Revised` };
+        });
+  return writeSectionFlow(projectDir, { ...state, options, generation, changeNote: text, built: false, imagineError: "" });
 }
 
-function optionsFor(section: LineupSection | SectionChoice, brandName: string, generation: number, taste = ""): SectionOption[] {
+export function recordSectionImage(projectDir: string, optionId: string, bytes: Buffer, ext = "png"): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  const safe = ext === "jpg" || ext === "jpeg" || ext === "webp" ? (ext === "jpeg" ? "jpg" : ext) : "png";
+  const rel = `.hitchhiker/section-design/${optionId}.${safe}`;
+  mkdirSync(path.join(projectDir, ".hitchhiker", "section-design"), { recursive: true });
+  writeFileSync(path.join(projectDir, rel), bytes);
+  const options = state.options.map((option) =>
+    option.id === optionId ? { ...option, imageRel: rel, status: "ready" as const } : option,
+  );
+  return writeSectionFlow(projectDir, { ...state, options, imagineError: "" });
+}
+
+export function failSectionImagine(projectDir: string, message: string): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  const options = state.options.map((option) => (option.status === "ready" ? option : { ...option, status: "failed" as const }));
+  return writeSectionFlow(projectDir, { ...state, options, imagineError: message });
+}
+
+export function retrySectionImagine(projectDir: string): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  const options = state.options.map((option) =>
+    option.status === "failed" ? { ...option, status: "loading" as const } : option,
+  );
+  return writeSectionFlow(projectDir, { ...state, options, imagineError: "" });
+}
+
+export function sectionDesignPending(state: SectionFlowState): boolean {
+  return state.designing && !state.awaitingTransition && state.options.some((option) => option.status === "loading");
+}
+
+export function videoWanted(answers: readonly SectionAnswer[]): boolean {
+  const text = answers.map((answer) => `${answer.value ?? ""} ${answer.text ?? ""}`).join(" ").toLowerCase();
+  return /\b(?:video|videos|film|clip|imagine)\b/.test(text) && !/\bno video\b/.test(text);
+}
+
+export function transitionClipRel(from: string, to: string, transition: string): string {
+  return `.hitchhiker/section-design/transition-${from}-${to}-${transition}.mp4`;
+}
+
+function plainContext(brandName: string, taste: string): SectionDesignContext {
+  return { brandName, business: brandName, taste, logo: "", photos: "", earlier: "", changeNote: "" };
+}
+
+function optionsFor(section: LineupSection | SectionChoice, context: SectionDesignContext, generation: number): SectionOption[] {
   const letters = ["A", "B", "C", "D"];
-  const titles = ["Full-screen picture", "Words and coast", "Bright and open", "Big type"];
-  const captions = ["Film behind the headline", "Split layout, calm type", "Light, open, photo first", "Editorial, large headline"];
-  return letters.map((letter, index) => ({
-    id: `${section.id}-${generation}-${letter.toLowerCase()}`,
-    letter,
-    title: `${letter} · ${titles[index] ?? letter}`,
-    caption: `${captions[index] ?? section.purpose}. ${brandName}${taste === "" ? "" : `. ${taste}`}`,
-    imageRel: `.hitchhiker/section-design/${section.id}-${generation}-${letter.toLowerCase()}.svg`,
-  }));
+  const layouts = layoutsFor(section, generation);
+  return letters.map((letter, index) => {
+    const layout = layouts[index] ?? layouts[0] ?? { title: letter, caption: section.purpose };
+    const change = context.changeNote.trim() === "" ? "" : ` Change requested: ${context.changeNote.trim()}.`;
+    const prompt = [
+      `Website section design for ${context.brandName}.`,
+      `Business: ${context.business}.`,
+      `Section: ${section.title}. Purpose: ${section.purpose}.`,
+      `Layout: ${layout.title}. ${layout.caption}.`,
+      `Taste: ${context.taste || "calm and clear"}.`,
+      context.logo === "" ? "No logo file yet." : `Use this logo: ${context.logo}.`,
+      context.photos === "" ? "" : `Photos: ${context.photos}.`,
+      context.earlier === "" ? "" : `Earlier picks: ${context.earlier}.`,
+      change,
+      "Show the page layout as a designed screen. Keep words readable. No browser chrome.",
+    ]
+      .filter((part) => part !== "")
+      .join(" ");
+    return {
+      id: `${section.id}-${generation}-${letter.toLowerCase()}`,
+      letter,
+      title: `${letter} · ${layout.title}`,
+      caption: layout.caption,
+      imageRel: `.hitchhiker/section-design/${section.id}-${generation}-${letter.toLowerCase()}.png`,
+      prompt,
+      status: "loading" as const,
+    };
+  });
 }
 
-function persistOptions(
-  projectDir: string,
-  options: readonly SectionOption[],
-  brandName: string,
-  taste = "",
-  sectionId = "opening",
-): void {
-  const dir = path.join(projectDir, ".hitchhiker", "section-design");
-  mkdirSync(dir, { recursive: true });
-  const logo = existsSync(path.join(projectDir, ".hitchhiker", "brand", "logo.svg"))
-    || existsSync(path.join(projectDir, ".hitchhiker", "brand", "logo.png"));
-  for (const option of options) {
-    const file = path.join(projectDir, option.imageRel);
-    writeFileSync(file, optionSvg(option, brandName, taste, logo, sectionId), "utf8");
-  }
+function layoutsFor(section: LineupSection | SectionChoice, generation: number): Array<{ title: string; caption: string }> {
+  const purpose = section.purpose;
+  const sets = layoutSets(section.id, section.title, purpose);
+  return sets[(Math.max(generation, 1) - 1) % sets.length] ?? sets[0] ?? [];
 }
 
-function optionSvg(option: SectionOption, brandName: string, taste: string, hasLogo: boolean, sectionId: string): string {
-  const letter = option.letter.toLowerCase();
-  const header = `<text x="28" y="36" fill="#1b3a2a" font-family="Georgia, serif" font-size="16">${escapeXml(brandName)}</text>
-  ${hasLogo ? `<rect x="560" y="16" width="52" height="28" rx="4" fill="#1d7a43"/><text x="586" y="35" text-anchor="middle" fill="#f4f1ea" font-size="11">Logo</text>` : ""}
-  <text x="28" y="348" fill="#5c675f" font-family="sans-serif" font-size="12">Wireframe until a real preview exists</text>`;
-  const body = sectionBody(sectionId, letter, brandName, taste);
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="${escapeXml(option.title)}">
-  <rect width="640" height="360" fill="#f4f1ea"/>
-  ${header}
-  ${body}
-</svg>
-`;
-}
-
-function sectionBody(sectionId: string, letter: string, brandName: string, taste: string): string {
-  if (sectionId === "footer") {
-    if (letter === "a") {
-      return `<rect x="24" y="56" width="592" height="250" fill="#1b3a2a"/>
-  <text x="48" y="100" fill="#f4f1ea" font-size="20">Navigate</text>
-  <text x="48" y="140" fill="#d7e4d8" font-size="16">Home · Listings · About · Contact</text>
-  <text x="48" y="180" fill="#d7e4d8" font-size="16">Languages · Privacy · Terms</text>`;
-    }
-    if (letter === "b") {
-      return `<rect x="24" y="56" width="592" height="250" fill="#e7efe8"/>
-  <text x="48" y="100" fill="#1b3a2a" font-size="20">Need help posting a listing?</text>
-  <text x="48" y="140" fill="#1b3a2a" font-size="16">How posting works · Photo tips · Review time</text>
-  <rect x="48" y="170" width="180" height="36" fill="#1d7a43"/><text x="68" y="194" fill="#f4f1ea" font-size="14">Post a listing</text>`;
-    }
-    if (letter === "c") {
-      return `<rect x="24" y="56" width="592" height="250" fill="#fff"/>
-  <text x="48" y="100" fill="#1b3a2a" font-size="20">Contact</text>
-  <text x="48" y="140" fill="#1b3a2a" font-size="16">Write to a seller · Office hours · Map</text>
-  <text x="48" y="180" fill="#1b3a2a" font-size="16">hello@${escapeXml(slug(brandName))}.example</text>`;
-    }
-    return `<rect x="24" y="56" width="280" height="250" fill="#1b3a2a"/>
-  <rect x="320" y="56" width="296" height="250" fill="#e7efe8"/>
-  <text x="48" y="100" fill="#f4f1ea" font-size="18">Links</text>
-  <text x="344" y="100" fill="#1b3a2a" font-size="18">Posting help and contact</text>`;
+function layoutSets(id: string, title: string, purpose: string): Array<Array<{ title: string; caption: string }>> {
+  const name = title.toLowerCase();
+  if (id === "opening") {
+    return [
+      [
+        { title: "Full picture welcome", caption: `A wide opening picture carries the first line. ${purpose}` },
+        { title: "Split welcome", caption: `The welcome sits beside the main picture. ${purpose}` },
+        { title: "Quiet headline", caption: `A large welcome line with one clear action. ${purpose}` },
+        { title: "Stacked arrival", caption: `Picture, welcome, then the first action in a calm stack. ${purpose}` },
+      ],
+      [
+        { title: "Captioned arrival", caption: `A magazine lead with a short caption under the picture. ${purpose}` },
+        { title: "Two-beat welcome", caption: `The welcome, then the reason to stay. ${purpose}` },
+        { title: "Narrow opening", caption: `One centred column for the first screen. ${purpose}` },
+        { title: "Action band", caption: `The opening ends on the visitor action. ${purpose}` },
+      ],
+    ];
   }
-  if (sectionId === "listings" || sectionId === "search") {
-    if (letter === "a") {
-      return `<text x="28" y="72" fill="#1b3a2a" font-size="20">Filters</text>
-  <rect x="28" y="88" width="90" height="28" fill="#d7e4d8"/><rect x="128" y="88" width="90" height="28" fill="#d7e4d8"/><rect x="228" y="88" width="90" height="28" fill="#d7e4d8"/>
-  <rect x="28" y="136" width="180" height="150" fill="#c5d5c8"/><rect x="220" y="136" width="180" height="150" fill="#c5d5c8"/><rect x="412" y="136" width="180" height="150" fill="#c5d5c8"/>
-  <text x="40" y="160" fill="#1b3a2a" font-size="14">Dense listing cards</text>`;
-    }
-    if (letter === "b") {
-      return `<rect x="28" y="64" width="160" height="250" fill="#e7efe8"/>
-  <text x="44" y="96" fill="#1b3a2a" font-size="16">Region</text>
-  <text x="44" y="128" fill="#1b3a2a" font-size="16">Size</text>
-  <text x="44" y="160" fill="#1b3a2a" font-size="16">Price</text>
-  <rect x="212" y="64" width="380" height="110" fill="#c5d5c8"/><rect x="212" y="190" width="380" height="110" fill="#c5d5c8"/>
-  <text x="228" y="96" fill="#1b3a2a" font-size="14">Fewer, larger results</text>`;
-    }
-    if (letter === "c") {
-      return `<text x="28" y="72" fill="#1b3a2a" font-size="20">Results list</text>
-  <rect x="28" y="92" width="584" height="48" fill="#e7efe8"/><rect x="28" y="150" width="584" height="48" fill="#e7efe8"/><rect x="28" y="208" width="584" height="48" fill="#e7efe8"/>
-  <text x="44" y="122" fill="#1b3a2a" font-size="14">One listing per row</text>`;
-    }
-    return `<rect x="28" y="64" width="584" height="40" fill="#1b3a2a"/>
-  <text x="44" y="90" fill="#f4f1ea" font-size="14">Search listings</text>
-  <rect x="28" y="120" width="280" height="180" fill="#c5d5c8"/><rect x="324" y="120" width="288" height="84" fill="#e7efe8"/><rect x="324" y="216" width="288" height="84" fill="#e7efe8"/>`;
+  if (id === "listings" || id === "menu" || id === "search") {
+    return [
+      [
+        { title: "Card row", caption: `Each offer sits in its own card. ${purpose}` },
+        { title: "Photo grid", caption: `A grid of pictures with a short line under each. ${purpose}` },
+        { title: "Filter beside list", caption: `Filters on one side and the offers on the other. ${purpose}` },
+        { title: "Featured first", caption: `One featured offer, then the rest in a quieter row. ${purpose}` },
+      ],
+      [
+        { title: "Wide catalogue", caption: `A full-width catalogue with even gaps. ${purpose}` },
+        { title: "Index and detail", caption: `A short index beside the chosen offer. ${purpose}` },
+        { title: "Stacked offers", caption: `Offers stacked with the picture above the words. ${purpose}` },
+        { title: "Compact list", caption: `A tight list for scanning many offers. ${purpose}` },
+      ],
+    ];
   }
-  if (sectionId === "opening") {
-    if (letter === "a") {
-      return `<rect x="0" y="52" width="640" height="270" fill="#1b3a2a"/>
-  <text x="40" y="160" fill="#f4f1ea" font-family="Georgia, serif" font-size="32">${escapeXml(brandName)}</text>
-  <text x="40" y="200" fill="#d7e4d8" font-size="16">Full-screen picture. ${escapeXml(taste)}</text>`;
-    }
-    if (letter === "b") {
-      return `<rect x="24" y="64" width="280" height="230" fill="#e7efe8"/>
-  <rect x="320" y="64" width="296" height="230" fill="#c5d5c8"/>
-  <text x="44" y="120" fill="#1b3a2a" font-family="Georgia, serif" font-size="26">Words and coast</text>
-  <text x="44" y="160" fill="#1b3a2a" font-size="14">${escapeXml(brandName)}</text>`;
-    }
-    if (letter === "c") {
-      return `<rect x="24" y="64" width="592" height="140" fill="#d7e4d8"/>
-  <text x="44" y="240" fill="#1b3a2a" font-family="Georgia, serif" font-size="28">Bright and open</text>
-  <text x="44" y="276" fill="#1b3a2a" font-size="14">${escapeXml(taste)}</text>`;
-    }
-    return `<text x="40" y="160" fill="#1b3a2a" font-family="Georgia, serif" font-size="48">${escapeXml(brandName)}</text>
-  <text x="40" y="210" fill="#1b3a2a" font-size="18">Big type opening</text>`;
+  if (id === "contact" || id === "booking" || id === "accounts") {
+    return [
+      [
+        { title: "Form beside note", caption: `The form sits beside a short note. ${purpose}` },
+        { title: "Centred form", caption: `One centred form with quiet space around it. ${purpose}` },
+        { title: "Steps then form", caption: `Two short steps, then the form. ${purpose}` },
+        { title: "Split sign-in", caption: `A welcome line on one side and the form on the other. ${purpose}` },
+      ],
+      [
+        { title: "Quiet close", caption: `A short close with the action at the end. ${purpose}` },
+        { title: "Card form", caption: `The form sits in one clear card. ${purpose}` },
+        { title: "Two columns", caption: `Details on the left and the action on the right. ${purpose}` },
+        { title: "Band form", caption: `A full-width band holding the form. ${purpose}` },
+      ],
+    ];
   }
-  return `<rect x="24" y="64" width="592" height="230" fill="#e7efe8"/>
-  <text x="48" y="120" fill="#1b3a2a" font-family="Georgia, serif" font-size="26">${escapeXml(sectionId)}</text>
-  <text x="48" y="160" fill="#1b3a2a" font-size="16">${escapeXml(brandName)}</text>
-  <text x="48" y="196" fill="#1b3a2a" font-size="14">${escapeXml(taste)}</text>`;
+  if (id === "footer") {
+    return [
+      [
+        { title: "Link columns", caption: `Footer links in calm columns. ${purpose}` },
+        { title: "Compact bar", caption: `One short bar with the legal links. ${purpose}` },
+        { title: "Stacked legal", caption: `Languages, privacy and terms in a short stack. ${purpose}` },
+        { title: "Name and links", caption: `The site name beside the footer links. ${purpose}` },
+      ],
+      [
+        { title: "Quiet footer", caption: `A narrow footer with generous space. ${purpose}` },
+        { title: "Two rows", caption: `Links on the first row and legal lines on the second. ${purpose}` },
+        { title: "Centred close", caption: `A centred close under the last section. ${purpose}` },
+        { title: "Side note", caption: `A short note beside the footer links. ${purpose}` },
+      ],
+    ];
+  }
+  return [
+    [
+      { title: `${title} picture lead`, caption: `A wide picture leads the ${name} section. ${purpose}` },
+      { title: `${title} split`, caption: `Words and picture share the ${name} section. ${purpose}` },
+      { title: `${title} stack`, caption: `The ${name} details sit in a calm stack. ${purpose}` },
+      { title: `${title} action`, caption: `The ${name} section ends on one clear action. ${purpose}` },
+    ],
+    [
+      { title: `${title} cards`, caption: `The ${name} content sits in a row of cards. ${purpose}` },
+      { title: `${title} column`, caption: `One centred column for ${name}. ${purpose}` },
+      { title: `${title} index`, caption: `A short index beside the ${name} content. ${purpose}` },
+      { title: `${title} band`, caption: `A full-width band for ${name}. ${purpose}` },
+    ],
+  ];
 }
 
 function markLater(state: SectionFlowState, reason: string): SectionFlowState {
@@ -451,10 +558,6 @@ function markLater(state: SectionFlowState, reason: string): SectionFlowState {
 
 function slug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "section";
-}
-
-function escapeXml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function parseFlow(value: unknown): SectionFlowState | null {
@@ -489,6 +592,8 @@ function parseFlow(value: unknown): SectionFlowState | null {
               title: typeof row.title === "string" ? row.title : row.id,
               caption: typeof row.caption === "string" ? row.caption : "",
               imageRel: typeof row.imageRel === "string" ? row.imageRel : "",
+              prompt: typeof row.prompt === "string" ? row.prompt : "",
+              status: row.status === "ready" || row.status === "failed" || row.status === "loading" ? row.status : "loading",
             },
           ];
         })
@@ -519,5 +624,11 @@ function parseFlow(value: unknown): SectionFlowState | null {
     built: record.built === true,
     stale: Array.isArray(record.stale) ? record.stale.filter((item): item is string => typeof item === "string") : [],
     changeNote: typeof record.changeNote === "string" ? record.changeNote : "",
+    generation: typeof record.generation === "number" ? record.generation : 0,
+    chosenTransition: SECTION_TRANSITIONS.some((entry) => entry.id === record.chosenTransition)
+      ? (record.chosenTransition as SectionTransitionId)
+      : null,
+    imagineError: typeof record.imagineError === "string" ? record.imagineError : "",
+    transitionNote: typeof record.transitionNote === "string" ? record.transitionNote : "",
   };
 }

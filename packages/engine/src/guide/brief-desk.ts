@@ -560,7 +560,7 @@ async function runStartBuild(projectDir: string): Promise<BriefDeskView> {
  * Chat Build. Persist a brief from the interview when none is on the desk,
  * approve the plan, then start the real site build.
  */
-export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskView> {
+export function ensureChatBrief(projectDir: string): void {
   const current = readBriefDesk(projectDir);
   if (current.draft === null) {
     const draft = deterministicBrief(loadFacts(projectDir), "en");
@@ -574,10 +574,26 @@ export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskV
     });
     mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
     writeFileSync(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"), renderSiteBrief(draft), "utf8");
-  } else if (readSiteBrief(projectDir) === null) {
+    return;
+  }
+  if (current.status === "idle" || current.status === "drafting") {
+    writePending(projectDir, {
+      status: "approved",
+      draft: current.draft,
+      buildStarted: false,
+      planApproved: current.planApproved === true,
+      error: "",
+      fallback: current.fallback === true,
+    });
+  }
+  if (readSiteBrief(projectDir) === null) {
     mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
     writeFileSync(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"), renderSiteBrief(current.draft), "utf8");
   }
+}
+
+export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskView> {
+  ensureChatBrief(projectDir);
   const ready = readBriefDesk(projectDir);
   if (ready.planApproved !== true) await approveSitePlan(projectDir);
   ensureChatDirection(projectDir);
