@@ -378,12 +378,46 @@ function pagesFromBrief(projectDir: string, brief: string, answers: readonly Bra
   const planned = planFromBrief(brief, briefAnswers(answers));
   const direction = pickedHomeSections(projectDir);
   const corpus = briefCorpus(brief, answers);
+  const chosen = chosenFlowSectionIds(projectDir);
   return planned.pages.map((page) => ({
     title: page.title,
     route: page.route,
-    sections: sectionsForPage(page, planned.features, direction, corpus),
+    sections: page.id === "home" && chosen.length > 0 ? chosen : sectionsForPage(page, planned.features, direction, corpus),
     group: FOOTER_TITLES.has(page.title.toLowerCase()) ? "footer" : "primary",
   }));
+}
+
+/** Chosen chat-flow sections, in the order the person kept them. */
+export function chosenFlowSectionIds(projectDir: string): string[] {
+  const approved = path.join(projectDir, ".hitchhiker", "approved-build-inputs.json");
+  if (existsSync(approved)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(approved, "utf8"));
+      if (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { sections?: unknown }).sections)) {
+        const ids = ((parsed as { sections: Array<{ id?: unknown }> }).sections)
+          .map((section) => (typeof section.id === "string" ? section.id.trim() : ""))
+          .filter((id) => id !== "");
+        if (ids.length > 0) return ids;
+      }
+    } catch {
+      // Fall through to the live section flow.
+    }
+  }
+  try {
+    return readSectionFlow(projectDir)
+      .sections.filter((section) => section.included)
+      .map((section) => section.id);
+  } catch {
+    return [];
+  }
+}
+
+/** Rewrite sitemap and wireframe from the chosen sections. Used by the chat build. */
+export function writeChosenSitemap(projectDir: string, brief: string, answers: readonly BrandAnswer[] = []): void {
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  const sitemap = renderSitemap(projectDir, brief, answers);
+  writeFileSync(path.join(projectDir, SITEMAP_REL), sitemap, "utf8");
+  writeFileSync(path.join(projectDir, WIREFRAME_REL), renderWireframe(projectDir, sitemap, brief, answers), "utf8");
 }
 
 const SECTION_KEYWORDS: readonly { id: string; pattern: RegExp }[] = [

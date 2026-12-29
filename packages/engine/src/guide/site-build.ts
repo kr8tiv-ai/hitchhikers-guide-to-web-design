@@ -39,6 +39,16 @@ import {
 } from "../queue-file.ts";
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
 import { approvedRendererBlock } from "./approved-build-inputs.ts";
+import {
+  chatBuildStepTitle,
+  chatPlanRequirements,
+  chatPromptEffort,
+  chatPromptImages,
+  chatSiteBuildActive,
+  noteChatBuildProgress,
+  planChatSiteBuild,
+  prepareChatSiteBuild,
+} from "./chat-site-build.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
@@ -248,6 +258,8 @@ export interface BuildRunView {
   outsideAccess: OutsideAccess[];
   /** Turns reported by the stream. Null when the run did not say. */
   turns: number | null;
+  /** Readable chat-flow step title. Empty on the older build path. */
+  stepTitle?: string;
   /** Desk turn cap. Null when the desk set none. */
   turnCap: number | null;
   /** Final stop reason that meant a cap, or empty. */
@@ -299,6 +311,8 @@ interface RunFile {
   /** The next spawn continues this session. Human Retry sets it. */
   resumeNext?: boolean;
   turnLimited?: boolean;
+  /** Readable chat-flow step title. Empty on the older build path. */
+  stepTitle?: string;
   /** Visible-copy counts taken before this prompt's session. A retry replaces it. */
   copyBaseline?: VisibleCopyBaseline;
 }
@@ -553,13 +567,21 @@ export function continueSiteBuild(projectDir: string, promptId?: string): Promis
  * grok --help lists --max-turns with no default, so omitting it leaves the
  * run uncapped. A site build stops on a real blocker, not a turn count.
  */
-export function buildSpawnArgs(cwd: string, promptPath: string, resumeSessionId?: string): string[] {
+export function buildSpawnArgs(
+  cwd: string,
+  promptPath: string,
+  resumeSessionId?: string,
+  options?: { effort?: string; images?: readonly string[] },
+): string[] {
   const head = ["--no-auto-update", "--no-alt-screen"];
   if (resumeSessionId !== undefined && resumeSessionId !== "") head.push("--resume", resumeSessionId);
+  const effort = options?.effort !== undefined && options.effort !== "" ? options.effort : BUILD_EFFORT;
+  const images = options?.images ?? [];
+  const promptFile = images.length > 0 ? writeImagePromptFile(cwd, promptPath, images) : promptPath;
   return [
     ...head,
     "--prompt-file",
-    promptPath,
+    promptFile,
     "-m",
     BUILD_MODEL,
     "--cwd",
@@ -567,9 +589,57 @@ export function buildSpawnArgs(cwd: string, promptPath: string, resumeSessionId?
     "--output-format",
     "streaming-json",
     "--effort",
-    BUILD_EFFORT,
+    effort,
     ...buildConfinementArgs(cwd),
   ];
+}
+
+/** Same image content blocks grok-cli.ts writes for --prompt-json. */
+function writeImagePromptFile(cwd: string, promptPath: string, images: readonly string[]): string {
+  const prompt = readOptional(promptPath);
+  const blocks: Array<Record<string, string>> = [{ type: "text", text: prompt }];
+  for (const image of images) {
+    if (!existsSync(image)) continue;
+    const bytes = readFileSync(image);
+    if (bytes.byteLength > 20 * 1024 * 1024) continue;
+    blocks.push({
+      type: "image",
+      mimeType: imageMime(image),
+      data: bytes.toString("base64"),
+    });
+  }
+  const dir = path.join(cwd, ".hitchhiker", "tmp");
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `prompt-${path.basename(promptPath, path.extname(promptPath))}.json`);
+  writeFileSync(file, JSON.stringify(blocks), "utf8");
+  return file;
+}
+
+function imageMime(filePath: string): string {
+  switch (path.extname(filePath).toLowerCase()) {
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".gif":
+      return "image/gif";
+    case ".webp":
+      return "image/webp";
+    case ".svg":
+      return "image/svg+xml";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function effortForPrompt(projectDir: string, promptId: string): string {
+  const chat = chatPromptEffort(projectDir, promptId);
+  if (chat !== "") return chat;
+  const text = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
+  const match = /^effort:\s*(\S+)\s*$/m.exec(text);
+  const effort = match?.[1]?.trim() ?? "";
+  return effort === "" ? BUILD_EFFORT : effort;
 }
 
 export function installLiveBuildRunner(env: NodeJS.ProcessEnv = process.env): void {
@@ -932,13 +1002,20 @@ export function projectPlanCoverage(projectDir: string, briefMarkdown: string): 
   const existing = readPromptTasks(projectDir);
   // No prompt files yet: the brief is not a plan, so there is nothing to cover.
   if (existing.length === 0) return { rows: [], ok: false, uncovered: [], message: "" };
-  const rows = planCoverageRows(planned.requirements, existing);
+  const requirements = chatSiteBuildActive(projectDir) ? chatPlanRequirements(planChatSiteBuild(projectDir)) : planned.requirements;
+  const rows = planCoverageRows(requirements, existing);
   const uncovered = rows.filter((row) => !row.covered).map((row) => ({ id: row.id, label: row.label }));
   return { rows, ok: uncovered.length === 0, uncovered, message: planCoverageMessage(uncovered) };
 }
 
 /** Write the prompt queue from the brief. Does not start the build and does not write DESIGN.md. */
 export async function draftBriefPlan(projectDir: string, briefMarkdown: string): Promise<string[]> {
+  if (chatSiteBuildActive(projectDir)) {
+    const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
+    refreshBuildInputs(projectDir, briefMarkdown, briefAnswers(projectDir));
+    writeVisualTruth(projectDir);
+    return ids;
+  }
   const answers = briefAnswers(projectDir);
   const stack = chosenStack(projectDir, briefMarkdown, answers);
   const existing = readPromptTasks(projectDir);
@@ -989,7 +1066,24 @@ async function mergeBuildQueue(projectDir: string, ids: readonly string[]): Prom
   await saveBuildQueue(projectDir, queue.pause === undefined ? { items: kept } : { items: kept, pause: queue.pause });
 }
 
+async function replaceBuildQueue(projectDir: string, ids: readonly string[]): Promise<void> {
+  const queue = (await loadBuildQueue(projectDir)) ?? { items: [] };
+  const items = ids.map((id) => ({ id, kind: "build" as const, status: "queued" as const }));
+  await saveBuildQueue(projectDir, queue.pause === undefined ? { items } : { items, pause: queue.pause });
+}
+
 export async function prepareSiteBuild(projectDir: string, briefMarkdown: string): Promise<string[]> {
+  if (chatSiteBuildActive(projectDir)) {
+    const answers = briefAnswers(projectDir);
+    chosenStack(projectDir, briefMarkdown, answers);
+    const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
+    refreshBuildInputs(projectDir, briefMarkdown, answers);
+    writeBrandKit(projectDir, answers);
+    writeVisualTruth(projectDir);
+    await writeSweepArtifacts(projectDir, briefMarkdown);
+    await replaceBuildQueue(projectDir, ids);
+    return ids;
+  }
   const answers = briefAnswers(projectDir);
   const stack = chosenStack(projectDir, briefMarkdown, answers);
   const planned = planFromBrief(briefMarkdown, answers);
@@ -1267,6 +1361,7 @@ export function readBuildRun(projectDir: string): BuildRunView | null {
     sessionId: run.sessionId ?? "",
     autoRetried: run.autoRetried === true,
     turnLimited: run.turnLimited === true,
+    stepTitle: typeof run.stepTitle === "string" ? run.stepTitle : chatBuildStepTitle(projectDir, run.promptId),
   };
 }
 
@@ -1346,14 +1441,18 @@ async function spawnPrompt(
   let handle: BuildSpawnHandle;
   pruneProjectTmpDir(projectDir);
   const sessionPath = writeSessionPrompt(projectDir, promptId, promptPath, priorRecovery);
+  const effort = effortForPrompt(projectDir, promptId);
+  const images = chatPromptImages(projectDir, promptId);
+  noteChatBuildProgress(projectDir, promptId);
+  const stepTitle = chatBuildStepTitle(projectDir, promptId);
   try {
     handle = spawnFn({
       command: "grok",
-      args: buildSpawnArgs(projectDir, sessionPath, resumeSession === "" ? undefined : resumeSession),
+      args: buildSpawnArgs(projectDir, sessionPath, resumeSession === "" ? undefined : resumeSession, { effort, images }),
       cwd: projectDir,
       promptId,
       model: BUILD_MODEL,
-      effort: BUILD_EFFORT,
+      effort,
       onOutput: (chunk) => {
         if (sealed) return;
         appendBuildLog(projectDir, promptId, chunk);
@@ -1362,7 +1461,7 @@ async function spawnPrompt(
         else buffered.push(chunk);
         pushLines(lines, chunk);
         try {
-          writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid));
+          writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid, effort, stepTitle));
         } catch {
           // A progress write must not skip settlement.
         }
@@ -1405,7 +1504,7 @@ async function spawnPrompt(
   if (pidBox.pid !== null) {
     try {
       await setStatus(projectDir, promptId, "running");
-      writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid));
+      writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid, effort, stepTitle));
     } catch (error: unknown) {
       control.force({
         code: 1,
@@ -2237,12 +2336,14 @@ function liveRun(
   lines: readonly string[],
   files: readonly string[],
   pid: number | null,
+  effort: string = BUILD_EFFORT,
+  stepTitle = "",
 ): RunFile {
   return {
     promptId,
     status: "running",
     model: BUILD_MODEL,
-    effort: BUILD_EFFORT,
+    effort: effort === "" ? BUILD_EFFORT : effort,
     startedAt,
     elapsedMs: Math.max(0, Date.now() - Date.parse(startedAt)),
     lastLines: [...lines],
@@ -2251,6 +2352,7 @@ function liveRun(
     pid,
     recovery: "",
     recoveryRerun: false,
+    ...(stepTitle === "" ? {} : { stepTitle }),
   };
 }
 
@@ -2272,7 +2374,7 @@ async function finishItem(
     promptId,
     status,
     model: BUILD_MODEL,
-    effort: BUILD_EFFORT,
+    effort: previous?.promptId === promptId && previous.effort !== "" ? previous.effort : effortForPrompt(projectDir, promptId),
     startedAt: started,
     elapsedMs: Math.max(0, Date.now() - Date.parse(started)),
     lastLines: [...lines],
@@ -2281,6 +2383,7 @@ async function finishItem(
     pid: null,
     recovery: "",
     recoveryRerun: false,
+    ...(previous?.stepTitle ? { stepTitle: previous.stepTitle } : {}),
   };
   if (outside !== undefined) record.outsideAccess = outside;
   if (stamp !== undefined) applyStamp(record, stamp);
