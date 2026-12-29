@@ -2,7 +2,7 @@
  * Desk live-preview panel for Spec 035 click-to-edit.
  * The inspector script is injected only when the desk serves /site-preview/.
  */
-import { siteOutputReady, readSiteBuildView } from "@hitchhiker/engine";
+import { readReviewProtocol, readSiteBuildView, siteOutputReady } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
 
 export const PREVIEW_INSPECTOR_MARK = "data-hh-preview-inspector";
@@ -32,6 +32,7 @@ export function renderLivePreviewPanel(projectDir: string): string {
           <div class="hh-live-preview__compare" data-preview-compare hidden>
             <p>Before: <span data-preview-before></span></p>
             <p>After: <span data-preview-after></span></p>
+            ${previewReviewRecordings(projectDir)}
           </div>
           <label>What should change here?
             <textarea data-preview-instruction rows="3" maxlength="2000"></textarea>
@@ -48,6 +49,27 @@ export function renderLivePreviewPanel(projectDir: string): string {
       </div>
       <script type="module" src="/client/preview-edit.js"></script>
     </section>`;
+}
+
+function previewReviewRecordings(projectDir: string): string {
+  const protocol = readReviewProtocol(projectDir);
+  if (protocol === null) return "";
+  const forward = protocol.recordings.forward;
+  const reverse = protocol.recordings.reverse;
+  if (forward === "" && reverse === "") return "";
+  const src = (rel: string): string => escapeHtml(`/desk/sketch?file=${encodeURIComponent(rel)}`);
+  return `<div class="hh-review-recordings" data-preview-review-recordings>
+            ${
+              forward === ""
+                ? ""
+                : `<figure><video data-preview-review-forward controls src="${src(forward)}"></video><figcaption>Forward ${escapeHtml(forward)}</figcaption></figure>`
+            }
+            ${
+              reverse === ""
+                ? ""
+                : `<figure><video data-preview-review-reverse controls src="${src(reverse)}"></video><figcaption>Reverse ${escapeHtml(reverse)}</figcaption></figure>`
+            }
+          </div>`;
 }
 
 export function injectPreviewInspector(html: string): string {

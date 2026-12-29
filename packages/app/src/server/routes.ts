@@ -164,6 +164,7 @@ import {
   revertElementEdit,
   runElementEdit,
   type ElementEditRequest,
+  saveComprehensionAnswers,
 } from "@hitchhiker/engine";
 import {
   ANSWER_HINT,
@@ -2443,6 +2444,9 @@ async function handleApproveForm(
   let lineupPurpose = "";
   let compareDimension = "";
   let repairId = "";
+  let comprehendDoes = "";
+  let comprehendTry = "";
+  let comprehendClick = "";
   let momentIds: string[] = [];
   if (mime === "application/json") {
     try {
@@ -2476,6 +2480,9 @@ async function handleApproveForm(
         if (typeof body.purpose === "string") lineupPurpose = body.purpose;
         if (typeof body.dimension === "string") compareDimension = body.dimension;
         if (typeof body.repair === "string") repairId = body.repair;
+        if (typeof body.does === "string") comprehendDoes = body.does;
+        if (typeof body.tryFree === "string") comprehendTry = body.tryFree;
+        if (typeof body.click === "string") comprehendClick = body.click;
         confirmSpend = body.confirm === true || body.confirm === "yes";
         paidConfirm = body.paidConfirm === true || body.paidConfirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
@@ -2515,6 +2522,9 @@ async function handleApproveForm(
     lineupPurpose = params.get("purpose") ?? "";
     compareDimension = params.get("dimension") ?? "";
     repairId = params.get("repair") ?? "";
+    comprehendDoes = params.get("does") ?? "";
+    comprehendTry = params.get("tryFree") ?? "";
+    comprehendClick = params.get("click") ?? "";
     confirmSpend = params.get("confirm") === "yes";
     paidConfirm = params.get("paidConfirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
@@ -2773,6 +2783,7 @@ async function handleApproveForm(
       action === "blueprint-section-repair-accept" ||
       action === "blueprint-section-repair-revert" ||
       action === "learn-taste-confirm" ||
+      action === "review-comprehension" ||
       action === "guided-describe"
     ) {
       if (!(await allowDeskMove(req, res, mime, token, projectDir, "design"))) return;
@@ -2963,6 +2974,12 @@ async function handleApproveForm(
           if (!designLockMatches(projectDir)) {
             throw new Error("Approve the design before the Blueprint Desk can use this rule.");
           }
+        } else if (action === "review-comprehension") {
+          saveComprehensionAnswers(projectDir, {
+            does: comprehendDoes,
+            tryFree: comprehendTry,
+            click: comprehendClick,
+          });
         } else {
           if (isGuidedSampleProject(projectDir)) bindGuidedSampleBuild(projectDir);
           await startSiteBuild(projectDir);
@@ -5738,6 +5755,7 @@ const SKETCH_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".mp4": "video/mp4",
+  ".webm": "video/webm",
 };
 
 /** Serves one file from the project's reference folder or a compare artifact. Anything else is the same 404. */
@@ -5775,6 +5793,13 @@ async function sketchBytes(
     const rest = rel.slice("qa/compare/".length);
     if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest)) return null;
     const bytes = await readInside(path.join(projectDir, "qa", "compare"), rest);
+    if (bytes === null) return null;
+    return { type, bytes };
+  }
+  if (rel.startsWith(".hitchhiker/qa/") && !rel.includes("//")) {
+    const rest = rel.slice(".hitchhiker/qa/".length);
+    if (rest === "" || rest.startsWith("/") || path.isAbsolute(rest)) return null;
+    const bytes = await readInside(path.join(projectDir, ".hitchhiker", "qa"), rest);
     if (bytes === null) return null;
     return { type, bytes };
   }

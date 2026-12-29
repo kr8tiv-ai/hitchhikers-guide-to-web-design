@@ -27,6 +27,7 @@ import { readSectionLineup } from "./section-lineup.ts";
 import { visualTargetOf } from "./site-prompts.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import { readVisualIdentity } from "./visual-identity.ts";
+import { sceneReviewEvidenceHolds } from "./repair-targets.ts";
 
 export const BUILD_REVISION_REL = ".hitchhiker/build-revision.json";
 export const LAST_GOOD_OUTPUT_REL = ".hitchhiker/last-good-output";
@@ -650,7 +651,8 @@ export function compareEvidenceHolds(projectDir: string, revision: string, diges
     }
     current += 1;
   }
-  return current > 0;
+  if (current === 0) return false;
+  return sceneReviewEvidenceHolds(projectDir, revision, digest);
 }
 
 export function readSiteBuildView(projectDir: string): SiteBuildView {

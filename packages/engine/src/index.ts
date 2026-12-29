@@ -773,6 +773,7 @@ export type {
 export {
   compareEvidenceHolds,
   readBlueprintCompareReport,
+  rerunSceneReviewAfterEdit,
   runCompGate,
 } from "./spec/comp-gate.ts";
 export type {
@@ -784,6 +785,57 @@ export type {
   CompGateDeps,
   CompGateResult,
 } from "./spec/comp-gate.ts";
+export {
+  SCENE_EVIDENCE_DIR,
+  SCENE_SPEC_DIR,
+  ensureSceneSpecs,
+  readSceneSpec,
+  sceneSpecHolds,
+  sceneSpecPromptLines,
+  verifySceneSpecs,
+} from "./spec/scene-spec.ts";
+export type {
+  CameraCrop,
+  SceneDriver,
+  SceneFallback,
+  SceneLight,
+  SceneMediaRef,
+  ScenePose,
+  SceneSpec,
+  SceneSubject,
+  SceneTransition,
+} from "./spec/scene-spec.ts";
+export {
+  LESSONS_JSON_REL,
+  LESSONS_MD_REL,
+  acceptCorrection,
+  lessonsForRepair,
+  onAcceptedCorrection,
+  readLessons,
+  recheckLessons,
+} from "./spec/lessons.ts";
+export type { AcceptCorrectionRequest, LessonCheck, LessonHit, LessonRecord } from "./spec/lessons.ts";
+export { GUIDE_LESSONS } from "./spec/guide-lessons.ts";
+export type { GuideLesson } from "./spec/guide-lessons.ts";
+export {
+  REVIEW_PROTOCOL_REL,
+  applyDesignGateResilience,
+  defaultReviewProtocol,
+  markRevisionReviewed,
+  readReviewProtocol,
+  resiliencePassFromDesignReport,
+  saveComprehensionAnswers,
+  writeReviewProtocol,
+} from "./spec/review-protocol.ts";
+export type { ReviewPass, ReviewPassStatus, ReviewProtocol, ReviewRecordings } from "./spec/review-protocol.ts";
+export {
+  SCENE_REVIEW_REL,
+  readSceneReviewReport,
+  repairTargetsFromChecks,
+  sceneReviewEvidenceHolds,
+  sceneReviewHolds,
+} from "./spec/repair-targets.ts";
+export type { RepairTarget, SceneReviewCheck, SceneReviewReport } from "./spec/repair-targets.ts";
 export { reviewHeroFreshEyes, writeHeroReview, readHeroReview, HERO_REVIEW_REL } from "./spec/hero-review.ts";
 export type { HeroReview, HeroReviewFinding, HeroReviewRequest } from "./spec/hero-review.ts";
 export {

@@ -52,6 +52,21 @@ jobs:
             pnpm install
           fi
 
+      - name: Install ffmpeg
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+            exit 0
+          fi
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            choco install ffmpeg --no-progress -y
+          else
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
       - name: Lint
         run: pnpm -r run --if-present lint
 
@@ -98,6 +113,16 @@ jobs:
             echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
             pnpm install
           fi
+
+      - name: Install ffmpeg
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+            exit 0
+          fi
+          brew install ffmpeg
+          ffmpeg -version | head -n 1
 
       - name: Lint
         run: pnpm -r run --if-present lint

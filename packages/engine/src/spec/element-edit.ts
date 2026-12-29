@@ -32,6 +32,9 @@ import {
 import { approvedRevisionDigest, outputDigest, readBuildRevision, writeBuildRevision } from "./build-revision.ts";
 import { offerTasteRule, readPendingTasteRule } from "./learn-taste.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
+import { lessonsForRepair, onAcceptedCorrection } from "./lessons.ts";
+import { applyDesignGateResilience, readReviewProtocol } from "./review-protocol.ts";
+import { rerunSceneReviewAfterEdit } from "./comp-gate.ts";
 
 export const ELEMENT_EDITS_REL = ".hitchhiker/qa/element-edits.json";
 export const ELEMENT_EDIT_SNAPSHOT_DIR = ".hitchhiker/qa/element-edit-snapshots";
@@ -222,10 +225,38 @@ export async function acceptElementEdit(projectDir: string, editId: string): Pro
     outputDir: siteOutputReady(projectDir) ? resolveSiteOutputDir(projectDir).rel : record.outputDir,
     generation: record.generation + 1,
   });
+  await saveAcceptedElementLesson(projectDir, current);
+  try {
+    await rerunSceneReviewAfterEdit(projectDir, current.route);
+  } catch {
+    // The accepted bytes stay. A later compare reports any scene-review miss.
+  }
   writeAfterManifest(projectDir, current.id);
   const accepted = updateElementEdit(projectDir, current.id, { status: "accepted", reason: "" });
   await rerunDesignGatesForEdit(projectDir, accepted);
+  applyDesignGateResilience(projectDir);
   return accepted;
+}
+
+async function saveAcceptedElementLesson(projectDir: string, record: ElementEditRecord): Promise<void> {
+  const protocol = readReviewProtocol(projectDir);
+  const instruction = record.instruction.trim();
+  const sentence = instruction.includes(".")
+    ? instruction
+    : `${instruction === "" ? `The ${record.sectionId === "" ? "page" : record.sectionId} element was edited` : instruction}.`;
+  const sectionId = record.sectionId.trim() === "" ? "page" : record.sectionId.trim();
+  await onAcceptedCorrection(projectDir, {
+    route: record.route.trim() === "" ? "/" : record.route.trim(),
+    sectionId,
+    ruleId: "element",
+    sectionKind: sectionId,
+    note: sentence,
+    hard: true,
+    forwardClip: protocol?.recordings.forward ?? "",
+    reverseClip: protocol?.recordings.reverse ?? "",
+    beforeEvidence: "",
+    afterEvidence: "",
+  });
 }
 
 export async function revertElementEdit(projectDir: string, editId: string): Promise<ElementEditRecord> {
@@ -401,6 +432,10 @@ function writeEditPrompt(projectDir: string, record: ElementEditRecord): string 
     `Current text: ${record.textSnippet}`,
     `Current HTML: ${record.outerHtmlSnippet}`,
     `Owner instruction: ${record.instruction}`,
+    "",
+    lessonsForRepair(projectDir, {
+      sectionKind: record.sectionId.trim() === "" ? "page" : record.sectionId.trim(),
+    }),
     "",
   ].join("\n");
   writeFileSync(file, body, "utf8");

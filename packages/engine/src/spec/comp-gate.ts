@@ -6,6 +6,7 @@
  * Prompts with no page, and pages with no approved sketch, skip with a logged reason.
  */
 
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,13 +28,23 @@ import { listPrimaryPages } from "./page-renders.ts";
 import { readBlueprints, sceneApprovalHolds, seamApprovalHolds } from "./scene-blueprints.ts";
 import { visualTargetOf } from "./site-prompts.ts";
 import { readVisualIdentity, type VisualIdentity } from "./visual-identity.ts";
-import { resolveSiteOutputDir } from "./site-output.ts";
+import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import {
   approvedRevisionDigest,
   chromiumInstalled,
   isBlueprintProject,
   outputDigest,
 } from "./build-revision.ts";
+import {
+  readSceneReviewReport,
+  repairTargetsFromChecks,
+  sceneReviewEvidenceHolds,
+  sceneReviewHolds,
+  type SceneReviewReport,
+} from "./repair-targets.ts";
+import { lessonsForRepair } from "./lessons.ts";
+import { ensureSceneSpecs } from "./scene-spec.ts";
+import { applyDesignGateResilience } from "./review-protocol.ts";
 
 const DESK_PORT = 4175;
 const SHOOT_MS = 20_000;
@@ -118,6 +129,10 @@ export interface CompFault {
   blocking: boolean;
   dimension?: CompDimension;
   sectionId?: string;
+  route?: string;
+  measured?: string;
+  evidence?: string;
+  ruleId?: string;
 }
 
 export interface CompFixTurn {
@@ -461,6 +476,265 @@ function fixText(
   for (const file of composites) lines.push(`Composite: ${file}`);
   for (const file of compPaths) lines.push(`Sketch: ${file}`);
   return lines.join("\n");
+}
+
+function faultsFromSceneReview(report: SceneReviewReport): CompFault[] {
+  return repairTargetsFromChecks(report.checks)
+    .filter((target) => target.blocking || target.ruleId !== "")
+    .map((target) => {
+      const fault: CompFault = {
+        view: target.view,
+        area: target.area,
+        fault: target.fault,
+        expected: target.expected,
+        fix: target.fix,
+        blocking: target.blocking,
+        route: target.route,
+        measured: target.measured,
+        evidence: target.evidence,
+        ruleId: target.ruleId,
+      };
+      if (target.dimension !== undefined) fault.dimension = target.dimension;
+      if (target.sectionId !== undefined) fault.sectionId = target.sectionId;
+      return fault;
+    });
+}
+
+async function runProductionSceneReview(
+  projectDir: string,
+  url: string,
+  route: string,
+  ffmpeg?: () => Promise<boolean>,
+): Promise<{ faults: CompFault[]; skipped: boolean; reason: string }> {
+  ensureSceneSpecs(projectDir, { revision: approvedRevisionDigest(projectDir) || "current" });
+  const revisionNow = approvedRevisionDigest(projectDir) || "current";
+  const digestNow = outputDigest(projectDir);
+  const existing = readSceneReviewReport(projectDir);
+  const routeChecks = existing?.checks.filter((item) => item.route === route) ?? [];
+  if (
+    existing !== null &&
+    existing.revision === revisionNow &&
+    existing.outputDigest === digestNow &&
+    routeChecks.length > 0 &&
+    sceneReviewHolds({ ...existing, checks: routeChecks })
+  ) {
+    return runProductionDesignGates(projectDir, route);
+  }
+  const href = pathToFileURL(packagedModule("qa", "src/scene-review.ts")).href;
+  const qa = (await import(href)) as {
+    runSceneReview(req: {
+      projectDir: string;
+      url: string;
+      route: string;
+      revision: string;
+      outputDigest: string;
+      ffmpeg?: () => Promise<boolean>;
+    }): Promise<SceneReviewReport>;
+  };
+  const revision = approvedRevisionDigest(projectDir) || "current";
+  const digest = outputDigest(projectDir);
+  const report = await qa.runSceneReview({
+    projectDir,
+    url,
+    route,
+    revision,
+    outputDigest: digest,
+    ...(ffmpeg === undefined ? {} : { ffmpeg }),
+  });
+  const faults = faultsFromSceneReview(report).filter((fault) => fault.blocking || fault.ruleId !== undefined);
+  const skipped = report.checks.some((check) => check.required && check.status === "skipped");
+  const reason = report.checks.find((check) => check.status === "skipped")?.reason ?? "";
+  const design = await runProductionDesignGates(projectDir, route);
+  return {
+    faults: [...faults, ...design.faults],
+    skipped: skipped || design.skipped,
+    reason: reason !== "" ? reason : design.reason,
+  };
+}
+
+interface DesignGateCheckFile {
+  ruleId?: string;
+  status?: string;
+  level?: string;
+  required?: boolean;
+  reason?: string;
+  route?: string;
+  sectionId?: string;
+  viewport?: string;
+  evidence?: string;
+}
+
+function designDimension(ruleId: string): CompDimension {
+  if (ruleId.startsWith("type") || ruleId.includes("typography")) return "typography";
+  if (ruleId.startsWith("viewport") || ruleId.startsWith("scroll") || ruleId.startsWith("layout")) return "responsiveness";
+  return "composition";
+}
+
+const DESIGN_GATES_REL = path.join(".hitchhiker", "qa", "SITE-DESIGN-GATES.json");
+
+function designFileDigest(projectDir: string): string {
+  const file = path.join(projectDir, "DESIGN.md");
+  if (!existsSync(file)) return "";
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+function faultsFromDesignChecks(
+  checks: readonly DesignGateCheckFile[],
+  route: string,
+): { faults: CompFault[]; skipped: boolean; reason: string } {
+  const faults: CompFault[] = [];
+  for (const check of checks) {
+    if (check.status !== "fail" && check.status !== "skipped" && check.status !== "warn") continue;
+    if (check.status === "skipped" && check.required === false) continue;
+    const ruleId = check.ruleId ?? "design.runner";
+    const fault: CompFault = {
+      view: check.viewport ?? "1440x900",
+      area: check.sectionId ?? "page",
+      fault: check.reason?.trim() || ruleId,
+      expected: "The viewport, scroll, resilience, link, performance, and type gates hold.",
+      fix: "Repair the named viewport or resilience miss on this route.",
+      blocking: check.level !== "warn" && (check.status === "fail" || (check.required !== false && check.status === "skipped")),
+      route: check.route ?? route,
+      measured: check.status ?? "",
+      evidence: check.evidence ?? "",
+      ruleId,
+      sectionId: check.sectionId ?? "page",
+    };
+    fault.dimension = designDimension(ruleId);
+    faults.push(fault);
+  }
+  const skipped = checks.some((check) => check.required !== false && check.status === "skipped");
+  const reason = checks.find((check) => check.status === "skipped")?.reason ?? "";
+  return { faults, skipped, reason };
+}
+
+function readReusableDesignGates(projectDir: string, route: string): DesignGateCheckFile[] | null {
+  const digest = outputDigest(projectDir);
+  if (digest === "") return null;
+  const file = path.join(projectDir, DESIGN_GATES_REL);
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
+      route?: string | null;
+      outputDigest?: string;
+      designDigest?: string;
+      editId?: string | null;
+      checks?: DesignGateCheckFile[];
+    };
+    if (normalizeCompareRoute(parsed.route ?? "") !== normalizeCompareRoute(route)) return null;
+    if (parsed.outputDigest !== digest) return null;
+    if ((parsed.designDigest ?? "") !== designFileDigest(projectDir)) return null;
+    if (parsed.editId !== undefined && parsed.editId !== null && parsed.editId !== "") return null;
+    const checks = Array.isArray(parsed.checks) ? parsed.checks : [];
+    if (checks.length === 0) return null;
+    if (checks.some((check) => check.ruleId === "design.runner" && check.status === "skipped")) return null;
+    return checks;
+  } catch {
+    return null;
+  }
+}
+
+function stampDesignGateDigests(projectDir: string): void {
+  const file = path.join(projectDir, DESIGN_GATES_REL);
+  if (!existsSync(file)) return;
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  parsed.outputDigest = outputDigest(projectDir);
+  parsed.designDigest = designFileDigest(projectDir);
+  writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+}
+
+export async function runProductionDesignGates(
+  projectDir: string,
+  route: string,
+): Promise<{ faults: CompFault[]; skipped: boolean; reason: string }> {
+  const htmlPath = routeHtmlFile(projectDir, route);
+  if (!existsSync(htmlPath)) {
+    return { faults: [], skipped: true, reason: `No exported HTML was found for ${route}.` };
+  }
+  const cached = readReusableDesignGates(projectDir, route);
+  if (cached !== null) {
+    applyDesignGateResilience(projectDir);
+    return faultsFromDesignChecks(cached, route);
+  }
+  const html = readFileSync(htmlPath, "utf8");
+  const designPath = path.join(projectDir, "DESIGN.md");
+  const designMd = existsSync(designPath) ? readFileSync(designPath, "utf8") : undefined;
+  const output = resolveSiteOutputDir(projectDir);
+  let held: { browser: unknown; owned: boolean } | null = null;
+  let release: ((browser: unknown, owned: boolean) => Promise<void>) | null = null;
+  try {
+    try {
+      const compare = (await import(pathToFileURL(packagedModule("qa", "src/comp-compare.ts")).href)) as {
+        borrowCompareBrowser(): Promise<{ browser: unknown; owned: boolean }>;
+        releaseCompareBrowser(browser: unknown, owned: boolean): Promise<void>;
+      };
+      held = await compare.borrowCompareBrowser();
+      release = (browser, owned) => compare.releaseCompareBrowser(browser, owned);
+    } catch {
+      held = null;
+      release = null;
+    }
+    const loaded = (await import(pathToFileURL(packagedModule("qa", "src/site-design-gates.ts")).href)) as {
+      runSiteDesignGates(request: {
+        html: string;
+        root: string;
+        designMd?: string;
+        route?: string;
+        outputDir?: string;
+        browser?: unknown;
+      }): Promise<{ hold: boolean; checks: DesignGateCheckFile[] }>;
+    };
+    const report = await loaded.runSiteDesignGates({
+      html,
+      root: projectDir,
+      route,
+      outputDir: output.abs,
+      ...(designMd === undefined ? {} : { designMd }),
+      ...(held === null ? {} : { browser: held.browser }),
+    });
+    stampDesignGateDigests(projectDir);
+    applyDesignGateResilience(projectDir);
+    return faultsFromDesignChecks(report.checks, route);
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : "The design gates could not run.";
+    applyDesignGateResilience(projectDir);
+    return { faults: [], skipped: true, reason };
+  } finally {
+    if (held !== null && release !== null) await release(held.browser, held.owned);
+  }
+}
+
+/**
+ * Spec 036b. An accepted Spec 035 element edit is a revision round, so the
+ * scene-review gates rerun for that route when the project has approved scenes
+ * or comps and Chromium is available. Plain pages with no visual target skip.
+ */
+export async function rerunSceneReviewAfterEdit(projectDir: string, route: string): Promise<void> {
+  if (!siteOutputReady(projectDir)) return;
+  const routeHint = route.trim() === "" ? "/" : route.trim();
+  const hasTarget = isBlueprintProject(projectDir) || approvedCompViews(projectDir, routeHint).length > 0;
+  if (!hasTarget) return;
+  if (!chromiumInstalled(projectDir)) return;
+  const browser = await loadBrowserDeps();
+  if (browser.begin !== undefined) await browser.begin();
+  let session: CompPreviewSession | null = null;
+  try {
+    session = await withTimeout(browser.preview(projectDir), PREVIEW_MS, "Preview timed out.");
+    const url = pageUrl(session.url, routeHint);
+    await runProductionSceneReview(projectDir, url, routeHint);
+  } finally {
+    if (session !== null) await shutPreview(session);
+    if (browser.end !== undefined) await browser.end();
+  }
+}
+
+function withLessons(projectDir: string, text: string, faults: readonly CompFault[]): string {
+  const first = faults[0];
+  const lesson = lessonsForRepair(projectDir, {
+    ...(first?.ruleId === undefined ? {} : { ruleId: first.ruleId }),
+    ...(first?.sectionId === undefined ? {} : { sectionKind: first.sectionId }),
+  });
+  return lesson === "" ? text : `${text}\n${lesson}`;
 }
 
 function asDimension(value: unknown): CompDimension | undefined {
@@ -1117,7 +1391,8 @@ export function compareEvidenceHolds(projectDir: string, revision: string, diges
     if (report.ready === false) return false;
     current += 1;
   }
-  return current > 0;
+  if (current === 0) return false;
+  return sceneReviewEvidenceHolds(projectDir, revision, digest);
 }
 
 export function readBlueprintCompareReport(projectDir: string, promptId: string): BlueprintCompareReport | null {
@@ -1587,6 +1862,22 @@ export async function runCompGate(
           note(deps, "Skipped the motion compare. The clip could not be read.");
         }
       }
+      if (needsBrowser && blocking(faults).length === 0) {
+        try {
+          const review = await runProductionSceneReview(projectDir, url, route, deps.ffmpeg);
+          faults = [...faults, ...review.faults];
+          if (review.skipped) {
+            writeReports(projectDir, promptId, route, roundsUsed, false, review.reason, floors, reports, faults);
+            await pauseQueue(projectDir, promptId, composites, deps);
+            note(deps, review.reason);
+            return { status: "paused", reason: review.reason, roundsUsed, composites, faults };
+          }
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "Scene review did not finish.";
+          note(deps, message);
+          return pauseInfra();
+        }
+      }
       const blocked = blocking(faults);
       if (blocked.length === 0) {
         writeReports(projectDir, promptId, route, roundsUsed, true, "", floors, reports, faults);
@@ -1600,7 +1891,7 @@ export async function runCompGate(
       }
       note(deps, "Comp compare failed. Sending the page back for a fix.");
       await deps.rerun({
-        text: fixText(blocked, shot.compPaths, composites),
+        text: withLessons(projectDir, fixText(blocked, shot.compPaths, composites), blocked),
         faults: blocked,
         compPaths: [...shot.compPaths],
         composites: [...composites],
@@ -1799,6 +2090,23 @@ async function runBlueprintGate(
           note(deps, error instanceof Error ? error.message : "The hero review did not finish.");
         }
       }
+      if (needsBrowser && blocking(faults).length === 0) {
+        try {
+          const review = await runProductionSceneReview(projectDir, url, route, deps.ffmpeg);
+          faults = [...faults, ...review.faults];
+          if (review.skipped) {
+            writeReports(projectDir, promptId, route, repairRounds, false, review.reason, floors, reports, faults);
+            writeBlueprintReport(projectDir, promptId, repairRounds, false, faults, composites, identity, checks);
+            await pauseQueue(projectDir, promptId, composites, deps);
+            note(deps, review.reason);
+            return { status: "paused", reason: review.reason, roundsUsed: repairRounds, composites, faults };
+          }
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "Scene review did not finish.";
+          note(deps, message);
+          return pauseInfra();
+        }
+      }
       const blocked = blocking(faults);
       const ready = blocked.length === 0 && checksReady(checks);
       writeReports(projectDir, promptId, route, repairRounds, ready, "", floors, reports, faults);
@@ -1823,7 +2131,7 @@ async function runBlueprintGate(
       ];
       note(deps, "Blueprint compare failed. Sending the failing section back for a fix.");
       await deps.rerun({
-        text: fixText(blocked, shot.compPaths, composites, failingSection),
+        text: withLessons(projectDir, fixText(blocked, shot.compPaths, composites, failingSection), blocked),
         faults: blocked,
         compPaths: [...shot.compPaths],
         composites: [...composites],

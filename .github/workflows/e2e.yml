@@ -48,6 +48,17 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml', 'packages/app/package.json') }}
 
+      - name: Install ffmpeg
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -n 1
+
       - name: Install Playwright Chromium
         shell: bash
         run: |
@@ -79,13 +90,6 @@ jobs:
             echo "::error::Playwright Chromium did not install after 3 attempts. A third-party apt source must not be required. Check the install log above."
             exit 1
           fi
-
-      - name: Install ffmpeg
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -version
 
       - name: End-to-end tests
         run: pnpm -r run --if-present e2e

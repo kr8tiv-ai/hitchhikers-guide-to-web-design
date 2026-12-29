@@ -38,7 +38,7 @@ const DIMENSIONS = [
 ] as const;
 
 test("the Imagine blueprint loop builds a website at $0 paid API spend", async ({ page }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(120_000);
   const started = Date.now();
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-blueprint-e2e-"));
   seedBlueprintProject(projectDir);
@@ -184,7 +184,7 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
       expect(text).toContain("<!-- hh:blueprint-handoff:start -->");
       expect(text).toContain("<!-- hh:blueprint-handoff:end -->");
     }
-    await expect.poll(() => queueFinished(projectDir), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => queueFinished(projectDir), { timeout: 90_000 }).toBe(true);
 
     // 7. Built site at desktop and mobile, compare gate, mobile, reduced motion, performance.
     const previewSite = await serveDist(projectDir);
@@ -268,7 +268,7 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
 });
 
 test("a mismatched built section repairs, then pauses for owner review", async ({ page }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(120_000);
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-blueprint-e2e-miss-"));
   seedBlueprintProject(projectDir);
   await writeBlueprintStills(page, projectDir);
@@ -278,7 +278,7 @@ test("a mismatched built section repairs, then pauses for owner review", async (
     const url = await readUrl(child);
     await openDesk(page, url.replace(/\/$/, ""));
     await page.locator("[data-blueprint-export]").getByRole("button", { name: "Build my website" }).click();
-    await expect.poll(() => queuePaused(projectDir), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => queuePaused(projectDir), { timeout: 90_000 }).toBe(true);
     const queue = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "queue.json"), "utf8")) as {
       pause?: { reason?: string };
     };

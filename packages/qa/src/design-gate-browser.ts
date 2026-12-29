@@ -57,7 +57,8 @@ export function serveHtml(html: string, assets: Readonly<Record<string, Buffer |
   });
 }
 
-export async function withDesignBrowser<T>(run: (browser: Browser) => Promise<T>): Promise<T> {
+export async function withDesignBrowser<T>(run: (browser: Browser) => Promise<T>, browser?: Browser): Promise<T> {
+  if (browser !== undefined) return run(browser);
   return withChromium(run);
 }
 

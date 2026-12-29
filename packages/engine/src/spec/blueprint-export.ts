@@ -38,6 +38,7 @@ import {
   syncBlueprintLineup,
 } from "./scene-blueprints.ts";
 import { recordExportedRevision } from "./build-revision.ts";
+import { ensureSceneSpecs, sceneSpecPromptLines } from "./scene-spec.ts";
 import { readSectionLineup } from "./section-lineup.ts";
 import { readVisualIdentity, visualIdentityPromptBlock } from "./visual-identity.ts";
 
@@ -77,6 +78,7 @@ export function exportBlueprintSpec(projectDir: string): BlueprintExport {
   if (!lockedBlueprintHashesHold(projectDir)) {
     throw new BlueprintError("A locked scene or motion clip hash no longer matches its file.");
   }
+  ensureSceneSpecs(projectDir);
   const doc = readBlueprints(projectDir);
   const lineup = readSectionLineup(projectDir);
   const inputHash = currentExportHash(projectDir);
@@ -331,6 +333,8 @@ function renderSectionPrompt(projectDir: string, sectionId: string, n: number): 
     "",
     `Purpose: ${section?.purpose ?? ""}`,
     "",
+    ...sceneSpecPromptLines(projectDir, sectionId),
+    "",
   ];
   const identity = visualIdentityPromptBlock(projectDir);
   if (identity !== "") lines.push(identity, "");
@@ -384,6 +388,7 @@ function renderSeamPrompt(projectDir: string, from: string, to: string, n: numbe
     "",
     "Build the scroll transition between these two locked scenes.",
     "The approved clip or handover note is the motion blueprint.",
+    "When the signed-in Grok CLI cannot pin a last frame, import a hand-made transition clip for this seam.",
     "Do not dump the clip in as a background video unless the locked note says the clip itself is the handover.",
     "Honor prefers-reduced-motion with the designed handover.",
     "Follow spec/STACK.md for GSAP, ScrollTrigger, and Lenis.",

@@ -1377,6 +1377,7 @@ function ambientPrompt(projectDir: string, sectionId: string): string {
   return [
     `Ambient production loop for the ${section?.title ?? sectionId} section.`,
     "Match the locked scene's light, palette, and materials.",
+    "No interface, no text, no letters, no logos, no cards, no navigation, no duplicate of the foreground subject.",
     "No readable text. No UI. Muted. Seamless loop.",
     "This clip is a production ambient layer, not the scene blueprint.",
     plan?.glassPanels.enabled === true ? "Leave room for live HTML and glass panels." : "",
