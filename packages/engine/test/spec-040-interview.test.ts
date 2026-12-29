@@ -16,7 +16,10 @@ import {
   openInterview,
   questionsToAsk,
 } from "../src/index.ts";
-import { adaptiveOffer, baseQuestionIds, followUpNeeded } from "../src/guide/interview-adaptive.ts";
+import { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons } from "../src/guide/interview-adaptive.ts";
+import { derivedSiteName } from "../src/spec/design-outputs.ts";
+import { brandKitFromAnswers } from "../src/brand/kit-from-interview.ts";
+import { translateBrief } from "../src/spec/art-direction.ts";
 import { accountsScopeFromAnswers, ACCOUNTS_SCOPE_LINE } from "../src/guide/accounts-scope.ts";
 import { interviewSummary, INTERVIEW_NEXT_ACTION } from "../src/guide/interview-summary.ts";
 import { markDependentsForReview, readAnswerReview } from "../src/guide/answer-review.ts";
@@ -280,7 +283,7 @@ test("the interview name lands in PROJECT.md Who, and What stays the site descri
   try {
     mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
     writeFileSync(path.join(dir, ".hitchhiker", "project.json"), `${JSON.stringify({ name: "Folder name" }, null, 2)}\n`);
-    const { syncAnswer } = await import("../src/context/ops.ts");
+    const { syncAnswer } = await import("../src/context/index.ts");
     await syncAnswer(dir, { questionId: "Q-01", text: "Finca Directa", source: "answer", summarize: false });
     await syncAnswer(dir, {
       questionId: "Q-02",
@@ -295,4 +298,62 @@ test("the interview name lands in PROJECT.md Who, and What stays the site descri
   } finally {
     removeTempDir(dir);
   }
+});
+
+test("suggested buttons follow earlier answers, and Neither twice opens the taste follow-up", () => {
+  const all = loadTree(treeFile);
+  const action = all.find((question) => question.id === "Q-06");
+  const pages = all.find((question) => question.id === "Q-09");
+  const visitors = all.find((question) => question.id === "Q-05");
+  assert.ok(action && pages && visitors);
+  const answers = [
+    { id: "Q-02", status: "ANSWERED", value: "A farmland listing marketplace for local farmers and expats." },
+  ];
+  assert.deepEqual(suggestedButtons(visitors, answers), ["Farmers", "Expats", "Both groups"]);
+  assert.ok(suggestedButtons(action, answers)?.includes("Browse listings"));
+  assert.ok(suggestedButtons(pages, answers)?.includes("Listings"));
+  const once = adaptiveOffer(all, [{ id: "Q-14", status: "ANSWERED", value: "Neither" }]);
+  assert.equal(once.some((question) => question.id === "Q-14a"), false);
+  const twice = adaptiveOffer(all, [
+    { id: "Q-14", status: "ANSWERED", value: "Neither" },
+    { id: "Q-14", status: "ANSWERED", value: "Neither" },
+  ]);
+  assert.equal(twice.some((question) => question.id === "Q-14a"), true);
+});
+
+test("one Neither keeps the taste question open for a second pick", async () => {
+  const dir = tempDir();
+  try {
+    const session = await openInterview(dir, "standard");
+    for (let step = 0; step < 40; step += 1) {
+      const question = session.next();
+      if (question === null) break;
+      if (question.id === "Q-14") {
+        await session.command({ type: "answer", text: "Neither" });
+        assert.equal(session.next()?.id, "Q-14");
+        await session.command({ type: "answer", text: "Neither" });
+        assert.equal(session.next()?.id, "Q-14a");
+        return;
+      }
+      await session.command({ type: "skip" });
+    }
+    assert.fail("Q-14 was not asked");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("the project name, logo, fonts, and signature moment reach the builder", () => {
+  const answers = [
+    { id: "Q-01", value: "Finca Directa", status: "ANSWERED" },
+    { id: "Q-04", value: "I have a logo", status: "ANSWERED" },
+    { id: "Q-19", value: "Fraunces and Source Sans", status: "ANSWERED" },
+    { id: "Q-20", value: "The opening farm listing with photos of the land.", status: "ANSWERED" },
+  ];
+  assert.equal(derivedSiteName("A farmland marketplace.", answers), "Finca Directa");
+  const kit = brandKitFromAnswers(answers);
+  assert.match(kit.markdown, /I have a logo/);
+  assert.match(kit.markdown, /Fraunces and Source Sans/);
+  const art = translateBrief("A farmland marketplace.", answers);
+  assert.match(art.signatureHero, /opening farm listing/);
 });

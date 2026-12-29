@@ -31,6 +31,7 @@ import {
   loadConfig,
   loadFacts,
   interviewSummary,
+  suggestedButtons,
   markDependentsForReview,
   readAnswerReview,
   deterministicBrief,
@@ -3925,6 +3926,10 @@ function buildSession(
       if (found !== undefined) question = { ...found, ask: pending.ask };
     }
   }
+  if (question !== null && projectDir !== "") {
+    const buttons = suggestedButtons(question, readAnswers(projectDir));
+    if (buttons !== null) question = { ...question, buttons };
+  }
   const saved = loadState(projectDir);
   const notes = readGuideNotes(projectDir);
   const blocked = blockingNotes(notes);
@@ -4072,7 +4077,7 @@ function buildSession(
     .join(" ");
   const saveStatus = sessionSaveStatus(projectDir);
   const fontSamples =
-    question !== null && /pick a style from these examples/i.test(question.ask)
+    question !== null && /pick a style from these examples|sample pairings/i.test(question.ask)
       ? dealFontSamples(typeMood)
       : undefined;
   const card: CardState = {

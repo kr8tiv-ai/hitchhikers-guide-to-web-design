@@ -111,7 +111,9 @@ export function brandKitFromAnswers(
   const imagery = kitField(fields, ["Imagery"], answered(answers, "DP-5.6")) || "Photography of the work, in the light the owner described.";
   const light = closeSentence(answered(answers, "DP-5.5") || "Soft daylight.");
   const motion = motionProse(kitField(fields, ["Motion"], answered(answers, "DP-6.2")) || "Polished, not a spectacle.");
-  const logo = answered(answers, "DP-1.1");
+  const logoFollow = answered(answers, "DP-1.1");
+  const assets = answered(answers, "Q-04");
+  const logo = logoFollow !== "" ? logoFollow : /\bi have a logo\b/i.test(assets) ? assets : "";
   const mood = moodForPalette(answered(answers, "DP-1.4"), typeSource, vibeSource);
   const moodPalette = colour !== "" || mood === "" ? null : paletteFromMood(mood);
   const palette = colour !== "" ? paletteFromWords(colour, namedSource) : (moodPalette ?? defaultPalette());

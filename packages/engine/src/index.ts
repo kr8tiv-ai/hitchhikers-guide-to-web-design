@@ -172,7 +172,7 @@ export { BUILDER_INPUTS } from "./guide/builder-inputs.ts";
 export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
 export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
 export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
-export { adaptiveOffer, baseQuestionIds, followUpNeeded } from "./guide/interview-adaptive.ts";
+export { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
 export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
 export { readDesignLock, writeDesignLock } from "./spec/design-lock.ts";
 export type { DesignLockRecord } from "./spec/design-lock.ts";

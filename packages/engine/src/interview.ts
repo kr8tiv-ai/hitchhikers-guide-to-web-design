@@ -3,7 +3,7 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { renameReplacing, withExclusiveFile, writeClosedTemp } from "./atomic-rename.ts";
 import { accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
-import { adaptiveOffer, coveredSkipRows, followUpNeeded } from "./guide/interview-adaptive.ts";
+import { adaptiveOffer, coveredSkipRows, followUpNeeded, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
 import { INTERVIEW_NEXT_ACTION } from "./guide/interview-summary.ts";
 import { materializeNotApplicable } from "./guide/session-state.ts";
 import { withStateLock } from "./lock.ts";
@@ -249,7 +249,7 @@ class InterviewRun {
     const answers = [...this.#answers, record];
     const stored = materializeInterview(this.#all, answers);
     const shown = offeredQuestions(this.#all, stored);
-    const cursor = firstUnansweredIndex(shown, stored);
+    const cursor = firstUnansweredIndex(shown, stored, this.#all);
     await this.#save(stored, cursor, this.#pushed, shown);
     this.#answers = stored;
     this.#questions = shown;
@@ -483,7 +483,7 @@ function placeCursor(
     const id = promptId.slice(INTERVIEW_PREFIX.length);
     if (id !== "done") {
       const index = questions.findIndex((question) => question.id === id);
-      if (index >= 0 && !isFilled(answers, id)) return index;
+      if (index >= 0 && !isFilled(answers, id, questions)) return index;
     }
   }
   return firstUnansweredIndex(questions, answers);
@@ -492,20 +492,27 @@ function placeCursor(
 function firstUnansweredIndex(
   questions: readonly Question[],
   answers: readonly AnswerRecord[],
+  all: readonly Question[] = questions,
 ): number {
   for (let index = 0; index < questions.length; index += 1) {
     const question = questions[index];
-    if (question !== undefined && !isFilled(answers, question.id)) return index;
+    if (question !== undefined && !isFilled(answers, question.id, all)) return index;
   }
   return questions.length;
 }
 
-function isFilled(answers: readonly AnswerRecord[], id: string): boolean {
-  let value: string | undefined;
+function isFilled(answers: readonly AnswerRecord[], id: string, all: readonly Question[] = []): boolean {
+  if (id === "Q-14" && tasteRoundStillOpen(answers)) return false;
+  let latest: AnswerRecord | undefined;
   for (const answer of answers) {
-    if (answer.id === id) value = answer.value;
+    if (answer.id === id) latest = answer;
   }
-  return value !== undefined && value.trim() !== "";
+  if (latest === undefined || latest.value.trim() === "") return false;
+  const question = all.find((item) => item.id === id);
+  if (id === "Q-14a" && latest.status === "SKIPPED" && question !== undefined && followUpNeeded(question, answers)) {
+    return false;
+  }
+  return true;
 }
 
 function resolveTreePath(projectDir: string): string {

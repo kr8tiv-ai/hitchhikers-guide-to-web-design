@@ -433,8 +433,19 @@ export function derivedSiteName(
 }
 
 function styleGuideName(brief: string, answers: readonly BrandAnswer[], projectName?: string | null): string {
+  const named = interviewProjectName(answers);
+  if (named !== "") return named;
   const corpus = documentText(brief, answers);
   return wordmarkName(corpus) ?? disclaimerName(corpus) ?? taglineName(corpus) ?? usableProjectName(projectName) ?? "Site";
+}
+
+/** The public name from the interview. A later business-name follow-up wins. */
+function interviewProjectName(answers: readonly BrandAnswer[]): string {
+  const follow = answeredValue(answers, "Q-01a");
+  const named = follow !== "" ? follow : answeredValue(answers, "Q-01");
+  const clean = named.replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
+  if (clean === "" || /^name not given yet$/i.test(clean) || /^use the name already given$/i.test(clean)) return "";
+  return clean;
 }
 
 function wordmarkName(corpus: string): string | null {

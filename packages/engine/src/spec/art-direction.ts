@@ -379,7 +379,8 @@ export function translateBrief(
   const heroParallax = /parallax/i.test(corpus) && /hero/i.test(corpus);
   const typeText = typeTextOf(brief, answers);
   const namedColours = colourText(brief, answers) !== "";
-  const signatureHero = signatureFor(styleWorld, motion, heroParallax);
+  const namedMoment = answerValue(answers, "DP-5.4");
+  const signatureHero = namedMoment !== "" ? namedMoment : signatureFor(styleWorld, motion, heroParallax);
   const reveals = revealsFor(motion, cards);
   const moodSource = clip(vibe, 160);
   const imagerySource = clip(sectionBody(brief, "Imagery"), 180);

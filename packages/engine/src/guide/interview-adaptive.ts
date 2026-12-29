@@ -26,6 +26,18 @@ function filled(answers: readonly AdaptiveAnswer[], id: string): boolean {
   return textOf(answers, id) !== "";
 }
 
+function answeredFollowUp(answers: readonly AdaptiveAnswer[], id: string): boolean {
+  let status = "";
+  let text = "";
+  for (const answer of answers) {
+    if (answer.id !== id) continue;
+    status = answer.status ?? "";
+    text = (answer.value ?? answer.text ?? "").trim();
+  }
+  if (text === "") return false;
+  return status !== "SKIPPED" && status !== "NOT_APPLICABLE";
+}
+
 function lower(answers: readonly AdaptiveAnswer[], id: string): string {
   return textOf(answers, id).toLowerCase();
 }
@@ -111,6 +123,23 @@ function neitherPick(text: string): boolean {
   return /\bneither\b/i.test(text);
 }
 
+function neitherCount(answers: readonly AdaptiveAnswer[]): number {
+  let count = 0;
+  for (const answer of answers) {
+    if (answer.id !== "Q-14") continue;
+    const text = (answer.value ?? answer.text ?? "").trim();
+    if (neitherPick(text)) count += 1;
+  }
+  return count;
+}
+
+/** True when taste finding still needs the second Neither before the follow-up. */
+export function tasteRoundStillOpen(answers: readonly AdaptiveAnswer[]): boolean {
+  if (answeredFollowUp(answers, "Q-14a")) return false;
+  const latest = textOf(answers, "Q-14");
+  return neitherPick(latest) && neitherCount(answers) < 2;
+}
+
 function clearStyle(answers: readonly AdaptiveAnswer[]): boolean {
   const taste = lower(answers, "Q-14");
   const refs = lower(answers, "Q-04") + " " + lower(answers, "Q-18");
@@ -136,7 +165,7 @@ export function followUpNeeded(question: Question, answers: readonly AdaptiveAns
   }
   if (question.id === "Q-11a") return wantsBlog(textOf(answers, "Q-11"));
   if (question.id === "Q-12a") return moreThanOneLanguage(textOf(answers, "Q-12"));
-  if (question.id === "Q-14a") return neitherPick(textOf(answers, "Q-14"));
+  if (question.id === "Q-14a") return neitherCount(answers) >= 2;
   if (question.id === "Q-22a") return wantsVideo(textOf(answers, "Q-22"));
   return true;
 }
@@ -177,6 +206,75 @@ function short(text: string): string {
   return flat.length > 120 ? `${flat.slice(0, 117)}...` : flat;
 }
 
+function uniqueButtons(labels: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const label of labels) {
+    const clean = label.replace(/\s+/g, " ").trim();
+    if (clean === "" || seen.has(clean.toLowerCase())) continue;
+    seen.add(clean.toLowerCase());
+    out.push(clean);
+  }
+  return out;
+}
+
+function visitorButtons(text: string): string[] {
+  const found: string[] = [];
+  const pairs: Array<[RegExp, string]> = [
+    [/\bfarmers?\b/i, "Farmers"],
+    [/\bexpats?\b/i, "Expats"],
+    [/\bbuyers?\b/i, "Buyers"],
+    [/\bsellers?\b/i, "Sellers"],
+    [/\bneighbors?\b|\bneighbours?\b/i, "Neighbors"],
+    [/\bcustomers?\b/i, "Customers"],
+    [/\bstudents?\b/i, "Students"],
+    [/\bparents?\b/i, "Parents"],
+    [/\bpatients?\b/i, "Patients"],
+    [/\bguests?\b/i, "Guests"],
+  ];
+  for (const [pattern, label] of pairs) {
+    if (pattern.test(text)) found.push(label);
+  }
+  if (found.length >= 2) found.push("Both groups");
+  return found;
+}
+
+function actionButtons(answers: readonly AdaptiveAnswer[]): string[] {
+  const blob = `${textOf(answers, "Q-02")} ${textOf(answers, "Q-05")} ${textOf(answers, "Q-07")}`;
+  const found: string[] = [];
+  if (/\blistings?\b/i.test(blob)) found.push("Browse listings", "Post a listing", "Contact a seller");
+  if (/\bbook/i.test(blob)) found.push("Book");
+  if (/\bbuy|shop|order\b/i.test(blob)) found.push("Buy");
+  if (/\bread|guide|article\b/i.test(blob)) found.push("Read");
+  if (/\bcontact|inquir/i.test(blob)) found.push("Contact");
+  if (/\bsign up|subscribe\b/i.test(blob)) found.push("Sign up");
+  if (found.length === 0) return ["Contact", "Book", "Buy", "Sign up", "Post a listing", "Browse", "Read", "Something else"];
+  found.push("Something else");
+  return uniqueButtons(found);
+}
+
+function pageButtons(answers: readonly AdaptiveAnswer[]): string[] {
+  const blob = `${textOf(answers, "Q-02")} ${textOf(answers, "Q-06")} ${textOf(answers, "Q-07")} ${textOf(answers, "Q-10")} ${textOf(answers, "Q-11")}`;
+  const found = ["Home"];
+  if (/\blistings?\b/i.test(blob)) found.push("Listings");
+  if (/\bhow it works\b/i.test(blob)) found.push("How it works");
+  if (wantsBlog(textOf(answers, "Q-11")) || /\bblog\b/i.test(blob)) found.push("Blog");
+  if (/\baccounts?|sign[- ]?in\b/i.test(blob)) found.push("Sign in");
+  found.push("About", "Contact", "Add a page");
+  return uniqueButtons(found);
+}
+
+/** Buttons drawn from earlier answers. Null means keep the tree buttons. */
+export function suggestedButtons(question: Question, answers: readonly AdaptiveAnswer[]): string[] | null {
+  if (question.id === "Q-05") {
+    const buttons = visitorButtons(textOf(answers, "Q-02"));
+    return buttons.length === 0 ? null : buttons;
+  }
+  if (question.id === "Q-06") return actionButtons(answers);
+  if (question.id === "Q-09") return pageButtons(answers);
+  return null;
+}
+
 /** Questions the person still sees, in tree order. */
 export function adaptiveOffer(questions: readonly Question[], answers: readonly AdaptiveAnswer[]): Question[] {
   const shown: Question[] = [];
@@ -211,6 +309,7 @@ export function coveredSkipRows(
     if (question.surface === "default") continue;
     if (offered.has(question.id) || have.has(question.id)) continue;
     if (question.followUpOf !== undefined && question.followUpOf !== "") {
+      if (question.id === "Q-14a" && tasteRoundStillOpen(answers)) continue;
       if (filled(answers, question.followUpOf) && !followUpNeeded(question, answers)) {
         rows.push({ id: question.id, status: "SKIPPED", value: question.skipDefault });
       }
