@@ -33,7 +33,7 @@ import { approvedRevisionDigest, outputDigest, readBuildRevision, writeBuildRevi
 import { offerTasteRule, readPendingTasteRule } from "./learn-taste.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import { lessonsForRepair, onAcceptedCorrection } from "./lessons.ts";
-import { readReviewProtocol } from "./review-protocol.ts";
+import { applyDesignGateResilience, readReviewProtocol } from "./review-protocol.ts";
 import { rerunSceneReviewAfterEdit } from "./comp-gate.ts";
 
 export const ELEMENT_EDITS_REL = ".hitchhiker/qa/element-edits.json";
@@ -234,6 +234,7 @@ export async function acceptElementEdit(projectDir: string, editId: string): Pro
   writeAfterManifest(projectDir, current.id);
   const accepted = updateElementEdit(projectDir, current.id, { status: "accepted", reason: "" });
   await rerunDesignGatesForEdit(projectDir, accepted);
+  applyDesignGateResilience(projectDir);
   return accepted;
 }
 

@@ -48,7 +48,7 @@ test("the desk review panel shows four passes and both recordings", async ({ pag
       movement: { status: "pending", reason: "Confirm the movement reads before polish." },
       composition: { status: "pending", reason: "Compare the built scene with the approved reference." },
       comprehension: { status: "pending", reason: "Answer the five-second questions." },
-      resilience: { status: "skipped", reason: "Viewport and resilience gates land with Spec 036a." },
+      resilience: { status: "pass", reason: "Viewport, scroll, resilience, link, performance, and type gates hold." },
     },
   });
   mkdirSync(path.join(projectDir, "dist"), { recursive: true });

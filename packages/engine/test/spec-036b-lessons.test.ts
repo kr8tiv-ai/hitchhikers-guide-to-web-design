@@ -130,7 +130,7 @@ test("accepting a Spec 032 repair saves a lesson with the revision recordings", 
         movement: { status: "pending", reason: "Confirm the movement reads before polish." },
         composition: { status: "pending", reason: "Compare the built scene with the approved reference." },
         comprehension: { status: "pending", reason: "Answer the five-second questions." },
-        resilience: { status: "skipped", reason: "Viewport and resilience gates land with Spec 036a." },
+        resilience: { status: "pending", reason: "Run the viewport, scroll, resilience, link, performance, and type gates." },
       },
     });
     const recorded = recordSectionRepair(dir, {
@@ -212,7 +212,7 @@ test("accepting a Spec 035 element edit saves a lesson and leaves DESIGN.md unch
         movement: { status: "pending", reason: "Confirm the movement reads before polish." },
         composition: { status: "pending", reason: "Compare the built scene with the approved reference." },
         comprehension: { status: "pending", reason: "Answer the five-second questions." },
-        resilience: { status: "skipped", reason: "Viewport and resilience gates land with Spec 036a." },
+        resilience: { status: "pending", reason: "Run the viewport, scroll, resilience, link, performance, and type gates." },
       },
     });
     const runner: BuildSpawn = (request) => {

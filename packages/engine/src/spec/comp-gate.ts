@@ -43,6 +43,7 @@ import {
 } from "./repair-targets.ts";
 import { lessonsForRepair } from "./lessons.ts";
 import { ensureSceneSpecs } from "./scene-spec.ts";
+import { applyDesignGateResilience } from "./review-protocol.ts";
 
 const DESK_PORT = 4175;
 const SHOOT_MS = 20_000;
@@ -516,7 +517,7 @@ async function runProductionSceneReview(
     routeChecks.length > 0 &&
     sceneReviewHolds({ ...existing, checks: routeChecks })
   ) {
-    return { faults: [], skipped: false, reason: "" };
+    return runProductionDesignGates(projectDir, route);
   }
   const href = pathToFileURL(packagedModule("qa", "src/scene-review.ts")).href;
   const qa = (await import(href)) as {
@@ -542,7 +543,91 @@ async function runProductionSceneReview(
   const faults = faultsFromSceneReview(report).filter((fault) => fault.blocking || fault.ruleId !== undefined);
   const skipped = report.checks.some((check) => check.required && check.status === "skipped");
   const reason = report.checks.find((check) => check.status === "skipped")?.reason ?? "";
-  return { faults, skipped, reason };
+  const design = await runProductionDesignGates(projectDir, route);
+  return {
+    faults: [...faults, ...design.faults],
+    skipped: skipped || design.skipped,
+    reason: reason !== "" ? reason : design.reason,
+  };
+}
+
+interface DesignGateCheckFile {
+  ruleId?: string;
+  status?: string;
+  level?: string;
+  required?: boolean;
+  reason?: string;
+  route?: string;
+  sectionId?: string;
+  viewport?: string;
+  evidence?: string;
+}
+
+function designDimension(ruleId: string): CompDimension {
+  if (ruleId.startsWith("type") || ruleId.includes("typography")) return "typography";
+  if (ruleId.startsWith("viewport") || ruleId.startsWith("scroll") || ruleId.startsWith("layout")) return "responsiveness";
+  return "composition";
+}
+
+async function runProductionDesignGates(
+  projectDir: string,
+  route: string,
+): Promise<{ faults: CompFault[]; skipped: boolean; reason: string }> {
+  const htmlPath = routeHtmlFile(projectDir, route);
+  if (!existsSync(htmlPath)) {
+    return { faults: [], skipped: true, reason: `No exported HTML was found for ${route}.` };
+  }
+  const html = readFileSync(htmlPath, "utf8");
+  const designPath = path.join(projectDir, "DESIGN.md");
+  const designMd = existsSync(designPath) ? readFileSync(designPath, "utf8") : undefined;
+  const output = resolveSiteOutputDir(projectDir);
+  try {
+    const loaded = (await import(pathToFileURL(packagedModule("qa", "src/site-design-gates.ts")).href)) as {
+      runSiteDesignGates(request: {
+        html: string;
+        root: string;
+        designMd?: string;
+        route?: string;
+        outputDir?: string;
+      }): Promise<{ hold: boolean; checks: DesignGateCheckFile[] }>;
+    };
+    const report = await loaded.runSiteDesignGates({
+      html,
+      root: projectDir,
+      route,
+      outputDir: output.abs,
+      ...(designMd === undefined ? {} : { designMd }),
+    });
+    applyDesignGateResilience(projectDir);
+    const faults: CompFault[] = [];
+    for (const check of report.checks) {
+      if (check.status !== "fail" && check.status !== "skipped" && check.status !== "warn") continue;
+      if (check.status === "skipped" && check.required === false) continue;
+      const ruleId = check.ruleId ?? "design.runner";
+      const fault: CompFault = {
+        view: check.viewport ?? "1440x900",
+        area: check.sectionId ?? "page",
+        fault: check.reason?.trim() || ruleId,
+        expected: "The viewport, scroll, resilience, link, performance, and type gates hold.",
+        fix: "Repair the named viewport or resilience miss on this route.",
+        blocking: check.level !== "warn" && (check.status === "fail" || (check.required !== false && check.status === "skipped")),
+        route: check.route ?? route,
+        measured: check.status ?? "",
+        evidence: check.evidence ?? "",
+        ruleId,
+        sectionId: check.sectionId ?? "page",
+      };
+      fault.dimension = designDimension(ruleId);
+      faults.push(fault);
+    }
+    const skipped = report.checks.some((check) => check.required !== false && check.status === "skipped");
+    const reason = report.checks.find((check) => check.status === "skipped")?.reason ?? "";
+    return { faults, skipped, reason };
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : "The design gates could not run.";
+    applyDesignGateResilience(projectDir);
+    return { faults: [], skipped: true, reason };
+  }
 }
 
 /**

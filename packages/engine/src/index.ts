@@ -819,9 +819,11 @@ export { GUIDE_LESSONS } from "./spec/guide-lessons.ts";
 export type { GuideLesson } from "./spec/guide-lessons.ts";
 export {
   REVIEW_PROTOCOL_REL,
+  applyDesignGateResilience,
   defaultReviewProtocol,
   markRevisionReviewed,
   readReviewProtocol,
+  resiliencePassFromDesignReport,
   saveComprehensionAnswers,
   writeReviewProtocol,
 } from "./spec/review-protocol.ts";

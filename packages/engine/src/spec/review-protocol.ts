@@ -91,7 +91,62 @@ export function defaultReviewProtocol(revision: string, motionRequired: boolean)
       movement: { status: "pending", reason: "Confirm the movement reads before polish." },
       composition: { status: "pending", reason: "Compare the built scene with the approved reference." },
       comprehension: { status: "pending", reason: "Answer the five-second questions." },
-      resilience: { status: "skipped", reason: "Viewport and resilience gates land with Spec 036a." },
+      resilience: { status: "pending", reason: "Run the viewport, scroll, resilience, link, performance, and type gates." },
     },
   };
+}
+
+interface DesignGateCheck {
+  ruleId?: string;
+  status?: string;
+  level?: string;
+  required?: boolean;
+  reason?: string;
+}
+
+interface DesignGateReportFile {
+  hold?: boolean;
+  checks?: DesignGateCheck[];
+}
+
+/** Pass 4 reads the Spec 036a site-design report. A required skip is not a pass. */
+export function resiliencePassFromDesignReport(report: DesignGateReportFile | null): ReviewPass {
+  if (report === null || !Array.isArray(report.checks) || report.checks.length === 0) {
+    return { status: "pending", reason: "Run the viewport, scroll, resilience, link, performance, and type gates." };
+  }
+  const skipped = report.checks.find((check) => check.required !== false && check.status === "skipped");
+  if (skipped !== undefined) {
+    return {
+      status: "skipped",
+      reason: skipped.reason?.trim() || "A required viewport or resilience check was skipped.",
+    };
+  }
+  const failed = report.checks.find(
+    (check) => check.status === "fail" && check.level !== "warn" && check.required !== false,
+  );
+  if (failed !== undefined || report.hold === false) {
+    return {
+      status: "fail",
+      reason: failed?.reason?.trim() || "The viewport and resilience gates did not hold.",
+    };
+  }
+  return { status: "pass", reason: "Viewport, scroll, resilience, link, performance, and type gates hold." };
+}
+
+export function applyDesignGateResilience(projectDir: string): ReviewProtocol | null {
+  const current = readReviewProtocol(projectDir);
+  if (current === null) return null;
+  const file = path.join(projectDir, ".hitchhiker", "qa", "SITE-DESIGN-GATES.json");
+  let report: DesignGateReportFile | null = null;
+  if (existsSync(file)) {
+    try {
+      report = JSON.parse(readFileSync(file, "utf8")) as DesignGateReportFile;
+    } catch {
+      report = null;
+    }
+  }
+  return writeReviewProtocol(projectDir, {
+    ...current,
+    passes: { ...current.passes, resilience: resiliencePassFromDesignReport(report) },
+  });
 }

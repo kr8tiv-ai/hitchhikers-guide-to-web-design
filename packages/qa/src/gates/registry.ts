@@ -177,17 +177,17 @@ interface GateFacts {
 }
 
 const MODULES: Record<GateId, readonly string[]> = {
-  fonts: ["type-gate.ts"],
-  "type-scale": ["type-gate.ts"],
+  fonts: ["type-gate.ts", "typography-defaults.ts"],
+  "type-scale": ["type-gate.ts", "typography-defaults.ts"],
   spacing: ["spacing-gate.ts"],
   color: ["palette-proportion.ts"],
   imagery: ["imagery-grade.ts", "clean-plate.ts", "lighting-review.ts"],
-  motion: ["reduced-motion.ts", "motion-review.ts"],
+  motion: ["reduced-motion.ts", "motion-review.ts", "scroll-trap-gate.ts"],
   "3d": ["reduced-motion.ts", "scene-review.ts"],
-  copy: ["antislop.ts", "link-check.ts"],
-  device: ["device-matrix.ts", "console-gate.ts"],
-  accessibility: ["a11y-gate.ts"],
-  speed: ["lighthouse-gate.ts", "weight-gate.ts"],
+  copy: ["antislop.ts", "link-check.ts", "link-sanity.ts"],
+  device: ["device-matrix.ts", "console-gate.ts", "viewport-layout-gate.ts"],
+  accessibility: ["a11y-gate.ts", "viewport-layout-gate.ts", "resilience-gate.ts"],
+  speed: ["lighthouse-gate.ts", "weight-gate.ts", "cold-performance-gate.ts"],
 };
 
 const RUN: Record<GateId, (facts: GateFacts) => GateResult> = {

@@ -48,7 +48,7 @@ function lockedProject(): string {
       movement: { status: "pending", reason: "Confirm the movement reads before polish." },
       composition: { status: "pending", reason: "Compare the built scene with the approved reference." },
       comprehension: { status: "pending", reason: "Answer the five-second questions." },
-      resilience: { status: "skipped", reason: "Viewport and resilience gates land with Spec 036a." },
+      resilience: { status: "pass", reason: "Viewport, scroll, resilience, link, performance, and type gates hold." },
     },
   });
   return dir;
@@ -63,8 +63,8 @@ test("the desk review panel shows four passes with statuses", () => {
     assert.match(html, /data-review-pass="composition"/);
     assert.match(html, /data-review-pass="comprehension"/);
     assert.match(html, /data-review-pass="resilience"/);
-    assert.match(html, /skipped/i);
-    assert.match(html, /Spec 036a/);
+    assert.match(html, /data-review-status="pass"/);
+    assert.match(html, /Viewport, scroll, resilience, link, performance, and type gates hold/);
   } finally {
     removeTempDir(dir);
   }
