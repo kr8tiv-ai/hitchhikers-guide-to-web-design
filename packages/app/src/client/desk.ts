@@ -386,7 +386,7 @@ function languageToggle(): string {
 }
 
 function logoDropZone(logoNote?: string, logo?: LogoSlotView | null): string {
-  const status = logoNote === undefined || logoNote === "" ? LOGO_HINT : logoNote;
+  const status = logoNote === undefined || logoNote === "" || logoNote === LOGO_HINT ? "" : logoNote;
   const choose = logo === undefined || logo === null ? "Choose logo" : "Replace";
   return `<div class="hh-qcard__drop hh-attach" data-logo-drop role="group" aria-labelledby="hh-logo-label" aria-describedby="hh-logo-status">
     <p class="hh-attach__label" id="hh-logo-label">Logo file</p>
@@ -4690,7 +4690,12 @@ export function mountDesk(env: DeskEnv): () => void {
       const flow = view.flowHtml === undefined || view.flowHtml === ""
         ? ""
         : view.flowHtml.replaceAll("{{csrf}}", token ?? "").replaceAll("{{from}}", "/");
-      const html = `${withInterviewExtras(card, view.question, saved, logo)}${flow}`;
+      const painted = withInterviewExtras(card, view.question, saved, logo);
+      const folded =
+        flow !== "" && painted.includes('data-done="true"') && !painted.includes("data-summary-fold")
+          ? `<details class="hh-summary-fold" data-summary-fold>\n    <summary>Project summary</summary>\n    ${painted}\n  </details>`
+          : painted;
+      const html = `${folded}${flow}`;
       const parkedNotes = parkFlowNotes(question);
       if (!keepFlowUpload(question, html) && !refillSameCard(question, html)) question.innerHTML = html;
       restoreFlowNotes(question, parkedNotes);

@@ -1,7 +1,7 @@
 /* Chat shell. White gallery look from the approved mockups. */
 
 html, body {
-  background: var(--color-surface);
+  background: #fff;
   color: var(--color-ink);
 }
 
@@ -18,7 +18,7 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  background: var(--color-surface);
+  background: #fff;
 }
 
 .hh-top,
@@ -303,16 +303,25 @@ body {
   letter-spacing: -0.02em;
 }
 
-.hh-turn--you {
+.hh-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hh-turn--you,
+.hh-turn--note {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  max-width: 860px;
-  margin: 0 auto 12px;
+  max-width: min(78%, 600px);
+  margin: 0 0 0 auto;
 }
 
-.hh-turn--you [data-answer-text] {
+.hh-turn--you [data-answer-text],
+.hh-turn--note [data-answer-text] {
   background: #ececea;
   border-radius: 20px 20px 6px 20px;
   padding: 12px 18px;
@@ -322,9 +331,9 @@ body {
   font-style: normal;
 }
 
-.hh-log .hh-turn:not(.hh-turn--you) {
-  max-width: 860px;
-  margin: 0 auto 12px;
+.hh-log .hh-turn:not(.hh-turn--you):not(.hh-turn--note) {
+  max-width: min(78%, 720px);
+  margin: 0 auto 0 0;
   display: flex;
   gap: 12px;
   align-items: flex-start;
@@ -332,7 +341,7 @@ body {
   line-height: 1.5;
 }
 
-.hh-log .hh-turn:not(.hh-turn--you)::before {
+.hh-log .hh-turn:not(.hh-turn--you):not(.hh-turn--note)::before {
   content: "H";
   flex: none;
   width: 34px;
@@ -550,7 +559,7 @@ body {
 
 /* Override the old desk measure, spine, and padding so the chat fills the window. */
 [data-chat-shell] {
-  background: var(--color-surface);
+  background: #fff;
   box-shadow: none;
 }
 
@@ -661,9 +670,47 @@ body {
   border-radius: 22px;
   padding: 12px 14px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.04);
-  position: sticky;
-  bottom: 16px;
+  position: static;
   z-index: 2;
+}
+
+[data-chat-shell] .hh-qcard__drop,
+[data-chat-shell] .hh-qcard__title,
+[data-chat-shell] .hh-qcard__why {
+  position: relative;
+  z-index: 1;
+}
+
+[data-chat-shell] .hh-attach__live:empty {
+  display: none;
+}
+
+[data-chat-shell] .hh-summary-fold {
+  width: min(860px, 100%);
+  margin: 0 auto 16px;
+}
+
+[data-chat-shell] .hh-summary-fold > summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+[data-chat-shell] .hh-project-fold,
+[data-chat-shell] .hh-project-fold[hidden] {
+  display: none;
+}
+
+[data-chat-shell] .hh-qcard__assumed {
+  margin: 0 0 12px auto;
+  max-width: min(78%, 600px);
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 20px 20px 6px 20px;
+  background: #ececea;
+  color: #111418;
 }
 
 .hh-side__more {
@@ -719,6 +766,14 @@ body {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+[data-chat-shell] .hh-qcard__reading {
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  writing-mode: horizontal-tb;
 }
 
 [data-chat-shell] .hh-btn--primary {
@@ -848,6 +903,11 @@ body {
   max-width: 860px;
   margin: 28px auto 40px;
   padding: 0;
+}
+
+[data-chat-shell] main.hh-read--board {
+  width: min(1120px, calc(100% - 32px));
+  max-width: 1120px;
 }
 
 [data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard {
@@ -1001,9 +1061,8 @@ body {
     flex-direction: column;
   }
   [data-chat-shell] .hh-interview .hh-qcard__composer[data-chat-composer] {
-    margin-top: auto;
-    position: sticky;
-    bottom: 16px;
+    margin-top: 16px;
+    position: static;
   }
 }
 
@@ -1025,15 +1084,16 @@ body {
   [data-chat-shell] [data-answers-root] {
     width: 100%;
     border-right: 0;
-    background: var(--color-surface);
+    background: #fff;
     position: sticky;
     top: 108px;
     z-index: 3;
   }
   #hh-card-ask,
+  [data-chat-shell] .hh-qcard__title,
   [data-chat-shell] .hh-log .hh-turn {
-    scroll-margin-top: 168px;
-    scroll-margin-bottom: 330px;
+    scroll-margin-top: 188px;
+    scroll-margin-bottom: 24px;
   }
   .hh-side { display: none; }
   .hh-ansbar {
@@ -1071,23 +1131,32 @@ body {
   [data-chat-shell] [data-action="suggest"],
   [data-chat-shell] [data-action="skip"],
   [data-chat-shell] [data-action="answer"] {
-    scroll-margin-bottom: 280px;
+    scroll-margin-bottom: 24px;
   }
   [data-chat-shell] .hh-qcard__composer,
   [data-chat-shell] .hh-qcard__composer[data-chat-composer] {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: 10px;
+    position: static;
+    left: auto;
+    right: auto;
+    bottom: auto;
     margin-left: 0;
     margin-right: 0;
-    z-index: 3;
-    max-height: 36vh;
-    overflow: auto;
-    padding: 8px 10px;
+    z-index: 2;
+    max-height: none;
+    overflow: visible;
+    padding: 12px 14px;
     background: #fff;
-    border: 1px solid #e6e6e2;
-    border-radius: 16px;
+    border: 1.5px solid #dcdcd8;
+    border-radius: 22px;
+  }
+  [data-chat-shell] [data-region="question"] {
+    padding-bottom: 24px;
+  }
+  [data-chat-shell] .hh-qcard__title,
+  [data-chat-shell] .hh-qcard__why,
+  [data-chat-shell] .hh-qcard__drop {
+    position: relative;
+    z-index: 1;
   }
   [data-chat-shell] .hh-qcard__input {
     min-height: 44px;
@@ -1096,7 +1165,14 @@ body {
     margin-bottom: 8px;
   }
   [data-chat-shell] .hh-interview {
-    padding-bottom: 320px;
+    padding-bottom: 24px;
+  }
+  [data-chat-shell] .hh-qcard__drop,
+  [data-chat-shell] .hh-qcard__title,
+  [data-chat-shell] .hh-qcard__why,
+  [data-chat-shell] .hh-qcard__actions {
+    scroll-margin-bottom: 24px;
+    scroll-margin-top: 188px;
   }
   [data-chat-shell] .hh-steps {
     justify-content: flex-start;
@@ -1106,6 +1182,6 @@ body {
     min-width: 0;
   }
   [data-chat-shell] .hh-choice {
-    scroll-margin-bottom: 280px;
+    scroll-margin-bottom: 24px;
   }
 }

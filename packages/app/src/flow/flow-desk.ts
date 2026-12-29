@@ -118,9 +118,10 @@ export function chatFlowPanel(projectDir: string): { step: number; part: string;
     return { step: 4, part: "Part 4 of 6. Brand and look", html, gallery: false, imagine: html.includes('data-imagine="pending"') };
   }
   const html = openSections(projectDir);
+  const building = html.includes('data-build="running"') || html.includes("data-build-progress");
   return {
-    step: 5,
-    part: "Part 5 of 6. Sections",
+    step: building ? 6 : 5,
+    part: building ? "Part 6 of 6. Build" : "Part 5 of 6. Sections",
     html,
     gallery: false,
     imagine: html.includes('data-imagine="pending"') || html.includes('data-build="running"'),
@@ -220,12 +221,19 @@ function buildProgressLine(
 ): string {
   if (siteReady || error !== "") return "";
   if (run !== null && run.status !== "failed") {
-    const detail = run.lastLines.at(-1)?.trim() ?? "";
-    const head = run.status === "running" || run.status === "queued" ? "Building" : run.status;
-    return detail === "" ? `${head}. ${run.promptId}`.trim() : `${head}. ${run.promptId}. ${detail}`;
+    const detail = readableBuildDetail(run.lastLines.at(-1)?.trim() ?? "", run.promptId);
+    if (run.status === "queued") return detail === "" ? "The site build is waiting to start." : `The site build is waiting to start. ${detail}`;
+    if (run.status === "running") return detail === "" ? "Building the site." : `Building the site. ${detail}`;
+    return detail === "" ? "Building the site." : `Building the site. ${detail}`;
   }
-  if (buildStarted) return "Building.";
+  if (buildStarted) return "Building the site.";
   return "";
+}
+
+function readableBuildDetail(detail: string, promptId: string): string {
+  if (detail === "" || detail === promptId) return "";
+  if (/^\d+$/.test(detail)) return "";
+  return detail;
 }
 
 export async function handleFlowPost(

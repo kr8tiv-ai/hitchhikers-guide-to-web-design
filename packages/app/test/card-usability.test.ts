@@ -334,7 +334,7 @@ test("the desk page shows one ask, Deep, the open count, and a full mast", async
     // The card shows the ask once. The clipped live region repeats it for assistive tech.
     assert.equal(occurrences(region(html, "question"), ask), 1);
     assert.equal(occurrences(region(html, "transcript"), ask), 0);
-    assert.match(html, /Answers land here after you send one\./);
+    assert.equal(html.includes("Answers land here after you send one."), false);
     const phase = escapeHtml("Don't Panic");
     assert.match(html, new RegExp(`data-card-kicker>Q-01 · 1 of ${questions.length} · ${phase}<`));
     assert.match(html, new RegExp(`data-open-required>${open} required still open<`));
