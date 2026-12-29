@@ -16,7 +16,7 @@
       "dark",
       "gsap"
     ],
-    "why": "Depth and a single object do the explaining, and the rest of the page stays out of the way.",
+    "why": "Lando Norris lets one lime machine sit in a dark field, so the personal site explains itself by being moved.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -43,7 +43,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/cominvi",
-    "industry": "other",
+    "industry": "trades",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -51,7 +51,7 @@
       "serif",
       "airy"
     ],
-    "why": "A narrow measure and a wide margin let the writing stay the main event on the page.",
+    "why": "CoMinVi sets mining work in a narrow editorial column, and the contractor story stays quieter than the type.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -86,7 +86,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "The page treats the viewport as a room and lets one model hold the attention.",
+    "why": "Igloo Inc treats the viewport as a room, and one model holds attention while labels stay small beside it.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -119,7 +119,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "Depth and a single object do the explaining, and the rest of the page stays out of the way.",
+    "why": "Lusion parks a single rendered object in the middle of the page and lets the studio reel wait behind it.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -155,7 +155,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "The page treats the viewport as a room and lets one model hold the attention.",
+    "why": "Bruno Simon turns a portfolio into a drivable scene, so the work is learned by steering rather than by a list.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -188,7 +188,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "Depth and a single object do the explaining, and the rest of the page stays out of the way.",
+    "why": "Opal Tadpole keeps the camera as the only object on stage and leaves the product path short after that.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -213,7 +213,7 @@
     "source": "other",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/pangram-pangram-foundry",
-    "industry": "other",
+    "industry": "retail",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -221,7 +221,7 @@
       "serif",
       "airy"
     ],
-    "why": "Columns and a quiet rule do the hierarchy, so the page never needs a loud badge.",
+    "why": "Pangram Pangram uses type specimens as the pictures, and the foundry catalog stays in a quiet retail grid.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -257,7 +257,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "A bounce in the layout keeps the offer friendly while the product stays easy to find.",
+    "why": "Simply Chocolate bounces a food shop along the scroll while the bars stay easy to find on the page.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -285,7 +285,7 @@
     "source": "other",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/franshals-museum",
-    "industry": "other",
+    "industry": "culture",
     "family": "culture-art",
     "styleWorld": "editorial",
     "styleTags": [
@@ -293,7 +293,7 @@
       "serif",
       "airy"
     ],
-    "why": "The collection leads and the type hosts the room, so the visit feels like a gallery not a brochure.",
+    "why": "Frans Hals Museum lets the collection lead, and the institution speaks in a smaller voice beside each work.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -330,7 +330,7 @@
       "airy",
       "gsap"
     ],
-    "why": "A narrow measure and a wide margin let the writing stay the main event on the page.",
+    "why": "Synchronized Studio keeps wide margins around the writing, so the studio work is hosted rather than shouted.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -366,7 +366,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "The page treats the viewport as a room and lets one model hold the attention.",
+    "why": "Active Theory opens on a dark spatial scene, and the agency story is carried by moving through that room.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -392,7 +392,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/maria-vasilyeva-portfolio",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -400,7 +400,7 @@
       "serif",
       "airy"
     ],
-    "why": "Columns and a quiet rule do the hierarchy, so the page never needs a loud badge.",
+    "why": "Maria Vasilyeva uses columns and a quiet rule, so the portfolio hierarchy never needs a loud badge.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -428,7 +428,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/olha-uzhykova-personal-website-1",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -436,7 +436,7 @@
       "serif",
       "airy"
     ],
-    "why": "The page stacks a few long lines and trusts the reader to move without a second pitch.",
+    "why": "Olha Uzhykova stacks a few long lines of type and trusts the reader to move without a second pitch.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -463,7 +463,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/savoirfaire-c",
-    "industry": "other",
+    "industry": "agency",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -472,7 +472,7 @@
       "airy",
       "webgl"
     ],
-    "why": "Columns and a quiet rule do the hierarchy, so the page never needs a loud badge.",
+    "why": "SavoirFaire keeps the studio page spare, with type doing the work of an image and little chrome around it.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -500,7 +500,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/twks-1",
-    "industry": "other",
+    "industry": "agency",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -508,7 +508,7 @@
       "serif",
       "airy"
     ],
-    "why": "Columns and a quiet rule do the hierarchy, so the page never needs a loud badge.",
+    "why": "twks tells the Geneva tourism story in a tall editorial column, and the map stays secondary to the writing.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -536,7 +536,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -544,7 +544,7 @@
       "serif",
       "airy"
     ],
-    "why": "The page stacks a few long lines and trusts the reader to move without a second pitch.",
+    "why": "Aeon gives essays a long measure and a calm pace, so the magazine reads as writing first and interface second.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -572,7 +572,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -580,7 +580,7 @@
       "serif",
       "airy"
     ],
-    "why": "The page stacks a few long lines and trusts the reader to move without a second pitch.",
+    "why": "Kinfolk leaves wide margins around photographs and short captions, and the lifestyle pages stay unhurried.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -608,7 +608,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -616,7 +616,7 @@
       "serif",
       "airy"
     ],
-    "why": "The page stacks a few long lines and trusts the reader to move without a second pitch.",
+    "why": "Monocle stacks magazine sections in a tight editorial grid, with headlines doing more work than decoration.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -644,7 +644,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -652,7 +652,7 @@
       "serif",
       "airy"
     ],
-    "why": "The page stacks a few long lines and trusts the reader to move without a second pitch.",
+    "why": "Stripe Press treats books as objects on a quiet field, and the publisher voice stays smaller than the covers.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -680,7 +680,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -688,7 +688,7 @@
       "serif",
       "airy"
     ],
-    "why": "The page stacks a few long lines and trusts the reader to move without a second pitch.",
+    "why": "The Cut leads with fashion and culture stories in a magazine grid, and the type never fights the photographs.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -716,7 +716,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -724,7 +724,7 @@
       "serif",
       "airy"
     ],
-    "why": "Columns and a quiet rule do the hierarchy, so the page never needs a loud badge.",
+    "why": "The New Yorker keeps a classic magazine column, with the headline and the illustration sharing one calm page.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -752,7 +752,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "editorial",
     "styleWorld": "editorial",
     "styleTags": [
@@ -760,7 +760,7 @@
       "serif",
       "airy"
     ],
-    "why": "A narrow measure and a wide margin let the writing stay the main event on the page.",
+    "why": "The Pudding lets a visual essay unfold in a narrow measure, and the data stays in service of the writing.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -788,7 +788,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/brutalism",
-    "industry": "other",
+    "industry": "culture",
     "family": "brutalist",
     "styleWorld": "brutalist",
     "styleTags": [
@@ -796,7 +796,7 @@
       "dense",
       "grid"
     ],
-    "why": "Uneven slabs and a harsh crop keep the page feeling built, not decorated.",
+    "why": "The story of brutalism uses uneven slabs and a harsh crop, so the architecture page feels built rather than polished.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -832,7 +832,7 @@
       "dense",
       "grid"
     ],
-    "why": "The page uses blunt blocks and tight type so the grid itself is the argument.",
+    "why": "The Are na collecting tool keeps a blunt grid and raw type, and the product stays visible without a glossy pitch.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -860,7 +860,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "brutalist",
     "styleWorld": "brutalist",
     "styleTags": [
@@ -868,7 +868,7 @@
       "dense",
       "grid"
     ],
-    "why": "Uneven slabs and a harsh crop keep the page feeling built, not decorated.",
+    "why": "Brutalist Websites lists sites in a hard catalog grid, and the directory itself is the argument on the page.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -900,7 +900,7 @@
       "dense",
       "grid"
     ],
-    "why": "The page uses blunt blocks and tight type so the grid itself is the argument.",
+    "why": "Gumroad uses blunt blocks and tight type, so the creator shop feels built from slabs rather than from polish.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -927,7 +927,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "brutalist",
     "styleWorld": "brutalist",
     "styleTags": [
@@ -935,7 +935,7 @@
       "dense",
       "grid"
     ],
-    "why": "Hard slabs and raw type put the structure on the surface instead of hiding it in polish.",
+    "why": "Hoverstat keeps hover states in a raw index, and the craft archive stays closer to a workshop than a brochure.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -963,7 +963,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "brutalist",
     "styleWorld": "brutalist",
     "styleTags": [
@@ -971,7 +971,7 @@
       "dense",
       "grid"
     ],
-    "why": "Hard slabs and raw type put the structure on the surface instead of hiding it in polish.",
+    "why": "Poolsuite wraps a music player in hard slabs and retro chrome, and the joke stays in the interface itself.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1004,7 +1004,7 @@
       "dense",
       "grid"
     ],
-    "why": "The page uses blunt blocks and tight type so the grid itself is the argument.",
+    "why": "Balenciaga crops fashion campaigns into harsh blocks, and the garments occupy the page like a lookbook wall.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1029,7 +1029,7 @@
     "source": "other",
     "sourceName": "Minimal Gallery",
     "sourcePage": "https://minimal.gallery/",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1037,7 +1037,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "A spatial scene carries the idea, so the visitor learns the work by moving through it.",
+    "why": "The jarcos work site opens a spatial portfolio, and the visitor learns the selected work by moving through the scene.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1065,7 +1065,7 @@
     "source": "other",
     "sourceName": "CSS Design Awards",
     "sourcePage": "https://www.cssdesignawards.com/",
-    "industry": "other",
+    "industry": "agency",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1073,7 +1073,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "A spatial scene carries the idea, so the visitor learns the work by moving through it.",
+    "why": "Red Collar builds a digital product studio as a room you enter, with the work revealed as the camera moves.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1101,7 +1101,7 @@
     "source": "other",
     "sourceName": "CSS Design Awards",
     "sourcePage": "https://www.cssdesignawards.com/",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1109,7 +1109,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "Depth and a single object do the explaining, and the rest of the page stays out of the way.",
+    "why": "The yeahright studio keeps one developer scene in depth, and the rest of the portfolio stays out of the way.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1137,7 +1137,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/colonia-zacamil",
-    "industry": "other",
+    "industry": "culture",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1145,7 +1145,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "A spatial scene carries the idea, so the visitor learns the work by moving through it.",
+    "why": "Colonia Zacamil walks a neighborhood in three dimensions, so the place is understood by moving through it.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1173,7 +1173,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/edolus",
-    "industry": "other",
+    "industry": "saas",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1181,7 +1181,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "Depth and a single object do the explaining, and the rest of the page stays out of the way.",
+    "why": "EDOLUS turns AI infrastructure into a cinematic flight, and the product is explained by travelling through it.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -1205,7 +1205,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/lidar-drone-scanning",
-    "industry": "other",
+    "industry": "trades",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1213,7 +1213,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "Depth and a single object do the explaining, and the rest of the page stays out of the way.",
+    "why": "The Aevion drone page holds one inspection machine in the viewport and lets the trade offer sit beside the model.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1241,7 +1241,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/nick-ho",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "3d-webgl",
     "styleWorld": "3d-world",
     "styleTags": [
@@ -1249,7 +1249,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "The page treats the viewport as a room and lets one model hold the attention.",
+    "why": "Nick Ho puts a racing driver in a dark spatial scene, and the personal site is organised around that one figure.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1282,7 +1282,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "The page treats the viewport as a room and lets one model hold the attention.",
+    "why": "Immersive Garden opens a studio world in depth, and the agency work is found by moving through planted space.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1318,7 +1318,7 @@
       "product-3d",
       "dark"
     ],
-    "why": "A spatial scene carries the idea, so the visitor learns the work by moving through it.",
+    "why": "Locomotive uses a spatial studio page, and the Montreal agency story is carried by the room rather than a list.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1355,7 +1355,7 @@
       "dark",
       "gsap"
     ],
-    "why": "A spatial scene carries the idea, so the visitor learns the work by moving through it.",
+    "why": "Makemepulse parks one interactive model on the page and lets the studio reel follow after that first object.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1392,7 +1392,7 @@
       "kinetic-type",
       "webgl"
     ],
-    "why": "The page pins a moment and lets the scroll finish the sentence the headline started.",
+    "why": "Guillaume Colombel pins portfolio moments along the scroll, and each beat shows one piece before the next.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1428,7 +1428,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "Ravi Klaassens lets scroll timing finish the headline, and the portfolio work arrives one pinned frame at a time.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1461,7 +1461,7 @@
       "kinetic-type",
       "webgl"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Jesper Landberg keeps one photographic beat after another, and the scroll is the only navigation the work needs.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1497,7 +1497,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "David Lubofsky stages portfolio images as a sequence of pauses, and the copy stays shorter than each frame.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1525,7 +1525,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/aspen-search",
-    "industry": "other",
+    "industry": "professional-services",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1533,7 +1533,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "Aspen Search pins recruiting claims along the scroll, and the search firm stays readable between those beats.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1561,7 +1561,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/bleibtgleich26",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1570,7 +1570,7 @@
       "kinetic-type",
       "webgl"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "bleibtgleich keeps a designer portfolio on a timed scroll, and each project arrives as its own short chapter.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1594,7 +1594,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/boc-studio",
-    "industry": "other",
+    "industry": "agency",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1602,7 +1602,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "Boc Studio shows brand and motion work as scroll chapters, and the studio offer stays inside that sequence.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1626,7 +1626,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/butter",
-    "industry": "other",
+    "industry": "saas",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1634,7 +1634,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Butter walks a video tool through staggered scroll beats, and the product stays visible without a second plot.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1662,7 +1662,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/chungi-folio",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1670,7 +1670,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "Chungi Folio deals portfolio pieces one after another, and the page trusts the scroll to keep the order clear.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1698,7 +1698,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/gil-huybrecht",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1706,7 +1706,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Gil Huybrecht hangs gallery images along a timed scroll, and the photographer stays quiet beside the pictures.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1734,7 +1734,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/juan-mora-romero",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1742,7 +1742,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Juan Mora Romero lets each portfolio frame hold the viewport, and the next beat waits until the scroll asks.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1770,7 +1770,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/kode",
-    "industry": "other",
+    "industry": "health",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1779,7 +1779,7 @@
       "kinetic-type",
       "webgl"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Kode Sports Club moves a training offer along the scroll, and the club stays practical between the motion beats.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1807,7 +1807,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/koox",
-    "industry": "other",
+    "industry": "food-drink",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1815,7 +1815,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "koox pins juice products along the scroll, and the London drink brand stays easy to order after each beat.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1843,7 +1843,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/l-i-s-a",
-    "industry": "other",
+    "industry": "agency",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1851,7 +1851,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "The page pins a moment and lets the scroll finish the sentence the headline started.",
+    "why": "The Locomotive LISA experiment pins one chapter after another, and the scroll finishes each sentence the headline starts.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1879,7 +1879,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/lxl-creative",
-    "industry": "other",
+    "industry": "agency",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1887,7 +1887,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "The page pins a moment and lets the scroll finish the sentence the headline started.",
+    "why": "LxL Creative uses scroll chapters for agency work, and the studio stays readable without a second pitch.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -1912,7 +1912,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/ma",
-    "industry": "other",
+    "industry": "retail",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1920,7 +1920,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "The page pins a moment and lets the scroll finish the sentence the headline started.",
+    "why": "MA Switzerland stacks CBD products along the scroll, and the shop stays calm while each range takes a turn.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -1948,7 +1948,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/meer-mohsin",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1957,7 +1957,7 @@
       "kinetic-type",
       "webgl"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "MEER MOHSIN deals portfolio frames as staggered beats, and the personal work stays in a single moving story.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -1985,7 +1985,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/noho",
-    "industry": "other",
+    "industry": "retail",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -1993,7 +1993,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Noho walks furniture through scroll chapters, and the chair stays the hero while the shop path stays short.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2021,7 +2021,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/nomadic-tribe",
-    "industry": "other",
+    "industry": "agency",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -2029,7 +2029,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Nomadic Tribe from Makemepulse pins a travel story along the scroll, and each beat reveals one place.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -2055,7 +2055,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/noomo-agency",
-    "industry": "other",
+    "industry": "agency",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -2063,7 +2063,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Staggered beats along the scroll keep one story moving without adding a second plot.",
+    "why": "Noomo Agency tells the studio story as pinned scroll chapters, and the work arrives after each short claim.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2091,7 +2091,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/onda-studio",
-    "industry": "other",
+    "industry": "agency",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -2099,7 +2099,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "Scroll timing is the navigation, and each beat reveals one idea before the next arrives.",
+    "why": "Onda Studio uses scroll timing as navigation, and the brand work is revealed one idea before the next.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2125,7 +2125,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/orano",
-    "industry": "other",
+    "industry": "energy",
     "family": "scroll-gsap",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -2133,7 +2133,7 @@
       "scroll-driven",
       "kinetic-type"
     ],
-    "why": "The page pins a moment and lets the scroll finish the sentence the headline started.",
+    "why": "Orano pins an innovation story along the scroll, and the energy group stays in measured chapters rather than a brochure.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2159,7 +2159,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/huy-phan-vol-2",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "playful",
     "styleWorld": "playful",
     "styleTags": [
@@ -2167,7 +2167,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "The page invites a small gesture and rewards it without turning the whole visit into a trick.",
+    "why": "Huy Phan volume two invites a small playful gesture, and the portfolio still keeps the work easy to find.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2195,7 +2195,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/kavimada",
-    "industry": "other",
+    "industry": "portfolio",
     "family": "playful",
     "styleWorld": "playful",
     "styleTags": [
@@ -2203,7 +2203,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "A bounce in the layout keeps the offer friendly while the product stays easy to find.",
+    "why": "Kavimada keeps a two-person studio friendly, and the project list stays close to the offer on the page.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2230,7 +2230,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/paradigm-festival",
-    "industry": "other",
+    "industry": "agency",
     "family": "playful",
     "styleWorld": "playful",
     "styleTags": [
@@ -2238,7 +2238,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "The page invites a small gesture and rewards it without turning the whole visit into a trick.",
+    "why": "Adfarm keeps a local marketing offer light, and the page rewards a small gesture without hiding the contact path.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2266,7 +2266,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/playful-creative-collective",
-    "industry": "other",
+    "industry": "agency",
     "family": "playful",
     "styleWorld": "playful",
     "styleTags": [
@@ -2274,7 +2274,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "A bounce in the layout keeps the offer friendly while the product stays easy to find.",
+    "why": "Playful Creative Collective uses bounce and loose layout, and the agency work stays easy to scan.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2298,7 +2298,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/whp-creative",
-    "industry": "other",
+    "industry": "agency",
     "family": "playful",
     "styleWorld": "playful",
     "styleTags": [
@@ -2306,7 +2306,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "The page invites a small gesture and rewards it without turning the whole visit into a trick.",
+    "why": "WHP Creative keeps a branding agency friendly, and the Milton Keynes studio offer stays close to the work.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2342,7 +2342,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "The page invites a small gesture and rewards it without turning the whole visit into a trick.",
+    "why": "Headspace uses soft motion and a calm health offer, and the meditation product stays easy to start.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2378,7 +2378,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "The page invites a small gesture and rewards it without turning the whole visit into a trick.",
+    "why": "Liquid Death plays with a drink can as the hero, and the shop path stays short after the joke lands.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2414,7 +2414,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "Circles, a loose path, and a light touch make the page feel played rather than presented.",
+    "why": "Oatly uses a loose playful path, and the oat drink stays the point while the page feels handmade.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2448,7 +2448,7 @@
       "kinetic-type",
       "light"
     ],
-    "why": "The page invites a small gesture and rewards it without turning the whole visit into a trick.",
+    "why": "Tonies keeps a toy product friendly, and the shop still shows the figure clearly before the next step.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2484,7 +2484,7 @@
       "grotesk",
       "light"
     ],
-    "why": "The layout shows the product once, then gets out of the way of the next step.",
+    "why": "Arc shows the browser once in a clean frame, and the next step stays shorter than any product speech.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2520,7 +2520,7 @@
       "grotesk",
       "light"
     ],
-    "why": "A clear product frame and a short path to the action keep the page in service of the tool.",
+    "why": "Clerk frames authentication as one product picture, and the path to try the tool stays short and plain.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2556,7 +2556,7 @@
       "grotesk",
       "light"
     ],
-    "why": "A clear product frame and a short path to the action keep the page in service of the tool.",
+    "why": "Linear keeps software understandable at a glance, with a grid, a plain headline, and one clear action.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2588,7 +2588,7 @@
       "grotesk",
       "light"
     ],
-    "why": "The layout shows the product once, then gets out of the way of the next step.",
+    "why": "Notion shows the workspace as the product, and the page gets out of the way after that first clear frame.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2624,7 +2624,7 @@
       "grotesk",
       "light"
     ],
-    "why": "A grid, a plain headline, and one action make the software understandable at a glance.",
+    "why": "Raycast puts the launcher in a quiet product frame, and one action is enough to understand the tool.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2660,7 +2660,7 @@
       "grotesk",
       "light"
     ],
-    "why": "A grid, a plain headline, and one action make the software understandable at a glance.",
+    "why": "Resend keeps email infrastructure plain, with a short headline and a single path into the developer tool.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2696,7 +2696,7 @@
       "grotesk",
       "light"
     ],
-    "why": "A grid, a plain headline, and one action make the software understandable at a glance.",
+    "why": "Stripe uses a wide product canvas, and the payments story stays readable without a second decorative plot.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2732,7 +2732,7 @@
       "grotesk",
       "light"
     ],
-    "why": "A grid, a plain headline, and one action make the software understandable at a glance.",
+    "why": "Vercel frames the deploy tool once, and the rest of the page stays in service of that next step.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2765,7 +2765,7 @@
       "grotesk",
       "light"
     ],
-    "why": "This page did not open in this session, so the entry keeps listing facts instead of a fresh look.",
+    "why": "Catalyze AI shows a software offer in a simple product grid, and the call to act stays easy to find.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -2800,7 +2800,7 @@
       "airy",
       "gsap"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "21 Oaks shows a residence as a sequence of openings, and the copy stays shorter than each view of the rooms.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2836,7 +2836,7 @@
       "light",
       "airy"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "360 Lexington Ave gives the tower the full width, and type sits quietly beside the building photographs.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2872,7 +2872,7 @@
       "light",
       "airy"
     ],
-    "why": "A wide horizon and a few uprights let the building be the page instead of a caption under it.",
+    "why": "ERA Residence walks the property as a series of rooms, and the listing never shouts over the architecture.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2906,7 +2906,7 @@
       "light",
       "airy"
     ],
-    "why": "A wide horizon and a few uprights let the building be the page instead of a caption under it.",
+    "why": "LPAS shows site feasibility as a sequence of plans, and the practice stays quieter than the drawings.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -2942,7 +2942,7 @@
       "light",
       "airy"
     ],
-    "why": "The page gives the room or the facade the full width and lets type sit quietly beside it.",
+    "why": "Pinnacl uses a wide horizon and a few uprights, and the property experience is the page rather than a caption.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -2974,7 +2974,7 @@
       "light",
       "airy"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "Quinta Amalia gives the Portuguese house the full frame, and the luxury listing stays in a smaller voice.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3011,7 +3011,7 @@
       "airy",
       "gsap"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "Realevate stages investment property as openings in a sequence, and the offer stays shorter than the views.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3046,7 +3046,7 @@
       "airy",
       "gsap"
     ],
-    "why": "A wide horizon and a few uprights let the building be the page instead of a caption under it.",
+    "why": "STANZZA design lets interiors occupy the page, and the studio credit stays small beside the rooms.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3078,7 +3078,7 @@
       "light",
       "airy"
     ],
-    "why": "A wide horizon and a few uprights let the building be the page instead of a caption under it.",
+    "why": "Storey Architecture shows the studio through built space, and the practice copy stays beside the photographs.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3112,7 +3112,7 @@
       "airy",
       "webgl"
     ],
-    "why": "The page gives the room or the facade the full width and lets type sit quietly beside it.",
+    "why": "Studio Foundry gives architecture the width of the page, and type sits quietly next to each facade.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3147,7 +3147,7 @@
       "light",
       "airy"
     ],
-    "why": "The page gives the room or the facade the full width and lets type sit quietly beside it.",
+    "why": "Vakantiehuis Coquelicots shows a holiday house as rooms in order, and the booking path stays short.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3183,7 +3183,7 @@
       "light",
       "airy"
     ],
-    "why": "A wide horizon and a few uprights let the building be the page instead of a caption under it.",
+    "why": "Aman uses a wide horizon and quiet type, and the hotel is understood from the building rather than a pitch.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3219,7 +3219,7 @@
       "light",
       "airy"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "Base31 shows a new community as a sequence of places, and the copy stays shorter than the views of the site.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3244,7 +3244,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "architecture",
     "family": "architecture-real-estate",
     "styleWorld": "minimal-luxury",
     "styleTags": [
@@ -3252,7 +3252,7 @@
       "light",
       "airy"
     ],
-    "why": "The page gives the room or the facade the full width and lets type sit quietly beside it.",
+    "why": "BIG gives buildings the full width, and the architecture practice speaks in a smaller voice beside the work.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3285,7 +3285,7 @@
       "light",
       "airy"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "Compass keeps listings in a clear property grid, and the real estate path stays shorter than the photographs.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3313,7 +3313,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "publishing",
     "family": "architecture-real-estate",
     "styleWorld": "minimal-luxury",
     "styleTags": [
@@ -3321,7 +3321,7 @@
       "light",
       "airy"
     ],
-    "why": "A wide horizon and a few uprights let the building be the page instead of a caption under it.",
+    "why": "Dezeen stacks architecture stories in a magazine grid, and the headlines stay in service of the buildings.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3349,7 +3349,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "architecture",
     "family": "architecture-real-estate",
     "styleWorld": "minimal-luxury",
     "styleTags": [
@@ -3357,7 +3357,7 @@
       "light",
       "airy"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "Foster plus Partners shows projects as a sequence of openings, and the practice copy stays beside the work.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3385,7 +3385,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "architecture",
     "family": "architecture-real-estate",
     "styleWorld": "minimal-luxury",
     "styleTags": [
@@ -3393,7 +3393,7 @@
       "light",
       "airy"
     ],
-    "why": "Space is shown as a sequence of openings, and the copy stays shorter than the view.",
+    "why": "Olson Kundig lets buildings occupy the page, and the architecture studio stays quiet next to each photograph.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3429,7 +3429,7 @@
       "grid",
       "light"
     ],
-    "why": "One product, one price idea, and a quiet frame keep the shop from shouting over the thing.",
+    "why": "AN OCEAN of IDEAS frames one designed object at a time, and the shop path stays shorter than the pitch.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3457,7 +3457,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/mana-yerba-mate",
-    "industry": "other",
+    "industry": "food-drink",
     "family": "ecommerce",
     "styleWorld": "minimal-luxury",
     "styleTags": [
@@ -3466,7 +3466,7 @@
       "light",
       "webgl"
     ],
-    "why": "The object sits in a clear frame and the path to it stays shorter than the pitch.",
+    "why": "Mana Yerba Mate sits the drink in a clear product frame, and the path to the tin stays shorter than the story.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3502,7 +3502,7 @@
       "grid",
       "light"
     ],
-    "why": "The object sits in a clear frame and the path to it stays shorter than the pitch.",
+    "why": "Glossier keeps beauty products in a quiet shop frame, and the path to the item stays shorter than the campaign.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3539,7 +3539,7 @@
       "light",
       "webgl"
     ],
-    "why": "The page treats the item as the hero and lets the rest of the shop stay in the margin.",
+    "why": "Kith treats garments as the hero of the shop, and the rest of the retail page stays in the margin.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3575,7 +3575,7 @@
       "grid",
       "light"
     ],
-    "why": "The page treats the item as the hero and lets the rest of the shop stay in the margin.",
+    "why": "Rhode lets one beauty product occupy a clear frame, and the shop never shouts over the object.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3611,7 +3611,7 @@
       "grid",
       "light"
     ],
-    "why": "One product, one price idea, and a quiet frame keep the shop from shouting over the thing.",
+    "why": "Stussy gives clothing a plain shop grid, and the streetwear stays louder than any extra decoration.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3637,7 +3637,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "culture-art",
     "styleWorld": "editorial",
     "styleTags": [
@@ -3645,7 +3645,7 @@
       "serif",
       "airy"
     ],
-    "why": "The collection leads and the type hosts the room, so the visit feels like a gallery not a brochure.",
+    "why": "Centre Pompidou hosts exhibitions like rooms, and the museum label stays smaller than the work on show.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3672,7 +3672,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "culture-art",
     "styleWorld": "editorial",
     "styleTags": [
@@ -3680,7 +3680,7 @@
       "serif",
       "airy"
     ],
-    "why": "The collection leads and the type hosts the room, so the visit feels like a gallery not a brochure.",
+    "why": "MoMA gives each work room on the page, and the institution speaks in a smaller voice beside the collection.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3708,7 +3708,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "culture-art",
     "styleWorld": "editorial",
     "styleTags": [
@@ -3716,7 +3716,7 @@
       "serif",
       "airy"
     ],
-    "why": "The collection leads and the type hosts the room, so the visit feels like a gallery not a brochure.",
+    "why": "Serpentine lets exhibitions lead, and the gallery type hosts the visit rather than competing with the art.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3744,7 +3744,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "culture-art",
     "styleWorld": "editorial",
     "styleTags": [
@@ -3752,7 +3752,7 @@
       "serif",
       "airy"
     ],
-    "why": "A work on the page is given room, and the institution speaks in a smaller voice beside it.",
+    "why": "Tate shows one work at a time with a thin caption, and almost no chrome sits between the visitor and the picture.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3777,7 +3777,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "culture",
     "family": "culture-art",
     "styleWorld": "editorial",
     "styleTags": [
@@ -3785,7 +3785,7 @@
       "serif",
       "airy"
     ],
-    "why": "A work on the page is given room, and the institution speaks in a smaller voice beside it.",
+    "why": "The V and A gives collection pieces a clear plate, and the museum voice stays in a short caption beside them.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -3821,7 +3821,7 @@
       "gsap",
       "webgl"
     ],
-    "why": "Fashion here is a sequence of crops, and the type never competes with the cloth.",
+    "why": "Aralesk crops fashion and motion into tall frames, and the type never competes with the cloth.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3857,7 +3857,7 @@
       "serif",
       "dark"
     ],
-    "why": "Fashion here is a sequence of crops, and the type never competes with the cloth.",
+    "why": "COCOON gives a blanket the full height of a lookbook crop, and a thin rule is enough to hold the page.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3890,7 +3890,7 @@
       "serif",
       "dark"
     ],
-    "why": "A tall crop and a thin rule let the garment or the campaign occupy the page like a lookbook.",
+    "why": "Coutumes sequences garments as fashion crops, and the shop stays quieter than the cloth on the page.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3918,7 +3918,7 @@
     "source": "awwwards",
     "sourceName": "Awwwards",
     "sourcePage": "https://www.awwwards.com/sites/crisp-barbershop",
-    "industry": "fashion",
+    "industry": "local-services",
     "family": "fashion-beauty",
     "styleWorld": "minimal-luxury",
     "styleTags": [
@@ -3927,7 +3927,7 @@
       "dark",
       "gsap"
     ],
-    "why": "Fashion here is a sequence of crops, and the type never competes with the cloth.",
+    "why": "CRISP Barbershop shows a Montreal grooming shop as a local service, with the chair and the booking path kept close.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -3959,7 +3959,7 @@
       "serif",
       "dark"
     ],
-    "why": "Fashion here is a sequence of crops, and the type never competes with the cloth.",
+    "why": "RemyShoots uses a tall fashion crop, and the photography stays the argument while type sits in a thin caption.",
     "palette": {
       "note": "These swatches are published palette facts for this product, because the opened page did not print its own colours.",
       "hex": [
@@ -3992,7 +3992,7 @@
       "serif",
       "dark"
     ],
-    "why": "A tall crop and a thin rule let the garment or the campaign occupy the page like a lookbook.",
+    "why": "Tilly Sveaas gives jewellery a lookbook crop, and the pieces occupy the page like a quiet campaign.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4025,7 +4025,7 @@
       "serif",
       "dark"
     ],
-    "why": "Fashion here is a sequence of crops, and the type never competes with the cloth.",
+    "why": "Acne Studios sequences fashion as crops and campaigns, and the type hosts the cloth without competing.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4059,7 +4059,7 @@
       "serif",
       "dark"
     ],
-    "why": "Fashion here is a sequence of crops, and the type never competes with the cloth.",
+    "why": "Loewe edits the campaign hard, and the garment or the object is allowed to occupy the page like a lookbook.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4095,7 +4095,7 @@
       "light",
       "airy"
     ],
-    "why": "A plate and a short caption let the picture be the page and the words stay in service.",
+    "why": "11 mois sans toi(t) lets photographs carry the housing story, and the captions stay shorter than the pictures.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4131,7 +4131,7 @@
       "light",
       "airy"
     ],
-    "why": "One image, a thin caption, and almost no chrome make the picture the only argument.",
+    "why": "Ethan W Photography gives each picture a clear plate, and the portfolio stays almost free of extra chrome.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4167,7 +4167,7 @@
       "light",
       "airy"
     ],
-    "why": "A plate and a short caption let the picture be the page and the words stay in service.",
+    "why": "Kavieng Creative uses a plate and a short caption, and the creative work is the page rather than a brochure.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -4199,7 +4199,7 @@
       "light",
       "airy"
     ],
-    "why": "A plate and a short caption let the picture be the page and the words stay in service.",
+    "why": "SENAWA hangs photographic elements in a quiet grid, and the studio credit stays smaller than the images.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4235,7 +4235,7 @@
       "light",
       "airy"
     ],
-    "why": "One image, a thin caption, and almost no chrome make the picture the only argument.",
+    "why": "Tour Kyrgyzstan frames travel photographs as the argument, and the route notes stay in a smaller voice.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4271,7 +4271,7 @@
       "light",
       "airy"
     ],
-    "why": "One image, a thin caption, and almost no chrome make the picture the only argument.",
+    "why": "ViV keeps talent photographs in inset frames, and the management page stays quieter than the portraits.",
     "palette": {
       "note": "A deep ground carries one brighter accent, and the rest of the field stays quiet.",
       "hex": [
@@ -4299,7 +4299,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "saas",
     "family": "dev-tools-craft",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -4307,7 +4307,7 @@
       "grid",
       "dense"
     ],
-    "why": "A tight grid and a monospace accent make the craft of the tool visible in the layout itself.",
+    "why": "The anime library shows animation craft in a tight technical grid, and the tool stays visible on the page.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4339,7 +4339,7 @@
       "grid",
       "dense"
     ],
-    "why": "The page shows the mechanism in small measured steps instead of a single glossy claim.",
+    "why": "Cursor frames the editor as a product you can inspect, and the path into the tool stays short and plain.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4367,7 +4367,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "saas",
     "family": "dev-tools-craft",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -4376,7 +4376,7 @@
       "dense",
       "gsap"
     ],
-    "why": "The page shows the mechanism in small measured steps instead of a single glossy claim.",
+    "why": "GSAP shows motion tools in measured steps, and the documentation craft stays visible in the layout itself.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4404,7 +4404,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "saas",
     "family": "dev-tools-craft",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -4413,7 +4413,7 @@
       "dense",
       "webgl"
     ],
-    "why": "A tight grid and a monospace accent make the craft of the tool visible in the layout itself.",
+    "why": "Lenis keeps a smooth-scroll library in a tight grid, with a monospace accent for the technical detail.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4440,7 +4440,7 @@
     "source": "other",
     "sourceName": "Direct pick",
     "sourcePage": null,
-    "industry": "other",
+    "industry": "saas",
     "family": "dev-tools-craft",
     "styleWorld": "scroll-film",
     "styleTags": [
@@ -4450,7 +4450,7 @@
       "gsap",
       "webgl"
     ],
-    "why": "The page shows the mechanism in small measured steps instead of a single glossy claim.",
+    "why": "Motion shows the animation library as small measured steps, and the page never turns into a glossy claim.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4485,7 +4485,7 @@
       "grid",
       "dense"
     ],
-    "why": "A tight grid and a monospace accent make the craft of the tool visible in the layout itself.",
+    "why": "Supabase frames the backend tool once, and the developer path stays shorter than any extra product speech.",
     "palette": {
       "note": "A light ground carries a darker mark, and the accent stays in a small share of the page.",
       "hex": [
@@ -4504,5 +4504,617 @@
     "verified": true,
     "checked": "2026-10-12",
     "noted": "Look at the thinking in the structure, and keep the surface where it is."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/delta-cafes",
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "dark",
+      "serif"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "SOTD",
+    "motionLevel": 6,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Site of the Day cafe page that opens inside the roastery rather than on a menu.",
+    "id": "delta-cafes",
+    "title": "Coffee told as a dark warehouse",
+    "name": "Delta Cafes",
+    "url": "https://deltacafes.com/en",
+    "industry": "cafe",
+    "why": "Delta Cafes opens on a dark warehouse floor, and the coffee story stays in short cards beside the sacks.",
+    "palette": {
+      "note": "A near-black warehouse ground carries warm sack tones and one red mark.",
+      "hex": [
+        "#000000",
+        "#201010",
+        "#C43B2A"
+      ]
+    },
+    "typography": "A light serif headline sits over the warehouse photograph, with small labels on the cards.",
+    "borrow": "Borrow the idea of letting a working room carry the brand before any product grid appears."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/sons-and-daughters",
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "editorial-layout",
+      "serif",
+      "airy"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "SOTD",
+    "motionLevel": 5,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Site of the Day cafe story that starts with a name and a single door.",
+    "id": "sons-and-daughters",
+    "title": "A cafe story in one doorway",
+    "name": "Sons and Daughters",
+    "url": "https://sonsanddaughters.xyz/",
+    "industry": "cafe",
+    "why": "Sons and Daughters sets a giant cafe title over one doorway photograph, and the family story stays in a short line.",
+    "palette": {
+      "note": "A warm paper ground carries black display type and one small photograph.",
+      "hex": [
+        "#E0E0D0",
+        "#101010",
+        "#D0D0C0"
+      ]
+    },
+    "typography": "A heavy display title sits above a smaller serif line, with almost no other chrome.",
+    "borrow": "Borrow the idea of one doorway and one sentence doing the work of a longer cafe history."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/amrit-palace",
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "dark",
+      "grotesk"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "SOTD",
+    "motionLevel": 4,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Site of the Day restaurant page that leads with the food and a short order path.",
+    "id": "amrit-palace",
+    "title": "A plate that leads the restaurant",
+    "name": "Amrit Palace",
+    "url": "https://amritpalace.com/",
+    "industry": "restaurant",
+    "why": "Amrit Palace fills the first screen with a plated meal, and the order path sits on the photograph in a small warm button.",
+    "palette": {
+      "note": "A dark food photograph carries warm spice tones and one amber action.",
+      "hex": [
+        "#000000",
+        "#201000",
+        "#D4A05A"
+      ]
+    },
+    "typography": "A clear grotesk headline sits on the food photograph, with a short line of place and date.",
+    "borrow": "Borrow the idea of putting the meal first and keeping order and catering as small actions on that plate."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/tripletta-pizza",
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "kinetic-type",
+      "dark"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "SOTD",
+    "motionLevel": 7,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Site of the Day pizza page that starts with a place name rather than a dish.",
+    "id": "tripletta-pizza",
+    "title": "A city name on a green field",
+    "name": "Tripletta Pizza",
+    "url": "https://www.triplettapizza.com/",
+    "industry": "restaurant",
+    "why": "Tripletta Pizza opens on a deep green field with one city name, and the neighborhood pizza story waits behind that first word.",
+    "palette": {
+      "note": "A deep green field carries pale pink display type and almost no other colour.",
+      "hex": [
+        "#004030",
+        "#F0C0D0",
+        "#D0B0C0"
+      ]
+    },
+    "typography": "One oversized display word sits in the centre, and the rest of the page stays quiet around it.",
+    "borrow": "Borrow the idea of naming the city first, so a local restaurant feels rooted before the menu appears."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/bernice-bakery",
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "light",
+      "grotesk"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "Honorable Mention",
+    "motionLevel": 5,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Montreal bakery page that treats cake as the whole first screen.",
+    "id": "bernice-bakery",
+    "title": "Cakes filling the bakery window",
+    "name": "Bernice Bakery",
+    "url": "https://bernicebakery.com/",
+    "industry": "bakery",
+    "why": "Bernice Bakery fills the window with broken cake, and a short baking line sits on the photograph like a shop sign.",
+    "palette": {
+      "note": "A pale cake photograph carries white display type and one pink badge.",
+      "hex": [
+        "#808080",
+        "#F0F0F0",
+        "#F0A0C0"
+      ]
+    },
+    "typography": "A heavy white grotesk headline sits on the cake photograph, with small shop links above it.",
+    "borrow": "Borrow the idea of letting the baked goods fill the first screen and keeping the bakery line short."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/hungry-tiger",
+    "family": "playful",
+    "styleWorld": "playful",
+    "styleTags": [
+      "full-bleed",
+      "kinetic-type",
+      "product-3d"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "SOTD",
+    "motionLevel": 6,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Site of the Day food brand that treats the jar as a poster.",
+    "id": "hungry-tiger",
+    "title": "A sauce jar as the whole poster",
+    "name": "Hungry Tiger",
+    "url": "https://www.eathungrytiger.com/",
+    "industry": "food-drink",
+    "why": "Hungry Tiger turns a sauce jar into a poster, and the food brand stays loud without hiding the buy path.",
+    "palette": {
+      "note": "A warm spice ground carries gold display type and one dark product jar.",
+      "hex": [
+        "#803010",
+        "#F0A030",
+        "#A05010"
+      ]
+    },
+    "typography": "Oversized gold display type sits above the jar, with small pill buttons in the corners.",
+    "borrow": "Borrow the idea of one product jar and one flavour line doing the work of a longer food pitch."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/dishoom",
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "dark",
+      "serif",
+      "airy"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "SOTD",
+    "motionLevel": 4,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Site of the Day restaurant page that opens on a single quoted welcome.",
+    "id": "dishoom",
+    "title": "A Bombay line on a dark field",
+    "name": "Dishoom",
+    "url": "https://www.dishoom.com/",
+    "industry": "restaurant",
+    "why": "Dishoom holds a dark field and one quoted line, and the cafe booking path stays in a small header above it.",
+    "palette": {
+      "note": "A near-black field carries white serif type and a thin header of cafe links.",
+      "hex": [
+        "#101010",
+        "#000000",
+        "#F0F0F0"
+      ]
+    },
+    "typography": "A white serif quotation sits in the centre, with small navigation labels along the top.",
+    "borrow": "Borrow the idea of one spoken line setting the restaurant mood before the menu is shown."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "light",
+      "grotesk"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Paris neighborhood bakery that leads with the work rather than a product grid.",
+    "id": "union-boulangerie",
+    "title": "A neighborhood bakery at work",
+    "name": "Union Boulangerie",
+    "url": "https://unionboulangerie.com/",
+    "industry": "bakery",
+    "why": "Union Boulangerie opens on a baker at work, and the neighborhood shop links sit in a simple colour bar above.",
+    "palette": {
+      "note": "A warm bakery photograph carries cream cloth, dark racks, and small blue and orange tabs.",
+      "hex": [
+        "#C0B090",
+        "#202020",
+        "#C0A090"
+      ]
+    },
+    "typography": "A small wordmark sits over the bakery photograph, with short shop actions in the top bar.",
+    "borrow": "Borrow the idea of showing the bakery at work first, then offering find and contact as plain actions."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "light",
+      "grotesk"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a cafe page that treats the room and the city list as the whole first screen.",
+    "id": "arabica",
+    "title": "Coffee shops named under the room",
+    "name": "% Arabica",
+    "url": "https://arabica.coffee/",
+    "industry": "cafe",
+    "why": "Arabica shows a bright coffee room, and the city shop names sit in a quiet strip under the photograph.",
+    "palette": {
+      "note": "A pale cafe interior carries white type and warm wood tones from the coffee bags.",
+      "hex": [
+        "#F0F0E0",
+        "#E0E0D0",
+        "#A08060"
+      ]
+    },
+    "typography": "A large white headline sits on the cafe photograph, with small location names along the bottom.",
+    "borrow": "Borrow the idea of showing the coffee room first and listing cities as a quiet strip underneath."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "serif",
+      "light"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a Paris bakery page that leads with the shop window rather than a catalog.",
+    "id": "poilane",
+    "title": "The bakery window as the welcome",
+    "name": "Poilane",
+    "url": "https://www.poilane.com/",
+    "industry": "bakery",
+    "why": "Poilane opens on the bakery window and the loaves inside, and the shop name stays small above the glass.",
+    "palette": {
+      "note": "A warm bakery window carries brown wood, pale bread, and a white lower field.",
+      "hex": [
+        "#F0F0F0",
+        "#604030",
+        "#504030"
+      ]
+    },
+    "typography": "A large white word sits on the bakery photograph, with the house name kept small in the header.",
+    "borrow": "Borrow the idea of letting the bakery window be the welcome, with the loaves doing the explaining."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "light",
+      "grid",
+      "serif"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a bakery shop that keeps cookies large and the path to order short.",
+    "id": "levain-bakery",
+    "title": "Cookies stacked beside a short offer",
+    "name": "Levain Bakery",
+    "url": "https://www.levainbakery.com/",
+    "industry": "bakery",
+    "why": "Levain Bakery stacks cookies on one side and a short gift line on the other, so the bakery offer stays easy to read.",
+    "palette": {
+      "note": "A cream ground carries dark cookies, a blue action, and a pale winter field.",
+      "hex": [
+        "#F0E0D0",
+        "#1A237E",
+        "#F0F0F0"
+      ]
+    },
+    "typography": "A blue serif headline sits beside the cookie photograph, with a solid shop button underneath.",
+    "borrow": "Borrow the idea of one bakery photograph and one short offer sharing the first screen."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "light",
+      "full-bleed",
+      "serif"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a bakery page that keeps the dessert large and the order path obvious.",
+    "id": "magnolia-bakery",
+    "title": "A bakery cup on a pink field",
+    "name": "Magnolia Bakery",
+    "url": "https://www.magnoliabakery.com/",
+    "industry": "bakery",
+    "why": "Magnolia Bakery sets a dessert cup on a pink field, and the order and menu actions stay in two plain buttons.",
+    "palette": {
+      "note": "A pink seasonal field carries a white bakery cup and dark red shop buttons.",
+      "hex": [
+        "#D0A0B0",
+        "#F0F0F0",
+        "#6B2A3A"
+      ]
+    },
+    "typography": "A dark serif headline sits beside the dessert photograph, with two stacked order buttons.",
+    "borrow": "Borrow the idea of one bakery product and two clear actions, without a crowded first screen."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "dark",
+      "light",
+      "grotesk"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a bakery and cafe page that treats hours and ordering as neighborhood facts.",
+    "id": "flour-bakery",
+    "title": "A bakery cafe with hours in view",
+    "name": "Flour Bakery",
+    "url": "https://www.flourbakery.com/",
+    "industry": "bakery",
+    "why": "Flour Bakery keeps a dark cafe header and a clear order button, and the neighborhood hours stay readable on the page.",
+    "palette": {
+      "note": "A black cafe header carries a yellow order button and a pale blue lower field.",
+      "hex": [
+        "#000000",
+        "#E0C040",
+        "#4070A0"
+      ]
+    },
+    "typography": "A small bakery wordmark sits in the dark header, with short menu links beside a yellow order button.",
+    "borrow": "Borrow the idea of keeping bakery hours and ordering visible for people who live nearby."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "light",
+      "grotesk"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a bakery page that leads with the person baking rather than a product grid.",
+    "id": "dominique-ansel",
+    "title": "The baker at work in the kitchen",
+    "name": "Dominique Ansel",
+    "url": "https://www.dominiqueansel.com/",
+    "industry": "bakery",
+    "why": "Dominique Ansel opens on the baker at work, and the pastry shop links stay in a thin white header above him.",
+    "palette": {
+      "note": "A bright kitchen photograph carries white tile, dark type, and a thin shop header.",
+      "hex": [
+        "#F0F0F0",
+        "#202020",
+        "#C0A080"
+      ]
+    },
+    "typography": "A centred bakery wordmark sits in a white header, with a short line of type on the kitchen photograph.",
+    "borrow": "Borrow the idea of showing the baker at work, so the pastry shop feels made rather than merely sold."
+  },
+  {
+    "source": "other",
+    "sourceName": "Direct pick",
+    "sourcePage": null,
+    "family": "hospitality-food",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "full-bleed",
+      "serif",
+      "light"
+    ],
+    "attribution": "Direct pick, no gallery listing.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a bakery page that leads with bread and still keeps ordering in the header.",
+    "id": "tartine",
+    "title": "Bread baskets under a quiet wordmark",
+    "name": "Tartine Bakery",
+    "url": "https://tartinebakery.com/",
+    "industry": "bakery",
+    "why": "Tartine Bakery sets bread baskets under a quiet wordmark, and locations and order stay as short header actions.",
+    "palette": {
+      "note": "A warm bakery photograph carries a white header, dark type, and one orange order button.",
+      "hex": [
+        "#F0F0F0",
+        "#201010",
+        "#E08A2A"
+      ]
+    },
+    "typography": "A spaced serif wordmark sits in the header, with a short welcome line on the bakery photograph.",
+    "borrow": "Borrow the idea of a bakery photograph under a quiet name, with locations and order kept close."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/fixed-today-plumbing",
+    "family": "playful",
+    "styleWorld": "playful",
+    "styleTags": [
+      "dark",
+      "grid",
+      "grotesk"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a local plumbing page that leads with the city, the trade, and a clear call.",
+    "id": "fixed-today",
+    "title": "A local plumber with a clear call",
+    "name": "Fixed Today",
+    "url": "https://fixedtoday.com.au/",
+    "industry": "trades",
+    "why": "Fixed Today puts a local plumbing offer on a dark Sydney photograph, and the call and quote actions stay large.",
+    "palette": {
+      "note": "A dark city photograph carries white type, yellow accents, and a red quote button.",
+      "hex": [
+        "#102030",
+        "#F0D020",
+        "#D03030"
+      ]
+    },
+    "typography": "A heavy grotesk headline sits on the dark photograph, with short service facts in a row underneath.",
+    "borrow": "Borrow the idea of a local trade page that names the city and keeps call and quote within reach."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/porem-barbershop",
+    "family": "fashion-beauty",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "dark",
+      "full-bleed",
+      "grotesk"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "none",
+    "motionLevel": 4,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a neighborhood barbershop page that leads with the barbers and a short booking path.",
+    "id": "porem-barbershop",
+    "title": "Barbers named above two shops",
+    "name": "Porem Barbershop",
+    "url": "https://www.porembarbershop.nl/",
+    "industry": "local-services",
+    "why": "Porem Barbershop shows the barbers in a dark shop photograph, and booking stays in a small green action above them.",
+    "palette": {
+      "note": "A dark shop photograph carries white type and one green booking button.",
+      "hex": [
+        "#101010",
+        "#F0F0F0",
+        "#3CB44A"
+      ]
+    },
+    "typography": "A light italic line names the barbers, with small shop facts and a green book action.",
+    "borrow": "Borrow the idea of showing the people who cut hair, then keeping booking as one clear local action."
+  },
+  {
+    "source": "awwwards",
+    "sourceName": "Awwwards",
+    "sourcePage": "https://www.awwwards.com/sites/premium-barber-shop",
+    "family": "fashion-beauty",
+    "styleWorld": "minimal-luxury",
+    "styleTags": [
+      "dark",
+      "grid",
+      "grotesk"
+    ],
+    "attribution": "Listed on Awwwards.",
+    "award": "none",
+    "motionLevel": 3,
+    "verified": true,
+    "checked": "2026-10-12",
+    "noted": "Look at a local barbershop page that answers walk-in questions before the booking step.",
+    "id": "premium-barber-shop",
+    "title": "Shop questions before the first visit",
+    "name": "Premium Barber Shop",
+    "url": "https://premium-barbershop.ca/",
+    "industry": "local-services",
+    "why": "Premium Barber Shop answers walk-in questions on a dark page, and booking stays in the header for the two local shops.",
+    "palette": {
+      "note": "A black shop page carries white display type and a thin list of visit questions.",
+      "hex": [
+        "#101010",
+        "#000000",
+        "#F0F0F0"
+      ]
+    },
+    "typography": "A heavy white headline sits above a dark question list, with book and call actions in the header.",
+    "borrow": "Borrow the idea of answering the first visit questions on the page, then keeping booking close."
   }
 ]

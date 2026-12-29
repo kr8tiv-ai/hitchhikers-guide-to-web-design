@@ -4,15 +4,18 @@
  * If Grok is unavailable, the curated pool supplies the four.
  */
 
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { think, type ThinkRequest, type ThinkResult } from "../ai/think.ts";
 import { packagedPackage } from "../packaged-dir.ts";
 import type { GalleryEntry } from "./schemas.ts";
 import { loadFacts, loadGallery } from "./suggest.ts";
 import { readTaste } from "./taste-finding.ts";
 import {
+  cardDescription,
   dealTailored,
   emptyTailored,
   pickTailoredFour,
@@ -23,6 +26,8 @@ import {
 } from "./tailored-gallery.ts";
 
 export const GALLERY_MATCH_REL = ".hitchhiker/gallery-match.json";
+export const GALLERY_FOUND_REL = ".hitchhiker/gallery-found.json";
+export const GALLERY_PROJECT_PREVIEWS_REL = ".hitchhiker/gallery-previews";
 
 const SOURCE_GALLERIES = new Set([
   "Awwwards",
@@ -43,6 +48,17 @@ const SOURCE_GALLERIES = new Set([
 ]);
 
 export type GalleryThink = <T>(req: ThinkRequest<T>, deps?: { projectDir?: string }) => Promise<ThinkResult<T>>;
+export type GalleryPreviewCapture = (url: string, dest: string) => Promise<boolean>;
+
+interface SearchedSite {
+  id?: string;
+  name: string;
+  url: string;
+  source?: string;
+  sourceName?: string;
+  industry?: string;
+  why?: string;
+}
 
 interface GalleryMatchRecord {
   fingerprint: string;
@@ -52,11 +68,16 @@ interface GalleryMatchRecord {
 }
 
 let galleryThink: GalleryThink | null = null;
+let galleryCapture: GalleryPreviewCapture | null = null;
 const inflight = new Map<string, Promise<void>>();
 const again = new Set<string>();
 
 export function setGalleryMatchThink(next: GalleryThink | null): void {
   galleryThink = next;
+}
+
+export function setGalleryPreviewCapture(next: GalleryPreviewCapture | null): void {
+  galleryCapture = next;
 }
 
 export function answersFromProject(projectDir: string): TailoredAnswer[] {
@@ -89,13 +110,14 @@ export function prepareTailoredGallery(
 ): { state: TailoredState; cards: GalleryEntry[] } {
   const taste = readTaste(projectDir);
   const saved = readTailored(projectDir);
+  const merged = packWithFound(projectDir, pack);
   if (saved.round > 0 && saved.picks.length > 0 && !saved.continued && !saved.skipped) {
     const cards = saved.picks
-      .map((url) => pack.find((entry) => entry.url === url))
+      .map((url) => merged.find((entry) => entry.url === url))
       .filter((entry): entry is GalleryEntry => entry !== undefined);
     if (cards.length === 4) return { state: saved, cards };
   }
-  const ready = readyGalleryPicks(projectDir, pack, answers, taste.traits);
+  const ready = readyGalleryPicks(projectDir, merged, answers, taste.traits);
   if (ready.length === 4 && saved.reactions.length === 0 && !saved.continued && !saved.skipped) {
     const state = writeTailored(projectDir, {
       ...emptyTailored(),
@@ -105,7 +127,7 @@ export function prepareTailoredGallery(
     });
     return { state, cards: ready };
   }
-  const dealt = dealTailored(saved.round === 0 ? emptyTailored() : saved, pack, {
+  const dealt = dealTailored(saved.round === 0 ? emptyTailored() : saved, merged, {
     answers,
     traits: taste.traits,
   });
@@ -119,7 +141,8 @@ export function refreshGalleryMatch(
   answers: readonly TailoredAnswer[],
 ): GalleryEntry[] {
   const taste = readTaste(projectDir);
-  const picks = readyGalleryPicks(projectDir, pack, answers, taste.traits);
+  const merged = packWithFound(projectDir, pack);
+  const picks = readyGalleryPicks(projectDir, merged, answers, taste.traits);
   const state = readTailored(projectDir);
   const canReplace = !state.continued && !state.skipped && state.reactions.length === 0;
   if (canReplace && picks.length === 4) {
@@ -152,7 +175,7 @@ export async function matchGalleryWithGrok(
   }));
   const ask = galleryThink ?? think;
   try {
-    const result = await ask<{ ids: string[] }>(
+    const result = await ask<{ ids?: string[]; sites?: SearchedSite[] }>(
       {
         task: "gallery-match",
         effort: "xhigh",
@@ -161,22 +184,54 @@ export async function matchGalleryWithGrok(
           traits,
           galleries: ["Godly", "Recent (formerly Godly)", ...SOURCE_GALLERIES],
           catalog,
-          ask: "Pick four sites from these source galleries that match the vibe the person described. Return their ids.",
+          search: true,
+          subscription: "cli",
+          paidApi: false,
+          ask: "Search the listed galleries, including Godly or Recent, Awwwards, Siteinspire, and Land-book, for sites that match this business. Prefer the industry first, then style and mood. Return four catalog ids when they fit. Also return any new sites you find, with name, url, source gallery, industry, and a one-line description. Use web search when the CLI allows it. Stay on the user subscription. Do not use a paid API.",
         }),
         schema: {
           type: "object",
-          required: ["ids"],
-          properties: { ids: { type: "array", items: { type: "string" } } },
+          properties: {
+            ids: { type: "array", items: { type: "string" } },
+            sites: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["name", "url"],
+                properties: {
+                  id: { type: "string" },
+                  name: { type: "string" },
+                  url: { type: "string" },
+                  source: { type: "string" },
+                  sourceName: { type: "string" },
+                  industry: { type: "string" },
+                  why: { type: "string" },
+                },
+              },
+            },
+          },
         },
       },
       { projectDir },
     );
+    const searched = await adoptSearchedSites(projectDir, pack, result.value.sites ?? []);
     const ids = Array.isArray(result.value.ids) ? result.value.ids : [];
     const picked: GalleryEntry[] = [];
+    const descriptions = new Set<string>();
+    const take = (entry: GalleryEntry | undefined): void => {
+      if (entry === undefined || picked.includes(entry) || picked.length === 4) return;
+      const description = cardDescription(entry).trim().toLowerCase();
+      if (descriptions.has(description)) return;
+      picked.push(entry);
+      descriptions.add(description);
+    };
+    for (const site of searched) take(site);
+    const lookup = [...pool, ...pack, ...searched];
     for (const id of ids) {
-      const entry = pool.find((row) => (row.id ?? row.name) === id);
-      if (entry !== undefined && !picked.includes(entry)) picked.push(entry);
-      if (picked.length === 4) break;
+      take(lookup.find((row) => (row.id ?? row.name) === id));
+    }
+    if (picked.length < 4) {
+      for (const entry of pickTailoredFour(packWithFound(projectDir, pack), { answers, traits })) take(entry);
     }
     return picked.length === 4 ? picked : null;
   } catch {
@@ -300,15 +355,16 @@ async function runGalleryMatch(
   if (galleryStepClosed(projectDir)) return;
   const grok = await matchGalleryWithGrok(projectDir, pack, answers, traits);
   if (galleryStepClosed(projectDir)) return;
-  const picks = grok ?? pickTailoredFour(pack, { answers, traits }).filter((entry) => previewReady(entry));
-  const four = picks.length === 4 ? picks : pickTailoredFour(pack, { answers, traits }).slice(0, 4);
+  const merged = packWithFound(projectDir, pack);
+  const picks = grok ?? pickTailoredFour(merged, { answers, traits }).filter((entry) => previewReady(entry, projectDir));
+  const four = picks.length === 4 ? picks : pickTailoredFour(merged, { answers, traits }).slice(0, 4);
   writeGalleryMatch(projectDir, {
     fingerprint: matchFingerprint(answers, traits),
     source: grok === null ? "curated" : "grok",
     ids: four.map((entry) => entry.id ?? entry.name),
     urls: four.map((entry) => entry.url),
   });
-  refreshGalleryMatch(projectDir, pack, answers);
+  refreshGalleryMatch(projectDir, merged, answers);
 }
 
 function readyGalleryPicks(
@@ -367,7 +423,7 @@ function isSourceGallery(entry: GalleryEntry): boolean {
   return SOURCE_GALLERIES.has(name);
 }
 
-function previewReady(entry: GalleryEntry): boolean {
+function previewReady(entry: GalleryEntry, projectDir?: string): boolean {
   const id = previewId(entry);
   const candidates = [
     path.join(packagedPackage("knowledge"), "galleries", "previews", `${id}.jpg`),
@@ -378,7 +434,157 @@ function previewReady(entry: GalleryEntry): boolean {
   if (pack !== undefined && pack.trim() !== "") {
     candidates.unshift(path.join(path.dirname(pack), "previews", `${id}.jpg`));
   }
+  if (projectDir !== undefined) {
+    candidates.unshift(path.join(projectDir, GALLERY_PROJECT_PREVIEWS_REL, `${id}.jpg`));
+  }
   return candidates.some((file) => existsSync(file));
+}
+
+function packWithFound(projectDir: string, pack: readonly GalleryEntry[]): GalleryEntry[] {
+  const found = readFoundSites(projectDir);
+  if (found.length === 0) return [...pack];
+  const urls = new Set(pack.map((entry) => entry.url));
+  return [...pack, ...found.filter((entry) => !urls.has(entry.url))];
+}
+
+function readFoundSites(projectDir: string): GalleryEntry[] {
+  const file = path.join(projectDir, GALLERY_FOUND_REL);
+  if (!existsSync(file)) return [];
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) return [];
+      const row = item as Record<string, unknown>;
+      if (typeof row.name !== "string" || typeof row.url !== "string") return [];
+      return [foundEntry(row)];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function writeFoundSites(projectDir: string, entries: readonly GalleryEntry[]): void {
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(projectDir, GALLERY_FOUND_REL), `${JSON.stringify(entries, null, 2)}\n`, "utf8");
+}
+
+async function adoptSearchedSites(
+  projectDir: string,
+  pack: readonly GalleryEntry[],
+  sites: readonly SearchedSite[],
+): Promise<GalleryEntry[]> {
+  const adopted: GalleryEntry[] = [];
+  const found = readFoundSites(projectDir);
+  for (const site of sites) {
+    if (typeof site.url !== "string" || !site.url.startsWith("https://")) continue;
+    if (typeof site.name !== "string" || site.name.trim() === "") continue;
+    const existing =
+      pack.find((entry) => entry.url === site.url) ??
+      found.find((entry) => entry.url === site.url) ??
+      adopted.find((entry) => entry.url === site.url);
+    const entry = existing ?? foundEntry(site);
+    const id = previewId(entry);
+    const dest = path.join(projectDir, GALLERY_PROJECT_PREVIEWS_REL, `${id}.jpg`);
+    if (!previewReady(entry, projectDir)) {
+      mkdirSync(path.dirname(dest), { recursive: true });
+      const captured = await capturePreview(site.url, dest);
+      if (!captured || !existsSync(dest)) continue;
+    }
+    if (!previewReady(entry, projectDir)) continue;
+    adopted.push(entry);
+    if (existing === undefined && !found.some((row) => row.url === entry.url)) found.push(entry);
+  }
+  if (found.length > 0) writeFoundSites(projectDir, found);
+  return adopted;
+}
+
+function foundEntry(site: SearchedSite | Record<string, unknown>): GalleryEntry {
+  const name = String(site.name ?? "Found site");
+  const url = String(site.url ?? "");
+  const id =
+    typeof site.id === "string" && site.id.trim() !== ""
+      ? site.id.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+      : previewId({ name, url, industry: "other", styleWorld: "editorial", motionLevel: 3, source: "other", award: "none", noted: "Look at a found site." });
+  const why =
+    typeof site.why === "string" && site.why.trim() !== ""
+      ? site.why.trim()
+      : `${name} was found on a listed gallery and matches the business the person described.`;
+  return {
+    id,
+    name,
+    url,
+    source: "other",
+    sourceName: typeof site.sourceName === "string" ? site.sourceName : "Direct pick",
+    industry: typeof site.industry === "string" && site.industry.trim() !== "" ? site.industry.trim() : "other",
+    styleWorld: "editorial",
+    motionLevel: 3,
+    award: "none",
+    noted: `Look at ${name} as a site found for this business.`,
+    why,
+    verified: true,
+  };
+}
+
+async function capturePreview(url: string, dest: string): Promise<boolean> {
+  if (galleryCapture !== null) return galleryCapture(url, dest);
+  if (!liveGalleryMatchAllowed()) return false;
+  try {
+    return await captureWithPlaywright(url, dest);
+  } catch {
+    return captureWithChrome(url, dest);
+  }
+}
+
+async function captureWithPlaywright(url: string, dest: string): Promise<boolean> {
+  const modulePath = path.join(packagedPackage("app"), "..", "node_modules", "@playwright", "test", "index.mjs");
+  if (!existsSync(modulePath)) return false;
+  const loaded = (await import(pathToFileURL(modulePath).href)) as {
+    chromium: { launch: (opts: { headless: boolean; channel?: string }) => Promise<{
+      newContext: (opts: { viewport: { width: number; height: number } }) => Promise<{
+        newPage: () => Promise<{
+          goto: (url: string, opts: { waitUntil: string; timeout: number }) => Promise<unknown>;
+          waitForTimeout: (ms: number) => Promise<void>;
+          screenshot: (opts: { path: string; type: string; quality: number; fullPage: boolean }) => Promise<unknown>;
+          close: () => Promise<void>;
+        }>;
+      }>;
+      close: () => Promise<void>;
+    }> };
+  };
+  const browser = await loaded.chromium.launch({ headless: true, channel: "chrome" });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 });
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: dest, type: "jpeg", quality: 52, fullPage: false });
+    await page.close();
+    return existsSync(dest);
+  } finally {
+    await browser.close();
+  }
+}
+
+function captureWithChrome(url: string, dest: string): Promise<boolean> {
+  const png = dest.replace(/\.jpg$/i, ".png");
+  return new Promise((resolve) => {
+    const shot = spawn(
+      "google-chrome",
+      ["--headless", "--disable-gpu", "--window-size=1280,800", `--screenshot=${png}`, url],
+      { stdio: "ignore" },
+    );
+    shot.on("error", () => resolve(false));
+    shot.on("exit", (code) => {
+      if (code !== 0 || !existsSync(png)) {
+        resolve(false);
+        return;
+      }
+      const convert = spawn("ffmpeg", ["-y", "-i", png, dest], { stdio: "ignore" });
+      convert.on("error", () => resolve(false));
+      convert.on("exit", (converted) => resolve(converted === 0 && existsSync(dest)));
+    });
+  });
 }
 
 function previewId(entry: GalleryEntry): string {
