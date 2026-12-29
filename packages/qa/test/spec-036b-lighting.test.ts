@@ -12,7 +12,7 @@ import {
   LIGHTING_SEPARATION_TARGET,
   LIGHTING_STEP_TOLERANCE,
 } from "../src/scene-review-thresholds.ts";
-import { judgeKeyLight, judgeLightingSwitch, judgeSeparation, samplesByViewport } from "../src/lighting-review.ts";
+import { closeSampleRuns, judgeKeyLight, judgeLightingSwitch, judgeSeparation, samplesByViewport } from "../src/lighting-review.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const CRC_TABLE = new Uint32Array(256);
@@ -144,6 +144,20 @@ test("a blended transition passes lighting continuity", () => {
   } finally {
     removeTempDir(dir);
   }
+});
+
+test("lighting continuity compares nearby samples and leaves a progress gap alone", () => {
+  const runs = closeSampleRuns([
+    "samples/1440x900/fwd-0.78.png",
+    "samples/1440x900/fwd-0.80.png",
+    "samples/1440x900/fwd-0.90.png",
+    "samples/1440x900/fwd-1.00.png",
+    "samples/1440x900/fwd-1.02.png",
+  ]);
+  assert.deepEqual(runs, [
+    ["samples/1440x900/fwd-0.78.png", "samples/1440x900/fwd-0.80.png"],
+    ["samples/1440x900/fwd-1.00.png", "samples/1440x900/fwd-1.02.png"],
+  ]);
 });
 
 test("lighting samples stay grouped by viewport before continuity checks", () => {

@@ -91,12 +91,5 @@ jobs:
             exit 1
           fi
 
-      - name: Install ffmpeg
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -version
-
       - name: End-to-end tests
         run: pnpm -r run --if-present e2e

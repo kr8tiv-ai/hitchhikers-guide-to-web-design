@@ -14,6 +14,7 @@ import { inspectScrollTrapHtml } from "./scroll-trap-gate.ts";
 import { inspectTypographyDefaultsHtml } from "./typography-defaults.ts";
 import { inspectLayoutHtml } from "./viewport-layout-gate.ts";
 import { inspectReducedMotionHtml } from "./reduced-motion.ts";
+import type { Browser } from "playwright";
 
 export type SiteDesignPart = "layout" | "scroll-trap" | "resilience" | "links" | "performance" | "typography" | "reduced-motion";
 
@@ -27,6 +28,7 @@ export interface SiteDesignGateRequest {
   sectionId?: string;
   editId?: string;
   outputDir?: string;
+  browser?: Browser;
 }
 
 export interface SiteDesignGateResult {
@@ -158,7 +160,7 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
       "utf8",
     );
     return result;
-  });
+  }, request.browser);
 }
 
 /**

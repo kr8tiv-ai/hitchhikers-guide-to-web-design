@@ -36,7 +36,14 @@ interface LayoutSample {
   covered: { selector: string; hit: string; x: number; y: number } | null;
   hiddenFocus: { selector: string; reason: string } | null;
   smallTarget: { selector: string; width: number; height: number } | null;
-  zoom: { scrollWidth: number; clientWidth: number; lost: boolean; overlap: boolean };
+  zoom: {
+    scrollWidth: number;
+    clientWidth: number;
+    paintedLeft: number;
+    paintedRight: number;
+    lost: boolean;
+    overlap: boolean;
+  };
   missingFocusRing: { selector: string } | null;
   skip: { present: boolean; moved: boolean; target: string };
 }
@@ -261,9 +268,44 @@ async function measureLayout(page: Page, viewport: LayoutGateViewport): Promise<
         if (ix > overlapMin && iy > overlapMin) overlap = true;
       }
     }
+    let paintedLeft = 0;
+    let paintedRight = 0;
+    const consider = (left: number, right: number): void => {
+      if (left < paintedLeft) paintedLeft = left;
+      if (right > paintedRight) paintedRight = right;
+    };
+    for (const el of list("body, body *")) {
+      const style = view.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      consider(rect.left, rect.right);
+    }
+    const walker = doc.createTreeWalker(doc.body, 4);
+    let node = walker.nextNode();
+    while (node !== null) {
+      const text = node.textContent ?? "";
+      const parent = node.parentElement;
+      if (text.trim() !== "" && parent !== null) {
+        const style = view.getComputedStyle(parent);
+        if (style.display !== "none" && style.visibility !== "hidden") {
+          const range = doc.createRange();
+          range.selectNodeContents(node);
+          const rects = range.getClientRects();
+          for (let i = 0; i < rects.length; i += 1) {
+            const rect = rects[i];
+            if (rect === undefined || rect.width === 0) continue;
+            consider(rect.left, rect.right);
+          }
+        }
+      }
+      node = walker.nextNode();
+    }
     return {
       scrollWidth: root.scrollWidth,
       clientWidth: root.clientWidth,
+      paintedLeft,
+      paintedRight,
       lost,
       overlap,
     };
@@ -281,6 +323,15 @@ async function measureLayout(page: Page, viewport: LayoutGateViewport): Promise<
     missingFocusRing,
     skip,
   };
+}
+
+/** True when painted text or an element box leaves the viewport after 200% zoom. */
+export function zoomPaintOverflows(zoom: {
+  clientWidth: number;
+  paintedLeft: number;
+  paintedRight: number;
+}): boolean {
+  return zoom.paintedRight > zoom.clientWidth + 1 || zoom.paintedLeft < -1;
 }
 
 async function findHiddenFocus(page: Page): Promise<LayoutSample["hiddenFocus"]> {
@@ -571,8 +622,7 @@ function judgeLayout(sample: LayoutSample, viewport: LayoutGateViewport): Design
     );
   }
 
-  const zoomBad =
-    sample.zoom.scrollWidth > sample.zoom.clientWidth + 1 || sample.zoom.lost || sample.zoom.overlap;
+  const zoomBad = zoomPaintOverflows(sample.zoom) || sample.zoom.lost || sample.zoom.overlap;
   checks.push(
     zoomBad
       ? check({
@@ -588,7 +638,7 @@ function judgeLayout(sample: LayoutSample, viewport: LayoutGateViewport): Design
             clientWidth: sample.zoom.clientWidth,
             lost: sample.zoom.lost ? 1 : 0,
           },
-          reason: `200% text zoom overflows or hides content at ${view}: scrollWidth ${sample.zoom.scrollWidth}, clientWidth ${sample.zoom.clientWidth}.`,
+          reason: `200% text zoom overflows or hides content at ${view}: scrollWidth ${sample.zoom.scrollWidth}, clientWidth ${sample.zoom.clientWidth}, painted edge ${sample.zoom.paintedRight.toFixed(1)}.`,
         })
       : check({
           id: `zoom-${viewport.id}`,

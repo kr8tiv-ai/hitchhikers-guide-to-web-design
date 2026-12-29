@@ -63,6 +63,22 @@ export interface GateEl {
 
 export interface GateNode {
   nodeType: number;
+  textContent: string | null;
+  parentElement: GateEl | null;
+}
+
+export interface GateRange {
+  selectNodeContents: (node: GateNode) => void;
+  getClientRects: () => GateRectList;
+}
+
+export interface GateRectList {
+  length: number;
+  [index: number]: GateRect | undefined;
+}
+
+export interface GateTreeWalker {
+  nextNode: () => GateNode | null;
 }
 
 export interface GateNodeList {
@@ -92,6 +108,8 @@ export interface GateDoc {
   querySelectorAll: (selector: string) => GateNodeList;
   getElementById: (id: string) => GateEl | null;
   elementFromPoint: (x: number, y: number) => GateEl | null;
+  createRange: () => GateRange;
+  createTreeWalker: (root: GateEl, whatToShow: number) => GateTreeWalker;
 }
 
 export interface GatePaint {

@@ -13,7 +13,28 @@ import {
 import { decodePng, lumaAt, meanLuma, pixelRgb, type RgbImage } from "./png-pixels.ts";
 
 function sampleProgress(file: string): number {
-  return Number(/fwd-([0-9.]+)\.png$/.exec(file)?.[1] ?? "0");
+  return Number(/fwd-(-?[0-9.]+)\.png$/.exec(file)?.[1] ?? "0");
+}
+
+/**
+ * Nearby samples belong to one continuity stretch. A later stretch starts
+ * when scroll progress jumps by more than 0.05, so the two ends of a
+ * transition are not compared as one hard switch.
+ */
+export function closeSampleRuns(ordered: readonly string[]): string[][] {
+  const runs: string[][] = [];
+  let run: string[] = [];
+  for (const current of ordered) {
+    const previous = run[run.length - 1];
+    if (previous !== undefined && Math.abs(sampleProgress(current) - sampleProgress(previous)) > 0.05) {
+      if (run.length >= 2) runs.push(run);
+      run = [current];
+      continue;
+    }
+    run.push(current);
+  }
+  if (run.length >= 2) runs.push(run);
+  return runs;
 }
 
 function sampleViewport(file: string): string {

@@ -21,7 +21,7 @@ import {
 } from "@hitchhiker/engine";
 import { checkCleanPlate } from "./clean-plate.ts";
 import { extractFrames, ffmpegOnPath } from "./comp-compare.ts";
-import { estimateKeyLight, judgeFrameSeparation, judgeKeyLight, judgeLightingSwitch, samplesByViewport } from "./lighting-review.ts";
+import { closeSampleRuns, estimateKeyLight, judgeFrameSeparation, judgeKeyLight, judgeLightingSwitch, samplesByViewport } from "./lighting-review.ts";
 import { reviewRouteMotion } from "./motion-review.ts";
 
 export interface SceneReviewRequest {
@@ -111,11 +111,6 @@ function specsForRoute(projectDir: string, route: string): SceneSpec[] {
   }
   return specs;
 }
-
-function sampleProgress(file: string): number {
-  return Number(/fwd-([0-9.]+)\.png$/.exec(file)?.[1] ?? "0");
-}
-
 
 export async function plateFrames(
   plate: string,
@@ -371,35 +366,30 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
     );
     const grouped = samplesByViewport(motion.samples ?? []);
     for (const [viewport, ordered] of grouped) {
-      const closeFrames: string[] = [];
-    for (let index = 0; index < ordered.length; index += 1) {
-      const current = ordered[index];
-      const previous = ordered[index - 1];
-      if (current === undefined) continue;
-      if (previous === undefined || Math.abs(sampleProgress(current) - sampleProgress(previous)) <= 0.05) {
-        if (previous !== undefined && closeFrames[closeFrames.length - 1] !== previous) closeFrames.push(previous);
-        closeFrames.push(current);
+      const runs = closeSampleRuns(ordered);
+      if (runs.length > 0) {
+        let switched = judgeLightingSwitch({ frames: runs[0] ?? [], deliberateCut: false });
+        for (const run of runs.slice(1)) {
+          const next = judgeLightingSwitch({ frames: run, deliberateCut: false });
+          if (next.measured > switched.measured) switched = next;
+        }
+        checks.push(
+          stamp(
+            check({
+              ruleId: "lighting.switch",
+              status: switched.status,
+              blocking: switched.blocking,
+              sectionId: firstSection,
+              viewport,
+              reason: switched.reason,
+              measured: String(switched.measured),
+              expected: String(switched.expected),
+              fix: "Blend light intensity and colour temperature across the transition.",
+              dimension: "lighting",
+            }),
+          ),
+        );
       }
-    }
-    if (closeFrames.length >= 2) {
-      const switched = judgeLightingSwitch({ frames: closeFrames, deliberateCut: false });
-      checks.push(
-        stamp(
-          check({
-            ruleId: "lighting.switch",
-            status: switched.status,
-            blocking: switched.blocking,
-            sectionId: firstSection,
-            viewport,
-            reason: switched.reason,
-            measured: String(switched.measured),
-            expected: String(switched.expected),
-            fix: "Blend light intensity and colour temperature across the transition.",
-            dimension: "lighting",
-          }),
-        ),
-      );
-    }
     if (ordered.length >= 2) {
       const previous = estimateKeyLight(ordered[0] ?? sample);
       const current = estimateKeyLight(ordered[ordered.length - 1] ?? sample);

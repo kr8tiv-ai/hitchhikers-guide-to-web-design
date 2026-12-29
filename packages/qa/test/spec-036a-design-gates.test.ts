@@ -22,7 +22,7 @@ import {
   SUBJECT_OUTSIDE_SHARE_MAX,
 } from "../src/design-gate-thresholds.ts";
 import { withChromium } from "../src/playwright-opener.ts";
-import { inspectLayoutHtml } from "../src/viewport-layout-gate.ts";
+import { inspectLayoutHtml, zoomPaintOverflows } from "../src/viewport-layout-gate.ts";
 import { inspectScrollTrapHtml } from "../src/scroll-trap-gate.ts";
 import { inspectResilienceHtml } from "../src/resilience-gate.ts";
 import { inspectLinkSanityHtml } from "../src/link-sanity.ts";
@@ -30,6 +30,8 @@ import { inspectColdPerformanceHtml } from "../src/cold-performance-gate.ts";
 import { inspectTypographyDefaultsHtml } from "../src/typography-defaults.ts";
 import { inspectReducedMotionHtml } from "../src/reduced-motion.ts";
 import { runSiteDesignGates } from "../src/site-design-gates.ts";
+import { withDesignBrowser } from "../src/design-gate-browser.ts";
+import type { Browser } from "playwright";
 import { performanceBesideCompare } from "../src/performance-gate.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -197,6 +199,17 @@ const LAYOUT_CASES: readonly { name: string; ruleId: string; html: string; selec
     selector: /html|body|main/,
   },
   {
+    name: "200 percent zoom heading text",
+    ruleId: "viewport.zoom",
+    html: shell(
+      passingBody().replace(
+        "<h1>Book a mill visit</h1>",
+        '<h1 style="white-space:nowrap">Book a mill visit beside the restored wheel and the long mill race</h1>',
+      ),
+    ),
+    selector: /html|body|main|h1/,
+  },
+  {
     name: "missing focus ring",
     ruleId: "viewport.focus-ring",
     html: shell(passingBody(), ":focus, :focus-visible { outline: none; box-shadow: none; }"),
@@ -221,6 +234,13 @@ test("layout fixtures fail with selector and measurement on every viewport", { t
       assert.equal(designGatesHold(report.checks), false, fixture.name);
     }
   });
+});
+
+test("zoom overflow follows painted edges and keeps a one pixel slop", () => {
+  assert.equal(zoomPaintOverflows({ clientWidth: 320, paintedLeft: 0, paintedRight: 320 }), false);
+  assert.equal(zoomPaintOverflows({ clientWidth: 320, paintedLeft: 0, paintedRight: 321 }), false);
+  assert.equal(zoomPaintOverflows({ clientWidth: 320, paintedLeft: 0, paintedRight: 322 }), true);
+  assert.equal(zoomPaintOverflows({ clientWidth: 320, paintedLeft: -2, paintedRight: 300 }), true);
 });
 
 test("touch hit areas under 44px are hard and the constant is PRIMARY_TARGET_MIN", () => {
@@ -601,6 +621,17 @@ img { max-width: 100%; height: auto; }`,
   } finally {
     removeTempDir(dir);
   }
+});
+
+test("design gates reuse a Chromium the caller already opened", { timeout: 60_000 }, async () => {
+  await withChromium(async (browser) => {
+    let seen: Browser | null = null;
+    await withDesignBrowser(async (inner) => {
+      seen = inner;
+    }, browser);
+    assert.equal(seen, browser);
+    assert.equal(browser.isConnected(), true);
+  });
 });
 
 test("zero paid API calls and zero external network calls on the fixture path", { timeout: 60_000 }, async () => {
