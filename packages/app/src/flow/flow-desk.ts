@@ -16,6 +16,7 @@ import {
   beginSectionDesign,
   canStartPhase,
   chooseTransition,
+  compileApprovedBuildInputs,
   continueTailored,
   dealTailored,
   editEarlierPhase,
@@ -27,17 +28,23 @@ import {
   pickLogo,
   pickSectionOption,
   prepareTailoredGallery,
+  readApprovedPreview,
   readFlow,
+  readFlowBuildJob,
   readLogoIdeas,
   readSectionFlow,
+  readyForBuild,
+  readSiteBrief,
   readTailored,
   readTaste,
   recordTailoredReaction,
   refineLogo,
   refreshGalleryMatch,
+  savedLogoFile,
   savePickedLogo,
   showMoreLogoIdeas,
   skipTailored,
+  startApprovedFlowBuild,
   startLogoIdeas,
   startSectionChoice,
   startSiteBuild,
@@ -45,6 +52,7 @@ import {
   toggleSection,
   useUploadedLogo,
   writeFlow,
+  writeFlowBuildJob,
   writeTaste,
   writeTailored,
   type FlowPhase,
@@ -53,10 +61,11 @@ import {
   type TasteChoice,
 } from "@hitchhiker/engine";
 import { packagedPackage } from "@hitchhiker/engine";
+import { parseMultipartForm } from "../server/uploads.ts";
 import { galleryPreviewFile } from "./preview-file.ts";
 import { renderLocked, renderLogoView, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
 
-const FORM_LIMIT = 1024 * 1024;
+const FORM_LIMIT = 8 * 1024 * 1024;
 
 export function galleryPackEntries(): { entries: GalleryEntry[]; error: string | null } {
   const fromEnv = process.env.HH_GALLERY_FILE;
@@ -104,7 +113,8 @@ export function openLogo(projectDir: string): string {
   if (!ownerHasLogo(logoAnswer) && logo.options.length === 0 && !logo.uploaded) {
     logo = startLogoIdeas(projectDir, name);
   }
-  return renderLogoView(logo, name, ownerHasLogo(logoAnswer));
+  const saved = savedLogoFile(projectDir);
+  return renderLogoView(logo, name, ownerHasLogo(logoAnswer), saved === null ? "" : "/saved-logo");
 }
 
 export function openSections(projectDir: string): string {
@@ -113,7 +123,8 @@ export function openSections(projectDir: string): string {
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   const name = answers.find((answer) => answer.id === "Q-01")?.value || "your site";
   const state = startSectionChoice(projectDir, answers, name);
-  return renderSectionView(state, name);
+  const job = readFlowBuildJob(projectDir);
+  return renderSectionView(state, name, job?.error ?? "", job?.jobId ?? "");
 }
 
 export async function handleFlowPost(
@@ -133,9 +144,14 @@ export async function handleFlowPost(
     sendText(res, 403, "The desk refused this request. Reload the page.");
     return;
   }
-  const next = await applyScope(projectDir, scope, form);
-  res.writeHead(303, { location: next });
-  res.end();
+  try {
+    const next = await applyScope(projectDir, scope, form);
+    res.writeHead(303, { location: next });
+    res.end();
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "That choice could not be saved.";
+    sendText(res, 400, message);
+  }
 }
 
 export function sendPreview(res: ServerResponse, id: string, projectDir: string): void {
@@ -206,7 +222,8 @@ function applyGallery(projectDir: string, form: FormBody): string {
   }
   if (form.action === "skip") {
     writeTailored(projectDir, skipTailored(state));
-    applyFlowChoice(projectDir, "gallery-skip", "Gallery skipped.");
+    const existing = existingReference(projectDir);
+    applyFlowChoice(projectDir, "gallery-skip", existing === "" ? "Gallery skipped." : existing);
     approveNamed(projectDir, "taste");
     return "/logo-ideas";
   }
@@ -229,13 +246,17 @@ function applyLogo(projectDir: string, form: FormBody): string {
     refineLogo(projectDir, name, form.note === "" ? "make it simpler" : form.note);
     applyFlowChoice(projectDir, "logo-refine", form.note === "" ? "make it simpler" : form.note);
   } else if (form.action === "upload") {
-    useUploadedLogo(projectDir, form.filename === "" ? "logo.svg" : form.filename);
-    applyFlowChoice(projectDir, "logo-upload", "Added");
-    approveNamed(projectDir, "brand");
-    return "/sections";
+    if (form.bytes === undefined || form.bytes.length === 0) {
+      throw new Error("Choose a logo file before uploading.");
+    }
+    const saved = useUploadedLogo(projectDir, form.filename === "" ? "logo.svg" : form.filename, form.bytes);
+    applyFlowChoice(projectDir, "logo-upload", saved.pickedId ?? "logo.svg");
+    return "/logo-ideas";
   } else if (form.action === "save") {
-    savePickedLogo(projectDir);
-    applyFlowChoice(projectDir, "logo-pick", "Logo saved in the branding kit.");
+    const current = readLogoIdeas(projectDir);
+    if (!current.uploaded) savePickedLogo(projectDir);
+    const logo = compileApprovedBuildInputs(projectDir).logo;
+    applyFlowChoice(projectDir, "logo-pick", logo.assetId === "" ? "logo.svg" : logo.assetId);
     approveNamed(projectDir, "brand");
     return "/sections";
   }
@@ -259,6 +280,10 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
   } else if (form.action === "pick") {
     pickSectionOption(projectDir, form.value);
     applyFlowChoice(projectDir, "section-pick", form.value);
+    const picked = readSectionFlow(projectDir);
+    if (!picked.awaitingTransition && !readyForBuild(picked)) {
+      beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)));
+    }
   } else if (form.action === "more") {
     moreSectionOptions(projectDir, name);
     applyFlowChoice(projectDir, "section-more", "Four more designs.");
@@ -276,13 +301,24 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     goBackSection(projectDir);
   } else if (form.action === "build") {
     try {
-      await startSiteBuild(projectDir);
-    } catch {
-      // The section picks stay saved even when the build cannot start yet.
+      const job = startApprovedFlowBuild(projectDir);
+      try {
+        await startSiteBuild(projectDir);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "The site build could not start.";
+        if (!/Approve the plan before the build/i.test(message)) {
+          writeFlowBuildJob(projectDir, { ...job, jobId: "", error: message });
+          return "/sections";
+        }
+      }
+      approveNamed(projectDir, "sections");
+      applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
+      return "/sections";
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "The build could not start.";
+      writeFlowBuildJob(projectDir, { jobId: "", revision: "", preview: "", error: message });
+      return "/sections";
     }
-    approveNamed(projectDir, "sections");
-    applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
-    return "/";
   }
   return "/sections";
 }
@@ -300,13 +336,22 @@ function ensureFlow(projectDir: string) {
 }
 
 function approveNamed(projectDir: string, phase: FlowPhase): void {
-  let flow = ensureFlow(projectDir);
-  const index = ["connect", "project", "taste", "brand", "sections", "build", "publish"].indexOf(phase);
-  for (const earlier of ["connect", "project", "taste", "brand", "sections", "build", "publish"].slice(0, index)) {
-    if (!flow.approved.includes(earlier as FlowPhase)) flow = approvePhase(flow, earlier as FlowPhase);
-  }
+  let flow = readFlow(projectDir);
   if (canStartPhase(flow, phase) || flow.phase === phase) flow = approvePhase(flow, phase);
   writeFlow(projectDir, flow);
+}
+
+function existingReference(projectDir: string): string {
+  const brief = readSiteBrief(projectDir) ?? "";
+  const match = /^##\s+References\s*$/im.exec(brief);
+  if (match !== null && match.index !== undefined) {
+    const rest = brief.slice(match.index + match[0].length);
+    const next = rest.search(/\n##\s+/);
+    const value = (next === -1 ? rest : rest.slice(0, next)).trim();
+    if (value !== "" && value !== "Gallery skipped.") return value;
+  }
+  const answers = loadFacts(projectDir).answers;
+  return answers.find((answer) => answer.id === "Q-18")?.value || answers.find((answer) => answer.id === "Q-04")?.value || "";
 }
 
 interface FormBody {
@@ -316,6 +361,7 @@ interface FormBody {
   note: string;
   title: string;
   filename: string;
+  bytes?: Buffer;
 }
 
 async function readForm(req: IncomingMessage): Promise<FormBody | null> {
@@ -327,8 +373,32 @@ async function readForm(req: IncomingMessage): Promise<FormBody | null> {
     if (size > FORM_LIMIT) return null;
     chunks.push(buf);
   }
-  const raw = Buffer.concat(chunks).toString("utf8");
-  const params = new URLSearchParams(raw);
+  const body = Buffer.concat(chunks);
+  const contentType = String(req.headers["content-type"] ?? "");
+  if (contentType.toLowerCase().includes("multipart/form-data")) {
+    const parsed = parseMultipartForm(body, contentType);
+    if ("error" in parsed) {
+      return {
+        csrf: "",
+        action: "upload",
+        value: "",
+        note: "",
+        title: "",
+        filename: "",
+      };
+    }
+    const file = parsed.files[0];
+    return {
+      csrf: parsed.fields.csrf ?? "",
+      action: parsed.fields.action ?? "",
+      value: parsed.fields.value ?? "",
+      note: parsed.fields.note ?? "",
+      title: parsed.fields.title ?? "",
+      filename: file?.filename ?? parsed.fields.filename ?? "",
+      ...(file === undefined ? {} : { bytes: file.data }),
+    };
+  }
+  const params = new URLSearchParams(body.toString("utf8"));
   return {
     csrf: params.get("csrf") ?? "",
     action: params.get("action") ?? "",
@@ -352,4 +422,32 @@ export async function saveUploadedLogo(projectDir: string, filename: string, byt
   const dir = path.join(projectDir, ".hitchhiker", "brand");
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, path.basename(filename)), bytes);
+}
+
+export function sendApprovedPreview(res: ServerResponse, projectDir: string): void {
+  const html = readApprovedPreview(projectDir);
+  if (html === null) {
+    sendText(res, 404, "The approved preview is not ready.");
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  res.end(html);
+}
+
+export function sendSavedBrandLogo(res: ServerResponse, projectDir: string): void {
+  const file = savedLogoFile(projectDir);
+  if (file === null) {
+    sendText(res, 404, "No saved logo is on the desk.");
+    return;
+  }
+  const body = readFileSync(file);
+  const type = file.endsWith(".svg")
+    ? "image/svg+xml"
+    : file.endsWith(".png")
+      ? "image/png"
+      : file.endsWith(".webp")
+        ? "image/webp"
+        : "image/jpeg";
+  res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+  res.end(body);
 }

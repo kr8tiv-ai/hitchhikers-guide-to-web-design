@@ -42,4 +42,35 @@ test("a gallery card renders a real preview instead of an abstract tile", () => 
   assert.match(html, /https:\/\/olsonkundig\.com\//);
   assert.equal(html.includes("hh-site__tile"), false);
   assert.equal(html.includes("<svg"), false);
+  assert.match(html, /curated examples/);
+});
+
+test("the ready section view keeps the chosen designs and one Build action", async () => {
+  const { renderSectionView } = await import("../src/flow/views.ts");
+  const html = renderSectionView(
+    {
+      sections: [
+        { id: "opening", title: "Opening", purpose: "Welcome", included: true },
+        { id: "footer", title: "Footer", purpose: "Links", included: true },
+      ],
+      designing: true,
+      index: 1,
+      options: [{ id: "footer-1-a", letter: "A", title: "A · Full-screen picture", caption: "Links", imageRel: "footer-1-a.svg" }],
+      picks: [
+        { sectionId: "opening", optionId: "opening-1-a", title: "Opening A" },
+        { sectionId: "footer", optionId: "footer-1-a", title: "Footer A" },
+      ],
+      seams: [{ from: "opening", to: "footer", transition: "gentle-fade" }],
+      awaitingTransition: false,
+      useEverywhere: null,
+      built: false,
+      stale: [],
+      changeNote: "",
+    },
+    "Finca Directa",
+  );
+  assert.match(html, /data-phase="ready"/);
+  assert.equal((html.match(/Build the site/g) ?? []).length, 1);
+  assert.match(html, /Opening A/);
+  assert.match(html, /Footer A/);
 });

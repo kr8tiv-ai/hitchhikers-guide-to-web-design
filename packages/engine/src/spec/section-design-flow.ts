@@ -196,13 +196,31 @@ export function beginSectionDesign(projectDir: string, brandName: string, taste 
   const current = included[state.index] ?? included[0];
   if (current === undefined) return state;
   const options = optionsFor(current, brandName, 1, taste);
-  persistOptions(projectDir, options, brandName, taste);
+  persistOptions(projectDir, options, brandName, taste, current.id);
   return writeSectionFlow(projectDir, {
     ...state,
     designing: true,
     index: Math.max(0, included.findIndex((section) => section.id === current.id)),
     options,
     awaitingTransition: false,
+  });
+}
+
+export function readyForBuild(state: SectionFlowState): boolean {
+  const active = state.sections.filter((section) => section.included);
+  if (active.length === 0 || state.awaitingTransition) return false;
+  if (!active.every((section) => state.picks.some((pick) => pick.sectionId === section.id))) return false;
+  if (
+    !active.every((section) => {
+      const pick = state.picks.find((row) => row.sectionId === section.id);
+      return pick !== undefined && pick.optionId.trim() !== "";
+    })
+  ) {
+    return false;
+  }
+  return active.slice(1).every((next, index) => {
+    const from = active[index];
+    return from !== undefined && state.seams.some((seam) => seam.from === from.id && seam.to === next.id);
   });
 }
 
@@ -215,10 +233,15 @@ export function pickSectionOption(projectDir: string, optionId: string): Section
   const picks = state.picks.filter((pick) => pick.sectionId !== current.id);
   picks.push({ sectionId: current.id, optionId: option.id, title: option.title });
   const last = state.index >= included.length - 1;
+  const next = included[state.index + 1];
+  const seamReady =
+    next !== undefined && state.seams.some((seam) => seam.from === current.id && seam.to === next.id);
   return writeSectionFlow(projectDir, {
     ...state,
     picks,
-    awaitingTransition: !last,
+    index: seamReady && !last ? state.index + 1 : state.index,
+    awaitingTransition: !last && !seamReady,
+    options: seamReady && !last ? [] : state.options,
     built: false,
   });
 }
@@ -229,7 +252,7 @@ export function moreSectionOptions(projectDir: string, brandName: string): Secti
   const current = included[state.index];
   if (current === undefined) return state;
   const options = optionsFor(current, brandName, state.options.length + 1);
-  persistOptions(projectDir, options, brandName);
+  persistOptions(projectDir, options, brandName, "", current.id);
   return writeSectionFlow(projectDir, { ...state, options });
 }
 
@@ -261,8 +284,8 @@ export function chooseTransition(
     index: done ? state.index : nextIndex,
     awaitingTransition: false,
     useEverywhere: everywhere ? transition : state.useEverywhere,
-    options: [],
-    built: done,
+    options: done ? state.options : [],
+    built: false,
   });
 }
 
@@ -314,27 +337,111 @@ function optionsFor(section: LineupSection | SectionChoice, brandName: string, g
   }));
 }
 
-function persistOptions(projectDir: string, options: readonly SectionOption[], brandName: string, taste = ""): void {
+function persistOptions(
+  projectDir: string,
+  options: readonly SectionOption[],
+  brandName: string,
+  taste = "",
+  sectionId = "opening",
+): void {
   const dir = path.join(projectDir, ".hitchhiker", "section-design");
   mkdirSync(dir, { recursive: true });
-  const logo = existsSync(path.join(projectDir, ".hitchhiker", "brand", "logo.svg"));
+  const logo = existsSync(path.join(projectDir, ".hitchhiker", "brand", "logo.svg"))
+    || existsSync(path.join(projectDir, ".hitchhiker", "brand", "logo.png"));
   for (const option of options) {
     const file = path.join(projectDir, option.imageRel);
-    writeFileSync(file, optionSvg(option, brandName, taste, logo), "utf8");
+    writeFileSync(file, optionSvg(option, brandName, taste, logo, sectionId), "utf8");
   }
 }
 
-function optionSvg(option: SectionOption, brandName: string, taste: string, hasLogo: boolean): string {
+function optionSvg(option: SectionOption, brandName: string, taste: string, hasLogo: boolean, sectionId: string): string {
+  const letter = option.letter.toLowerCase();
+  const header = `<text x="28" y="36" fill="#1b3a2a" font-family="Georgia, serif" font-size="16">${escapeXml(brandName)}</text>
+  ${hasLogo ? `<rect x="560" y="16" width="52" height="28" rx="4" fill="#1d7a43"/><text x="586" y="35" text-anchor="middle" fill="#f4f1ea" font-size="11">Logo</text>` : ""}
+  <text x="28" y="348" fill="#5c675f" font-family="sans-serif" font-size="12">Wireframe until a real preview exists</text>`;
+  const body = sectionBody(sectionId, letter, brandName, taste);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="${escapeXml(option.title)}">
-  <rect width="640" height="360" fill="#1b3a2a"/>
-  <rect x="0" y="220" width="640" height="140" fill="#0f2419"/>
-  <text x="40" y="56" fill="#d7e4d8" font-family="sans-serif" font-size="16">${escapeXml(brandName)}${hasLogo ? " · logo" : ""}</text>
-  <text x="40" y="100" fill="#f4f1ea" font-family="Georgia, serif" font-size="32">${escapeXml(option.title)}</text>
-  <text x="40" y="140" fill="#d7e4d8" font-family="sans-serif" font-size="18">${escapeXml(option.caption)}</text>
-  <text x="40" y="176" fill="#d7e4d8" font-family="sans-serif" font-size="16">${escapeXml(taste)}</text>
+  <rect width="640" height="360" fill="#f4f1ea"/>
+  ${header}
+  ${body}
 </svg>
 `;
+}
+
+function sectionBody(sectionId: string, letter: string, brandName: string, taste: string): string {
+  if (sectionId === "footer") {
+    if (letter === "a") {
+      return `<rect x="24" y="56" width="592" height="250" fill="#1b3a2a"/>
+  <text x="48" y="100" fill="#f4f1ea" font-size="20">Navigate</text>
+  <text x="48" y="140" fill="#d7e4d8" font-size="16">Home · Listings · About · Contact</text>
+  <text x="48" y="180" fill="#d7e4d8" font-size="16">Languages · Privacy · Terms</text>`;
+    }
+    if (letter === "b") {
+      return `<rect x="24" y="56" width="592" height="250" fill="#e7efe8"/>
+  <text x="48" y="100" fill="#1b3a2a" font-size="20">Need help posting a listing?</text>
+  <text x="48" y="140" fill="#1b3a2a" font-size="16">How posting works · Photo tips · Review time</text>
+  <rect x="48" y="170" width="180" height="36" fill="#1d7a43"/><text x="68" y="194" fill="#f4f1ea" font-size="14">Post a listing</text>`;
+    }
+    if (letter === "c") {
+      return `<rect x="24" y="56" width="592" height="250" fill="#fff"/>
+  <text x="48" y="100" fill="#1b3a2a" font-size="20">Contact</text>
+  <text x="48" y="140" fill="#1b3a2a" font-size="16">Write to a seller · Office hours · Map</text>
+  <text x="48" y="180" fill="#1b3a2a" font-size="16">hello@${escapeXml(slug(brandName))}.example</text>`;
+    }
+    return `<rect x="24" y="56" width="280" height="250" fill="#1b3a2a"/>
+  <rect x="320" y="56" width="296" height="250" fill="#e7efe8"/>
+  <text x="48" y="100" fill="#f4f1ea" font-size="18">Links</text>
+  <text x="344" y="100" fill="#1b3a2a" font-size="18">Posting help and contact</text>`;
+  }
+  if (sectionId === "listings" || sectionId === "search") {
+    if (letter === "a") {
+      return `<text x="28" y="72" fill="#1b3a2a" font-size="20">Filters</text>
+  <rect x="28" y="88" width="90" height="28" fill="#d7e4d8"/><rect x="128" y="88" width="90" height="28" fill="#d7e4d8"/><rect x="228" y="88" width="90" height="28" fill="#d7e4d8"/>
+  <rect x="28" y="136" width="180" height="150" fill="#c5d5c8"/><rect x="220" y="136" width="180" height="150" fill="#c5d5c8"/><rect x="412" y="136" width="180" height="150" fill="#c5d5c8"/>
+  <text x="40" y="160" fill="#1b3a2a" font-size="14">Dense listing cards</text>`;
+    }
+    if (letter === "b") {
+      return `<rect x="28" y="64" width="160" height="250" fill="#e7efe8"/>
+  <text x="44" y="96" fill="#1b3a2a" font-size="16">Region</text>
+  <text x="44" y="128" fill="#1b3a2a" font-size="16">Size</text>
+  <text x="44" y="160" fill="#1b3a2a" font-size="16">Price</text>
+  <rect x="212" y="64" width="380" height="110" fill="#c5d5c8"/><rect x="212" y="190" width="380" height="110" fill="#c5d5c8"/>
+  <text x="228" y="96" fill="#1b3a2a" font-size="14">Fewer, larger results</text>`;
+    }
+    if (letter === "c") {
+      return `<text x="28" y="72" fill="#1b3a2a" font-size="20">Results list</text>
+  <rect x="28" y="92" width="584" height="48" fill="#e7efe8"/><rect x="28" y="150" width="584" height="48" fill="#e7efe8"/><rect x="28" y="208" width="584" height="48" fill="#e7efe8"/>
+  <text x="44" y="122" fill="#1b3a2a" font-size="14">One listing per row</text>`;
+    }
+    return `<rect x="28" y="64" width="584" height="40" fill="#1b3a2a"/>
+  <text x="44" y="90" fill="#f4f1ea" font-size="14">Search listings</text>
+  <rect x="28" y="120" width="280" height="180" fill="#c5d5c8"/><rect x="324" y="120" width="288" height="84" fill="#e7efe8"/><rect x="324" y="216" width="288" height="84" fill="#e7efe8"/>`;
+  }
+  if (sectionId === "opening") {
+    if (letter === "a") {
+      return `<rect x="0" y="52" width="640" height="270" fill="#1b3a2a"/>
+  <text x="40" y="160" fill="#f4f1ea" font-family="Georgia, serif" font-size="32">${escapeXml(brandName)}</text>
+  <text x="40" y="200" fill="#d7e4d8" font-size="16">Full-screen picture. ${escapeXml(taste)}</text>`;
+    }
+    if (letter === "b") {
+      return `<rect x="24" y="64" width="280" height="230" fill="#e7efe8"/>
+  <rect x="320" y="64" width="296" height="230" fill="#c5d5c8"/>
+  <text x="44" y="120" fill="#1b3a2a" font-family="Georgia, serif" font-size="26">Words and coast</text>
+  <text x="44" y="160" fill="#1b3a2a" font-size="14">${escapeXml(brandName)}</text>`;
+    }
+    if (letter === "c") {
+      return `<rect x="24" y="64" width="592" height="140" fill="#d7e4d8"/>
+  <text x="44" y="240" fill="#1b3a2a" font-family="Georgia, serif" font-size="28">Bright and open</text>
+  <text x="44" y="276" fill="#1b3a2a" font-size="14">${escapeXml(taste)}</text>`;
+    }
+    return `<text x="40" y="160" fill="#1b3a2a" font-family="Georgia, serif" font-size="48">${escapeXml(brandName)}</text>
+  <text x="40" y="210" fill="#1b3a2a" font-size="18">Big type opening</text>`;
+  }
+  return `<rect x="24" y="64" width="592" height="230" fill="#e7efe8"/>
+  <text x="48" y="120" fill="#1b3a2a" font-family="Georgia, serif" font-size="26">${escapeXml(sectionId)}</text>
+  <text x="48" y="160" fill="#1b3a2a" font-size="16">${escapeXml(brandName)}</text>
+  <text x="48" y="196" fill="#1b3a2a" font-size="14">${escapeXml(taste)}</text>`;
 }
 
 function markLater(state: SectionFlowState, reason: string): SectionFlowState {

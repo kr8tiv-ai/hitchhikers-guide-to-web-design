@@ -137,7 +137,7 @@ export function dealTailored(
     if (!shown.includes(card.url)) shown.push(card.url);
   }
   return {
-    state: { ...state, round: state.round + 1, shown, picks: cards.map((card) => card.url) },
+    state: { ...state, round: state.round + 1, shown },
     cards,
   };
 }
@@ -154,7 +154,11 @@ export function skipTailored(state: TailoredState): TailoredState {
 
 export function continueTailored(state: TailoredState): TailoredState {
   const loved = state.reactions.filter((row) => row.reaction === "love").map((row) => row.url);
-  return { ...state, continued: true, picks: loved.length > 0 ? loved : state.picks };
+  return { ...state, continued: true, picks: loved };
+}
+
+export function rejectedTailored(state: TailoredState): string[] {
+  return state.reactions.filter((row) => row.reaction === "not-for-me").map((row) => row.url);
 }
 
 function queryFromAnswers(answers: readonly TailoredAnswer[], traits: readonly string[]): {

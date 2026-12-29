@@ -62,27 +62,55 @@ export function ownerHasLogo(answer: string): boolean {
   return /\b(?:i have a logo|uploaded a logo|logo file)\b/.test(text);
 }
 
-export function useUploadedLogo(projectDir: string, fileName: string): LogoState {
+export function useUploadedLogo(projectDir: string, fileName: string, bytes?: Buffer): LogoState {
+  if (bytes === undefined || bytes.length === 0) {
+    throw new Error("The uploaded logo file is empty.");
+  }
+  const ext = logoExtension(fileName);
+  if (ext === "") throw new Error("That logo file type is not allowed.");
+  const brand = path.join(projectDir, ".hitchhiker", "brand");
+  mkdirSync(brand, { recursive: true });
+  const assetId = `logo.${ext}`;
+  writeFileSync(path.join(brand, assetId), bytes);
+  if (ext === "svg") writeFileSync(path.join(projectDir, LOGO_KIT_REL), bytes);
   const state: LogoState = {
     ...emptyLogo(),
     hasLogo: true,
     uploaded: true,
-    pickedId: "upload",
+    pickedId: assetId,
     saved: true,
     options: [
       {
-        id: "upload",
+        id: assetId,
         letter: "A",
         title: "Uploaded logo",
-        caption: "Added",
-        svg: "",
+        caption: "Saved",
+        svg: ext === "svg" ? bytes.toString("utf8") : "",
       },
     ],
   };
   writeLogoIdeas(projectDir, state);
-  mkdirSync(path.join(projectDir, ".hitchhiker", "brand"), { recursive: true });
-  writeFileSync(path.join(projectDir, ".hitchhiker", "brand", "LOGO.txt"), `Added. ${fileName}\n`, "utf8");
+  writeFileSync(path.join(brand, "LOGO.txt"), `${assetId}\n`, "utf8");
+  writeFileSync(path.join(brand, "logo-asset.json"), `${JSON.stringify({ assetId, file: `.hitchhiker/brand/${assetId}` }, null, 2)}\n`, "utf8");
   return state;
+}
+
+export function savedLogoFile(projectDir: string): string | null {
+  const brand = path.join(projectDir, ".hitchhiker", "brand");
+  for (const name of ["logo.svg", "logo.png", "logo.jpg", "logo.jpeg", "logo.webp"]) {
+    const file = path.join(brand, name);
+    if (existsSync(file)) return file;
+  }
+  return null;
+}
+
+function logoExtension(fileName: string): string {
+  const leaf = fileName.split(/[/\\]/).pop() ?? "";
+  const dot = leaf.lastIndexOf(".");
+  if (dot <= 0) return "";
+  const ext = leaf.slice(dot + 1).toLowerCase();
+  if (ext === "jpeg") return "jpg";
+  return ["svg", "png", "jpg", "webp"].includes(ext) ? ext : "";
 }
 
 export function makeLogoIdeas(brandName: string, generation = 1, refineNote = ""): LogoOption[] {

@@ -185,6 +185,7 @@ export {
   TAILORED_REL,
   TAILORED_SIZE,
   continueTailored,
+  rejectedTailored,
   dealTailored,
   emptyTailored,
   galleryPreviewRel,
@@ -209,6 +210,43 @@ export {
   writeBriefHeading,
   writeFlowBuild,
 } from "./guide/flow-brief.ts";
+export {
+  APPROVED_INPUTS_REL,
+  APPROVED_PREVIEW_REL,
+  APPROVED_SUMMARY_REL,
+  approvedInputsDigest,
+  approvedRendererBlock,
+  compileApprovedBuildInputs,
+  readApprovedPreview,
+  readFlowBuildJob,
+  renderApprovedMarkdown,
+  renderApprovedPreview,
+  stableApprovedSerialize,
+  startApprovedFlowBuild,
+  writeApprovedBuildInputs,
+  writeFlowBuildJob,
+} from "./guide/approved-build-inputs.ts";
+export type {
+  AccountsSlot,
+  ApprovedBuildInputs,
+  ApprovedLogoInput,
+  ApprovedSectionInput,
+  FlowBuildJob,
+  MediaPlanSlot,
+} from "./guide/approved-build-inputs.ts";
+export { audienceRoutingFromAnswers, audienceRoutingSentence } from "./guide/audience-routing.ts";
+export type { AudienceEntry, AudienceRouting } from "./guide/audience-routing.ts";
+export {
+  applyAnswerCorrection,
+  inspectAnswerCorrection,
+  bumpProjectRevision,
+  finishPendingJob,
+  readPendingJobs,
+  readProjectRevision,
+  recordPendingJob,
+  rememberOwnerEdit,
+} from "./guide/answer-correction.ts";
+export type { CorrectionResult, PendingJob, ProjectRevision } from "./guide/answer-correction.ts";
 export type { FlowBuildInputs } from "./guide/flow-brief.ts";
 export {
   FLOW_CHOICES,
@@ -274,6 +312,7 @@ export {
   goBackSection,
   moreSectionOptions,
   pickSectionOption,
+  readyForBuild,
   readSectionFlow,
   sectionProgress,
   seedSectionsFromAnswers,
@@ -1248,6 +1287,7 @@ export {
   refineLogo,
   savePickedLogo,
   showMoreLogoIdeas,
+  savedLogoFile,
   startLogoIdeas,
   useUploadedLogo,
   writeLogoIdeas,

@@ -8,6 +8,7 @@ import {
   assumedLabel,
   clickToEditHint,
   currentTasteRound,
+  readyForBuild,
   sampleFontPairings,
   sectionProgress,
   tasteSummary,
@@ -103,7 +104,7 @@ export function renderTailoredGallery(
   return `<section id="hh-gallery" data-phase="picking" data-round="${state.round}">
   <p class="hh-kicker">Part 3 of 6 · Four sites picked for you · Round ${Math.max(state.round, 1)}</p>
   <h1 class="hh-headline">I picked these four sites from what you described.</h1>
-  <p>Mark each one Love or Not for me. Your reactions choose the next four. Skip if you would rather not.</p>
+  <p>These are curated examples. Mark each one Love or Not for me. Your reactions choose the next four. Skip if you would rather not.</p>
   ${assumed}
   <div class="hh-sites">${body}</div>
   <div class="hh-taste__more">
@@ -114,17 +115,24 @@ export function renderTailoredGallery(
 </section>`;
 }
 
-export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer: boolean): string {
+export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer: boolean, savedLogoHref = ""): string {
   const pairs = sampleFontPairings()
     .map((pair) => `<li>${escapeHtml(pair.sample)}</li>`)
     .join("");
   if (logo.uploaded) {
+    const art =
+      logo.options[0]?.svg !== undefined && logo.options[0].svg !== ""
+        ? `<div class="hh-logo__art">${logo.options[0].svg}</div>`
+        : savedLogoHref === ""
+          ? ""
+          : `<img class="hh-logo__saved" src="${escapeHtml(savedLogoHref)}" alt="Saved logo" />`;
     return `<section id="hh-logo" data-phase="added">
   <p class="hh-kicker">Part 4 of 6 · Brand and look</p>
-  <h1 class="hh-headline">Your logo is added</h1>
-  <p>Added. The branding kit uses this file.</p>
+  <h1 class="hh-headline">Your logo is saved</h1>
+  <p>The branding kit uses this file. Check it before you continue.</p>
+  ${art}
   <ul class="hh-fonts">${pairs}</ul>
-  <p><a class="hh-btn hh-btn--primary" href="/sections">Choose the sections of your site</a></p>
+  ${flowButton("logo", "save", "Use this logo", "hh-btn hh-btn--primary")}
 </section>`;
   }
   if (hasLogoAnswer && logo.options.length === 0) {
@@ -165,7 +173,7 @@ export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer
 </section>`;
 }
 
-export function renderSectionView(state: SectionFlowState, brandName: string): string {
+export function renderSectionView(state: SectionFlowState, brandName: string, buildError = "", jobId = ""): string {
   if (!state.designing) {
     const rows = state.sections
       .map((section) => {
@@ -209,12 +217,23 @@ export function renderSectionView(state: SectionFlowState, brandName: string): s
   ${flowButton("sections", "back", "Go back")}
 </section>`;
   }
-  const allPicked = state.sections.filter((section) => section.included).every((section) => state.picks.some((pick) => pick.sectionId === section.id));
-  if (allPicked && state.picks.length > 0 && !state.awaitingTransition && state.options.length === 0) {
+  if (readyForBuild(state)) {
+    const review = state.picks
+      .map((pick) => `<li data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">${escapeHtml(pick.title)}</li>`)
+      .join("");
+    const building = jobId === "" ? "" : `<p data-job="${escapeHtml(jobId)}">Building</p>`;
+    const error = buildError === "" ? "" : `<p class="hh-error">${escapeHtml(buildError)}</p>${flowButton("sections", "build", "Retry", "hh-btn hh-btn--primary")}`;
+    const build = jobId === "" && buildError === "" ? flowButton("sections", "build", "Build the site", "hh-btn hh-btn--primary") : "";
+    const preview = jobId === "" ? "" : `<p><a class="hh-btn" href="/approved-preview">Open the preview</a></p>`;
     return `<section id="hh-sections" data-phase="ready">
   <h1 class="hh-headline">Every chosen section has a design</h1>
   <p>${escapeHtml(clickToEditHint())}</p>
-  ${flowButton("sections", "build", "Build the site", "hh-btn hh-btn--primary")}
+  <ul class="hh-picked">${review}</ul>
+  ${building}
+  ${error}
+  ${build}
+  ${preview}
+  ${flowButton("sections", "back", "Go back")}
 </section>`;
   }
   const options = state.options
@@ -232,7 +251,7 @@ export function renderSectionView(state: SectionFlowState, brandName: string): s
   return `<section id="hh-sections" data-phase="design">
   <p class="hh-kicker">Section ${progress.current} of ${progress.total} · ${escapeHtml(progress.title)}</p>
   <h1 class="hh-headline">Here are four designs for your ${escapeHtml(progress.title.toLowerCase())} section.</h1>
-  <p>Each one uses your logo, your taste and your photos. Pick one, or ask for changes.</p>
+  <p>Each one uses your logo, your taste and your photos. These are wireframes until a real preview exists. Pick one, or ask for changes.</p>
   <p class="hh-edit-hint">${escapeHtml(clickToEditHint())}</p>
   <div class="hh-designs">${options}</div>
   <div class="hh-taste__more">

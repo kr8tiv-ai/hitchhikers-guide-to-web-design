@@ -25,7 +25,7 @@ const NEW_GOAL = "Help a visitor book a private tour.";
 
 const EXPECTED_SOURCES: Record<BriefKey, readonly string[]> = {
   goal: ["Q-02", "Q-08", "DP-2.1"],
-  visitor: ["Q-05", "DP-2.6"],
+  visitor: ["Q-05", "Q-05a", "DP-2.6"],
   action: ["Q-06", "Q-06a", "DP-2.2"],
   offer: ["Q-03", "Q-03a", "DP-2.7"],
   vibe: ["Q-15", "Q-16", "Q-14", "DP-5.3"],

@@ -40,11 +40,15 @@ test("an uploaded logo skips generation", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-logo-up-"));
   try {
     assert.equal(ownerHasLogo("I have a logo"), true);
-    const state = useUploadedLogo(dir, "mark.svg");
+    const bytes = Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Farm mark</text></svg>");
+    const state = useUploadedLogo(dir, "mark.svg", bytes);
     assert.equal(state.uploaded, true);
     assert.equal(state.saved, true);
+    assert.equal(state.pickedId, "logo.svg");
+    const saved = readFileSync(path.join(dir, ".hitchhiker", "brand", "logo.svg"));
+    assert.equal(saved.equals(bytes), true);
     const note = readFileSync(path.join(dir, ".hitchhiker", "brand", "LOGO.txt"), "utf8");
-    assert.match(note, /Added/);
+    assert.match(note, /logo\.svg/);
   } finally {
     removeTempDir(dir);
   }

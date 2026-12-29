@@ -34,7 +34,18 @@ export function writeBriefHeading(projectDir: string, heading: string, value: st
 }
 
 export function applyFlowChoice(projectDir: string, choiceId: string, value: string): string {
+  if (choiceId === "gallery-more" || choiceId === "section-more" || choiceId === "logo-more") {
+    writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
+    return readSiteBrief(projectDir) ?? "";
+  }
   const heading = headingFor(choiceId);
+  if (heading === "skip-write") {
+    writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
+    return readSiteBrief(projectDir) ?? "";
+  }
+  if (heading === null) {
+    throw new Error(`Unsupported flow action: ${choiceId}`);
+  }
   const brief = writeBriefHeading(projectDir, heading, value);
   writeFlowBuild(projectDir, flowValuesForBuild(projectDir));
   return brief;
@@ -55,11 +66,22 @@ export function writeFlowBuild(projectDir: string, inputs: FlowBuildInputs): voi
   writeFileSync(path.join(projectDir, FLOW_BUILD_REL), `${JSON.stringify(inputs, null, 2)}\n`, "utf8");
 }
 
-function headingFor(choiceId: string): string {
+function headingFor(choiceId: string): string | null {
   if (choiceId.startsWith("taste-")) return HEADINGS.vibe ?? "Vibe";
-  if (choiceId.startsWith("gallery-")) return HEADINGS.references ?? "References";
+  if (choiceId === "gallery-love" || choiceId === "gallery-continue") return HEADINGS.references ?? "References";
+  if (choiceId === "gallery-not-for-me" || choiceId === "gallery-skip") return HEADINGS.references ?? "References";
   if (choiceId.startsWith("logo-")) return HEADINGS.logo ?? "Logo";
-  return HEADINGS.pages ?? "Pages";
+  if (
+    choiceId === "section-toggle" ||
+    choiceId === "section-add" ||
+    choiceId === "section-pick" ||
+    choiceId === "section-change" ||
+    choiceId === "transition-pick" ||
+    choiceId === "transition-everywhere"
+  ) {
+    return "skip-write";
+  }
+  return null;
 }
 
 function replaceHeading(markdown: string, heading: string, value: string): string {

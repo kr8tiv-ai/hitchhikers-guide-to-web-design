@@ -71,6 +71,11 @@ async function openDesk(
   prepare?: (projectDir: string) => Promise<void>,
 ): Promise<{ url: string; projectDir: string; errors: string[]; stop: () => Promise<void> }> {
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-gallery-walk-"));
+  await mkdir(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  await writeFile(
+    path.join(projectDir, ".hitchhiker", "flow.json"),
+    JSON.stringify({ phase: "taste", approved: ["connect", "project", "taste"], stale: [], assumed: [], chatStep: "taste" }),
+  );
   if (prepare !== undefined) await prepare(projectDir);
   const serverFile = path.resolve(here, "../src/server/server.ts");
   const env: NodeJS.ProcessEnv = {

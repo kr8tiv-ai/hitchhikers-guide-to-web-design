@@ -176,11 +176,10 @@ function reconcileDraft(projectDir: string, draft: SiteBrief): SiteBrief {
     if (superseded.length === 0) continue;
     const live = recordedField(key, facts).text.trim();
     const field = next[key];
-    const stale = superseded.some((row) => {
-      const old = row.text.trim();
-      return old !== "" && field.includes(old) && (live === "" || !field.includes(live));
-    });
+    const sourceIds = recordedField(key, facts).sourceIds;
+    const stale = superseded.some((row) => sourceIds.includes(row.questionId) || ids.has(row.questionId));
     if (!stale || live === "") continue;
+    if (field === live) continue;
     next[key] = live;
     changed = true;
   }

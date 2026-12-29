@@ -56,8 +56,22 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await page.getByRole("button", { name: "Pick" }).first().click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "transition");
     await expect(page.getByRole("button", { name: "Gentle fade" })).toBeVisible();
-    await page.getByRole("button", { name: "Gentle fade" }).click();
-    await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
+    await page.getByRole("button", { name: "Use this transition everywhere" }).click();
+    for (let step = 0; step < 12; step += 1) {
+      const phase = await page.locator("#hh-sections").getAttribute("data-phase");
+      if (phase === "ready") break;
+      await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
+      await page.getByRole("button", { name: "Pick" }).first().click();
+    }
+    await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
+    await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
+    await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
+    await page.getByRole("button", { name: "Build the site" }).click();
+    await expect(page.getByText("Building")).toBeVisible();
+    await page.getByRole("link", { name: "Open the preview" }).click();
+    await expect(page.locator("[data-hero='1']")).toBeVisible();
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

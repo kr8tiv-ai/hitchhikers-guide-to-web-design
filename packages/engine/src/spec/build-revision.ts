@@ -24,6 +24,7 @@ import {
   seamApprovalHolds,
 } from "./scene-blueprints.ts";
 import { readSectionLineup } from "./section-lineup.ts";
+import { compileApprovedBuildInputs, stableApprovedSerialize } from "../guide/approved-build-inputs.ts";
 import { visualTargetOf } from "./site-prompts.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import { readVisualIdentity } from "./visual-identity.ts";
@@ -242,6 +243,7 @@ export function approvedRevisionDigest(projectDir: string): string {
     fileContentHash(projectDir, "DESIGN.md"),
     fileContentHash(projectDir, ".hitchhiker/research/STACK-DECISION.md"),
     fileContentHash(projectDir, ".hitchhiker/SITE-BRIEF.md"),
+    stableApprovedSerialize(compileApprovedBuildInputs(projectDir)),
   ]);
 }
 

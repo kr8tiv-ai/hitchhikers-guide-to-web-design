@@ -53,7 +53,7 @@ function statesDifference(text: string): boolean {
 }
 
 function namesSuccess(text: string): boolean {
-  return /\b(?:success|inquir|listing|proud|share|understand|booking|sale|signup|sign up)\b/i.test(text);
+  return /\b(?:success|inquir(?:y|ies)|proud|understand the offer|what would make)\b/i.test(text);
 }
 
 function namesFeatures(text: string): boolean {
@@ -175,7 +175,7 @@ export function coveredByEarlier(question: Question, answers: readonly AdaptiveA
   const id = question.id;
   if (id === "Q-03") return statesDifference(textOf(answers, "Q-02"));
   if (id === "Q-05") return namesAudience(textOf(answers, "Q-02"));
-  if (id === "Q-08") return namesSuccess(textOf(answers, "Q-06")) || namesSuccess(textOf(answers, "Q-07"));
+  if (id === "Q-08") return false;
   if (id === "Q-13") return uploadedContent(textOf(answers, "Q-04"));
   if (id === "Q-14") return clearStyle(answers);
   if (id === "Q-15") return clearStyle(answers) && textOf(answers, "Q-03") !== "";
@@ -197,6 +197,12 @@ export function confirmAskFor(question: Question, answers: readonly AdaptiveAnsw
   }
   if (question.id === "Q-23" && uploadedText(textOf(answers, "Q-13"))) {
     return "You already added the text. Keep that, or change it?";
+  }
+  if (question.id === "Q-08") {
+    const action = textOf(answers, "Q-06") || textOf(answers, "Q-07");
+    if (action !== "" && !namesSuccess(action)) {
+      return `The visit asks people to ${short(action)}. What would make this site a success for you?`;
+    }
   }
   return null;
 }

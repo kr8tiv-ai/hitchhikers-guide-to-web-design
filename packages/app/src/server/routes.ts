@@ -33,9 +33,7 @@ import {
   syncAnswer,
   interviewSummary,
   suggestedButtons,
-  markDependentsForReview,
   readAnswerReview,
-  deterministicBrief,
   renderSiteBrief,
   loadSessionState,
   applyGalleryWalk,
@@ -228,6 +226,8 @@ import {
   openSections,
   openTailoredGallery,
   openTaste,
+  sendApprovedPreview,
+  sendSavedBrandLogo,
   sendPreview,
   sendSectionImage,
 } from "../flow/flow-desk.ts";
@@ -344,6 +344,8 @@ export type TurnHandler = (input: {
   text?: string;
   /** Pick on the spot. The stored status stays SUGGESTED. */
   assumed?: boolean;
+  baseRevision?: string;
+  confirmOwnerReplace?: boolean;
 }) => Promise<{ next: unknown; events: unknown[]; live?: LiveOverlay }>;
 
 export interface DeskProgress {
@@ -930,7 +932,11 @@ function createLiveTurn(
       if (current === null || current.id !== input.questionId) {
         // A previous answer posts to the same /api/answer path. Same text stays
         // "already saved". A different text replaces that record in place.
-        if (await editStoredAnswer(projectDir, input)) {
+        const edited = await editStoredAnswer(projectDir, input);
+        if (edited === "conflict" || edited === "confirm") {
+          throw new InterviewError("command", edited === "conflict" ? "This project changed in another tab. Reload and try again." : "This change would replace a direct owner edit. Confirm to continue.");
+        }
+        if (edited === true) {
           await reload();
           const next = getInterview().next();
           return {
@@ -1833,6 +1839,8 @@ async function runDeskTurn(
   questionId: string,
   text: string | undefined,
   assumed: boolean,
+  baseRevision?: string,
+  confirmOwnerReplace?: boolean,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
   // A draft save holds the same lock for a file write. Wait it out, then answer.
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -1843,6 +1851,8 @@ async function runDeskTurn(
           questionId,
           ...(text === undefined ? {} : { text }),
           ...(assumed ? { assumed: true } : {}),
+          ...(baseRevision === undefined ? {} : { baseRevision }),
+          ...(confirmOwnerReplace === true ? { confirmOwnerReplace: true } : {}),
         }),
       );
       const after = view().question;
@@ -1919,7 +1929,18 @@ async function handleTurn(
   }
   const key = `${kind}\u0000${parsed.questionId}\u0000${text ?? ""}\u0000${parsed.assumed === true ? "1" : "0"}`;
   const job = guideJobsFor(projectDir).start(key, () =>
-    runDeskTurn(turn, view, hub, projectDir, kind, parsed.questionId, text, parsed.assumed === true),
+    runDeskTurn(
+      turn,
+      view,
+      hub,
+      projectDir,
+      kind,
+      parsed.questionId,
+      text,
+      parsed.assumed === true,
+      parsed.baseRevision,
+      parsed.confirmOwnerReplace === true,
+    ),
   );
   sendJson(req, res, 200, { jobId: job.id, status: "running" });
 }
@@ -3450,6 +3471,14 @@ async function handleGet(
   }
   if (pathname.startsWith("/section-design/")) {
     sendSectionImage(res, pathname.slice("/section-design/".length), projectDir);
+    return;
+  }
+  if (pathname === "/approved-preview" || pathname === "/approved-preview/") {
+    sendApprovedPreview(res, projectDir);
+    return;
+  }
+  if (pathname === "/saved-logo") {
+    sendSavedBrandLogo(res, projectDir);
     return;
   }
   if (pathname === "/taste") {
@@ -6402,7 +6431,14 @@ function normalizePath(url: string): string | null {
 function parseTurnBody(
   raw: string,
   kind: "answer" | "suggest" | "skip",
-): { questionId: string; text?: string; assumed?: boolean; attachments?: unknown[] } | { error: string } {
+): {
+  questionId: string;
+  text?: string;
+  assumed?: boolean;
+  attachments?: unknown[];
+  baseRevision?: string;
+  confirmOwnerReplace?: boolean;
+} | { error: string } {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -6427,12 +6463,21 @@ function parseTurnBody(
   if (kind === "answer" && typeof text !== "string" && !Array.isArray(attachments)) {
     return { error: "Write an answer or skip." };
   }
-  const body: { questionId: string; text?: string; assumed?: boolean; attachments?: unknown[] } = {
+  const body: {
+    questionId: string;
+    text?: string;
+    assumed?: boolean;
+    attachments?: unknown[];
+    baseRevision?: string;
+    confirmOwnerReplace?: boolean;
+  } = {
     questionId,
   };
   if (typeof text === "string") body.text = text;
   if (Array.isArray(attachments)) body.attachments = attachments;
   if (kind === "answer" && value.assumed === true) body.assumed = true;
+  if (typeof value.baseRevision === "string") body.baseRevision = value.baseRevision;
+  if (value.confirmOwnerReplace === true) body.confirmOwnerReplace = true;
   return body;
 }
 
@@ -6546,8 +6591,15 @@ function latestStoredValue(projectDir: string, questionId: string): string | nul
  */
 async function editStoredAnswer(
   projectDir: string,
-  input: { kind: "answer" | "suggest" | "skip"; questionId: string; text?: string; assumed?: boolean },
-): Promise<boolean> {
+  input: {
+    kind: "answer" | "suggest" | "skip";
+    questionId: string;
+    text?: string;
+    assumed?: boolean;
+    baseRevision?: string;
+    confirmOwnerReplace?: boolean;
+  },
+): Promise<boolean | "conflict" | "confirm"> {
   if (input.kind !== "answer" || typeof input.text !== "string") return false;
   const latest = latestStoredValue(projectDir, input.questionId);
   if (latest === null || latest === input.text) return false;
@@ -6557,6 +6609,14 @@ async function editStoredAnswer(
       "An empty answer is not stored. Skip to keep the assumption.",
     );
   }
+  const { applyAnswerCorrection, inspectAnswerCorrection } = await import("@hitchhiker/engine");
+  const preview = inspectAnswerCorrection(projectDir, {
+    questionId: input.questionId,
+    ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
+    ...(input.confirmOwnerReplace === true ? { confirmOwnerReplace: true } : {}),
+  });
+  if (preview.conflict) return "conflict";
+  if (preview.needsConfirm) return "confirm";
   await reviseStoredAnswer(projectDir, input.questionId, input.text, input.assumed === true);
   await syncAnswer(projectDir, {
     questionId: input.questionId,
@@ -6565,12 +6625,12 @@ async function editStoredAnswer(
     moveCursor: false,
     summarize: false,
   });
-  markDependentsForReview(projectDir, input.questionId, input.text);
-  const briefFile = path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md");
-  if (existsSync(briefFile)) {
-    const brief = deterministicBrief(loadFacts(projectDir), "en");
-    await writeFile(briefFile, renderSiteBrief(brief), "utf8");
-  }
+  const saved = applyAnswerCorrection(projectDir, {
+    questionId: input.questionId,
+    text: input.text,
+    confirmOwnerReplace: true,
+  });
+  if (!saved.ok) return false;
   return true;
 }
 
