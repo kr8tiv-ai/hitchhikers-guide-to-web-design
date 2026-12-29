@@ -58,6 +58,14 @@ test("the shipped pack passes", () => {
   assert.deepEqual(issues, []);
 });
 
+test("a blank preview is rejected", () => {
+  const pack = JSON.parse(readFileSync(DEFAULT_PACK, "utf8")) as Array<Record<string, unknown>>;
+  const first = pack[0];
+  assert.ok(first);
+  const issues = validateGallery([{ ...first, id: "missing-preview-row" }, ...pack.slice(1)], { totals: true, now: NOW });
+  named(issues, "missing-preview-row", "preview");
+});
+
 test("id must be a unique kebab slug", () => {
   named(issuesOf([entry({ id: "Bad Row" })]), "Bad Row", "id");
   named(issuesOf([entry(), entry({ url: "https://example.com/other" })]), "sample-row", "id");
@@ -266,9 +274,9 @@ test("pack totals require 120 rows, 12 families, and the verified cap", () => {
       }),
     );
   }
-  assert.deepEqual(validateGallery(rows, { now: NOW }), []);
+  assert.deepEqual(validateGallery(rows, { now: NOW, previews: false }), []);
   const short = rows.slice(0, 119);
-  assert.ok(validateGallery(short, { now: NOW }).some((issue) => issue.startsWith("pack:")));
+  assert.ok(validateGallery(short, { now: NOW, previews: false }).some((issue) => issue.startsWith("pack:")));
   let brutalist = 0;
   const starved = rows.map((row) => {
     if (row.family !== "brutalist") return row;
@@ -276,15 +284,15 @@ test("pack totals require 120 rows, 12 families, and the verified cap", () => {
     if (brutalist <= 5) return row;
     return { ...row, family: "editorial", styleWorld: "editorial" };
   });
-  assert.ok(validateGallery(starved, { now: NOW }).some((issue) => issue.includes("brutalist")));
+  assert.ok(validateGallery(starved, { now: NOW, previews: false }).some((issue) => issue.includes("brutalist")));
   const heavy = rows.map((row, index) =>
     index < 40 ? { ...row, family: "editorial", styleWorld: "editorial" } : row,
   );
-  assert.ok(validateGallery(heavy, { now: NOW }).some((issue) => issue.includes("25 percent")));
+  assert.ok(validateGallery(heavy, { now: NOW, previews: false }).some((issue) => issue.includes("25 percent")));
   const closed = rows.map((row, index) =>
     index < 20
       ? { ...row, verified: false, verificationNote: "The page did not open." }
       : row,
   );
-  assert.ok(validateGallery(closed, { now: NOW }).some((issue) => issue.includes("10 percent")));
+  assert.ok(validateGallery(closed, { now: NOW, previews: false }).some((issue) => issue.includes("10 percent")));
 });

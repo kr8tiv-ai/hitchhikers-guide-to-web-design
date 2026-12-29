@@ -11,6 +11,7 @@ import { deflateSync } from "node:zlib";
 import {
   failLogoImagine,
   failSectionImagine,
+  failTransitionImagine,
   logoIdeasPending,
   packagedModule,
   readLogoIdeas,
@@ -114,14 +115,58 @@ async function runFlowImagine(projectDir: string): Promise<void> {
       await drawTransitionClips(projectDir, provider, (prompt) => {
         calls.push({ projectDir: path.resolve(projectDir), kind: "transition", prompt });
       });
-    } catch {
-      // The animated preview still runs when a clip cannot be drawn.
+    } catch (error: unknown) {
+      const message = imagineErrorMessage(error);
+      failTransitionImagine(projectDir, message);
     }
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Grok Imagine could not draw this step.";
+    const message = imagineErrorMessage(error);
     if (logoIdeasPending(readLogoIdeas(projectDir))) failLogoImagine(projectDir, message);
     if (sectionDesignPending(readSectionFlow(projectDir))) failSectionImagine(projectDir, message);
   }
+}
+
+function imagineErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : "Grok Imagine could not draw this step.";
+  if (/zero data retention|\/privacy|privacy mode/i.test(raw)) {
+    return "Video is unavailable while Grok privacy mode or zero data retention is on. Turn off privacy mode in Grok, or set up the storage bucket Grok describes.";
+  }
+  return raw;
+}
+
+const DRAW_LIMIT = 4;
+const saveLocks = new Map<string, Promise<void>>();
+
+async function withSaveLock(projectDir: string, work: () => void): Promise<void> {
+  const key = path.resolve(projectDir);
+  const previous = saveLocks.get(key) ?? Promise.resolve();
+  let release: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  saveLocks.set(
+    key,
+    previous.then(() => current),
+  );
+  await previous;
+  try {
+    work();
+  } finally {
+    release();
+  }
+}
+
+async function mapLimit<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      const item = items[index];
+      if (item !== undefined) await work(item);
+    }
+  });
+  await Promise.all(workers);
 }
 
 async function providerFor(projectDir: string): Promise<FlowImagineProvider> {
@@ -162,8 +207,8 @@ async function providerFor(projectDir: string): Promise<FlowImagineProvider> {
 
 async function drawLogos(projectDir: string, provider: FlowImagineProvider): Promise<void> {
   const state = readLogoIdeas(projectDir);
-  for (const option of state.options) {
-    if (option.status !== "loading" || option.prompt === "") continue;
+  const pending = state.options.filter((option) => option.status === "loading" && option.prompt !== "");
+  await mapLimit(pending, DRAW_LIMIT, async (option) => {
     calls.push({ projectDir: path.resolve(projectDir), kind: "logo", prompt: option.prompt });
     const images = await provider.generateImage({
       model: "grok-imagine-image-2.0",
@@ -173,14 +218,16 @@ async function drawLogos(projectDir: string, provider: FlowImagineProvider): Pro
     });
     const b64 = images[0]?.b64 ?? "";
     if (b64 === "") throw new Error("Grok Imagine returned no logo picture.");
-    recordImagineLogo(projectDir, option.id, Buffer.from(b64, "base64"), "png");
-  }
+    await withSaveLock(projectDir, () => {
+      recordImagineLogo(projectDir, option.id, Buffer.from(b64, "base64"), "png");
+    });
+  });
 }
 
 async function drawSections(projectDir: string, provider: FlowImagineProvider): Promise<void> {
   const state = readSectionFlow(projectDir);
-  for (const option of state.options) {
-    if (option.status !== "loading" || option.prompt === "") continue;
+  const pending = state.options.filter((option) => option.status === "loading" && option.prompt !== "");
+  await mapLimit(pending, DRAW_LIMIT, async (option) => {
     calls.push({ projectDir: path.resolve(projectDir), kind: "section", prompt: option.prompt });
     const images = await provider.generateImage({
       model: "grok-imagine-image-2.0",
@@ -190,8 +237,10 @@ async function drawSections(projectDir: string, provider: FlowImagineProvider): 
     });
     const b64 = images[0]?.b64 ?? "";
     if (b64 === "") throw new Error("Grok Imagine returned no section picture.");
-    recordSectionImage(projectDir, option.id, Buffer.from(b64, "base64"), "png");
-  }
+    await withSaveLock(projectDir, () => {
+      recordSectionImage(projectDir, option.id, Buffer.from(b64, "base64"), "png");
+    });
+  });
 }
 
 function stubProvider(_projectDir: string): FlowImagineProvider {

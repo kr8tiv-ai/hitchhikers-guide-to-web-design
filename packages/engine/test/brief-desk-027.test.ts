@@ -65,11 +65,11 @@ function asThink(
 test("brief-draft stays on grok-4.7-build-fast at the chosen effort", () => {
   const planned = planInterview({ task: "brief-draft", effort: "medium" }, defaultConfig());
   assert.equal(planned.model, "grok-4.7-build-fast");
-  assert.equal(planned.effort, "xhigh");
+  assert.equal(planned.effort, "medium");
   assert.equal(planned.interview, true);
   const revise = planInterview({ task: "brief-revise" }, defaultConfig());
   assert.equal(revise.model, "grok-4.7-build-fast");
-  assert.equal(revise.effort, "xhigh");
+  assert.equal(revise.effort, "medium");
 });
 
 test("draftSiteBrief calls briefLoop with the context packet and does not draft twice", async () => {

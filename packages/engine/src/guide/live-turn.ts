@@ -56,7 +56,7 @@ import {
 } from "./suggest.ts";
 import { detectLanguage, validateGuideMessage } from "./validators.ts";
 import { type AnswerProgressStage, isAnswerProgressStage } from "./guide-progress.ts";
-import { INTERVIEW_EFFORT_DEFAULT, INTERVIEW_MODEL } from "./interview-call.ts";
+import { INTERVIEW_CALL_EFFORT, INTERVIEW_MODEL } from "./interview-call.ts";
 
 /**
  * One live interview turn.
@@ -200,7 +200,7 @@ async function writeStage(projectDir: string, stage: string, durationMs: number)
       stage,
       durationMs,
       model: INTERVIEW_MODEL,
-      effort: INTERVIEW_EFFORT_DEFAULT,
+      effort: INTERVIEW_CALL_EFFORT,
     });
     await appendFile(path.join(dir, "ai.ndjson"), `${line}\n`, "utf8");
   } catch {
@@ -709,7 +709,8 @@ async function askGuide(
 
 function fallback(next: Question | null): { message: string; calm: boolean } {
   if (next === null) return { message: CLOSE_MESSAGE, calm: false };
-  return { message: CALM_MESSAGE, calm: true };
+  // A failed helper still asks the tree question. The quiet line is not shown.
+  return { message: next.ask, calm: true };
 }
 
 async function pullMessage(s: GuideSession, prompt: string, deps: GuideTurnDeps): Promise<string> {

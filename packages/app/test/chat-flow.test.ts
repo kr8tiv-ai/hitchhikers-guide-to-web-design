@@ -113,6 +113,17 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
     const option = /name="value" value="([^"]+)"/.exec(designs.body)?.[1];
     assert.ok(option);
     await post(handle.port, "/flow/sections", token, "pick", option);
+    for (let step = 0; step < 12; step += 1) {
+      await get(handle.port, "/");
+      await awaitFlowImagine(dir);
+      const page = await get(handle.port, "/");
+      if (page.body.includes("Gentle fade") || page.body.includes('data-phase="ready"')) break;
+      assert.equal(page.body.includes("Gentle fade"), false);
+      const next = /name="action" value="pick"[\s\S]*?name="value" value="([^"]+)"/.exec(page.body)?.[1]
+        ?? /name="value" value="([^"]+)"/.exec(page.body)?.[1];
+      assert.ok(next);
+      await post(handle.port, "/flow/sections", token, "pick", next);
+    }
     const transition = await get(handle.port, "/");
     assert.match(transition.body, /Gentle fade/);
     await post(handle.port, "/flow/sections", token, "everywhere", "gentle-fade");

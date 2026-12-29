@@ -2,7 +2,7 @@
  * Check the curated gallery pack. Prints every problem and exits non-zero.
  * `--online` does one polite request per URL and is never used by tests.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { USER_AGENT, allowed } from "@hitchhiker/crawler";
@@ -75,10 +75,15 @@ export interface ValidateOptions {
   now?: Date;
   /** When false, skip the pack-size totals. Field rules still run. */
   totals?: boolean;
+  /** When false, skip the preview file check. Defaults to the totals flag. */
+  previews?: boolean;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PACK = path.resolve(here, "..", "galleries", "curated.json");
+export const PREVIEW_DIR = path.resolve(here, "..", "galleries", "previews");
+/** A preview under this size is blank or still on a preloader. */
+export const PREVIEW_MIN_BYTES = 10_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -350,6 +355,9 @@ export function validateGallery(value: unknown, options: ValidateOptions = {}): 
     }
   }
 
+  if (options.previews ?? options.totals !== false) {
+    issues.push(...previewIssues(value));
+  }
   if (options.totals === false) return issues;
   const total = value.length;
   if (total < 120) issues.push(`pack: has ${total} rows, and needs at least 120.`);
@@ -363,6 +371,25 @@ export function validateGallery(value: unknown, options: ValidateOptions = {}): 
   if (verifiedCount < 100) issues.push(`pack: has ${verifiedCount} verified rows, and needs at least 100.`);
   if (total > 0 && unverifiedCount / total > 0.1) {
     issues.push(`pack: unverified rows are over 10 percent.`);
+  }
+  return issues;
+}
+
+function previewIssues(value: unknown[]): string[] {
+  const issues: string[] = [];
+  for (const raw of value) {
+    if (!isRecord(raw)) continue;
+    const id = text(raw.id);
+    if (id === null) continue;
+    const file = path.join(PREVIEW_DIR, `${id}.jpg`);
+    if (!existsSync(file)) {
+      issues.push(problem(id, "preview", "is missing."));
+      continue;
+    }
+    const size = statSync(file).size;
+    if (size < PREVIEW_MIN_BYTES) {
+      issues.push(problem(id, "preview", "is blank or still on a preloader."));
+    }
   }
   return issues;
 }

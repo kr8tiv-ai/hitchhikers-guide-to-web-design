@@ -265,7 +265,7 @@ test("a font pairing is saved and taste cards do not call a still a video", asyn
 
 test("transition video uses both neighbouring designs and the chosen transition", async () => {
   const dir = projectWithBrief();
-  const videos: Array<{ image?: string; lastFrame?: string; prompt: string }> = [];
+  const videos: Array<{ image?: string; lastFrame?: string; referenceImages?: readonly string[]; seconds?: number; prompt: string }> = [];
   try {
     approveThroughBrand(dir);
     setFlowImagineProvider(dir, {
@@ -273,7 +273,7 @@ test("transition video uses both neighbouring designs and the chosen transition"
         return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
       },
       async startVideo(req) {
-        videos.push({ prompt: req.prompt, image: req.image, lastFrame: req.lastFrame });
+        videos.push({ prompt: req.prompt, image: req.image, lastFrame: req.lastFrame, referenceImages: req.referenceImages, seconds: req.seconds });
         return { id: "clip" };
       },
       async pollVideo() {
@@ -294,27 +294,29 @@ test("transition video uses both neighbouring designs and the chosen transition"
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
     pickSectionOption(dir, opening.options[0]?.id ?? "");
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
+    let guard = 0;
+    while (!readSectionFlow(dir).awaitingTransition && guard < 20) {
+      beginSectionDesign(dir, "Sunrise Bakery", "Warm and plain", {
+        brandName: "Sunrise Bakery",
+        business: "Sourdough bread for offices",
+        taste: "Warm and plain",
+        logo: "",
+        photos: "",
+        earlier: "Opening",
+        changeNote: "",
+      });
+      scheduleFlowImagine(dir);
+      await awaitFlowImagine(dir);
+      pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
+      guard += 1;
+    }
     chooseTransition(dir, "slide-up", true);
-    beginSectionDesign(dir, "Sunrise Bakery", "Warm and plain", {
-      brandName: "Sunrise Bakery",
-      business: "Sourdough bread for offices",
-      taste: "Warm and plain",
-      logo: "",
-      photos: "",
-      earlier: "Opening",
-      changeNote: "",
-    });
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
-    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
     clearFlowImagineCalls();
     videos.length = 0;
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
     assert.equal(readSectionFlow(dir).seams.every((seam) => seam.transition === "slide-up"), true);
-    assert.equal(videos.some((video) => video.image !== undefined && video.lastFrame !== undefined && video.prompt.includes("slide-up")), true);
+    assert.equal(videos.some((video) => (video.referenceImages?.length ?? 0) === 2 && video.seconds === 6 && video.prompt.includes("slide-up")), true);
     assert.equal(flowImagineCalls().some((call) => call.kind === "transition"), true);
   } finally {
     setFlowImagineProvider(dir, null);

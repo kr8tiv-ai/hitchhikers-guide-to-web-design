@@ -1,7 +1,7 @@
 /**
- * First-time Grok Imagine video: transition clips use both neighbouring
- * section pictures, retry without a last frame when the provider cannot pin
- * one, and redraw after the next section is picked. Imagine stays stubbed.
+ * First-time Grok Imagine video: all included sections are designed first,
+ * then transition clips use both neighbouring pictures through reference_to_video.
+ * "No transition" needs no video. Imagine stays stubbed.
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -53,55 +53,56 @@ const DESIGN = {
 
 interface VideoCall {
   prompt: string;
+  seconds?: number;
+  referenceImages?: readonly string[];
   image?: string;
   lastFrame?: string;
 }
 
-test("transition clips pin both neighbouring pictures once they exist", async () => {
+test("transition clips use both neighbouring pictures after every section is picked", async () => {
   const dir = projectDir();
   const videos: VideoCall[] = [];
   try {
     installVideoStub(dir, videos);
-    await drawOpening(dir);
-    const opening = readSectionFlow(dir);
-    pickSectionOption(dir, opening.options[0]?.id ?? "");
+    await designAndPickAll(dir);
+    const waiting = readSectionFlow(dir);
+    assert.equal(waiting.awaitingTransition, true);
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
-    const startOnly = videos.filter((video) => video.prompt.includes("Motion:"));
-    assert.equal(startOnly.length > 0, true);
+    const drawn = videos.filter((video) => video.prompt.includes("Motion:"));
+    assert.equal(drawn.length > 0, true);
     assert.equal(
-      startOnly.every((video) => video.image !== undefined && video.lastFrame === undefined),
+      drawn.every((video) => (video.referenceImages?.length ?? 0) === 2 && video.seconds === 6),
       true,
     );
-    const fromImage = pickedImage(dir, "opening");
-    assert.equal(startOnly.every((video) => sameImage(dir, video.image, fromImage)), true);
+    assert.equal(drawn.every((video) => video.lastFrame === undefined), true);
+    const fromImage = pickedImage(dir, waiting.sections.filter((section) => section.included)[0]?.id ?? "opening");
+    const toId = waiting.sections.filter((section) => section.included)[1]?.id ?? "";
+    const toImage = pickedImage(dir, toId);
+    assert.equal(
+      drawn.some(
+        (video) =>
+          sameImage(dir, video.referenceImages?.[0], fromImage) && sameImage(dir, video.referenceImages?.[1], toImage),
+      ),
+      true,
+    );
 
     chooseTransition(dir, "slide-up", true);
-    await designAndPickRest(dir);
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
     const state = readSectionFlow(dir);
     assert.equal(state.seams.length > 0, true);
     assert.equal(state.seams.every((seam) => seam.transition === "slide-up"), true);
-    assert.equal(state.useEverywhere, "slide-up");
-
-    const paired = videos.filter(
-      (video) => video.image !== undefined && video.lastFrame !== undefined && video.prompt.includes("slide-up"),
-    );
-    assert.equal(paired.length > 0, true);
     for (const seam of state.seams) {
-      const from = pickedImage(dir, seam.from);
-      const to = pickedImage(dir, seam.to);
-      assert.equal(
-        paired.some((video) => sameImage(dir, video.image, from) && sameImage(dir, video.lastFrame, to)),
-        true,
-      );
       const clip = path.join(dir, transitionClipRel(seam.from, seam.to, "slide-up"));
       assert.equal(existsSync(clip), true);
-      const meta = JSON.parse(readFileSync(`${clip}.json`, "utf8")) as { image?: string; lastFrame?: string };
-      assert.equal(sameImage(dir, meta.image, from), true);
-      assert.equal(sameImage(dir, meta.lastFrame, to), true);
+      const meta = JSON.parse(readFileSync(`${clip}.json`, "utf8")) as { references?: string[] };
+      assert.equal(sameImage(dir, meta.references?.[0], pickedImage(dir, seam.from)), true);
+      assert.equal(sameImage(dir, meta.references?.[1], pickedImage(dir, seam.to)), true);
     }
     assert.equal(flowImagineCalls().some((call) => call.kind === "transition" && call.prompt.includes("slide-up")), true);
     assert.equal(liveFlowImagineAllowed(), false);
+    assert.equal(readyForBuild(state), true);
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);
@@ -113,9 +114,7 @@ test("finished transition clips do not start Imagine again on the next visit", a
   const videos: VideoCall[] = [];
   try {
     installVideoStub(dir, videos);
-    await drawOpening(dir);
-    const opening = readSectionFlow(dir);
-    pickSectionOption(dir, opening.options[0]?.id ?? "");
+    await designAndPickAll(dir);
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
     const drawn = videos.length;
@@ -131,94 +130,44 @@ test("finished transition clips do not start Imagine again on the next visit", a
   }
 });
 
-test("a last-frame provider error retries with the start image only", async () => {
+test("no transition needs no video", async () => {
   const dir = projectDir();
   const videos: VideoCall[] = [];
   try {
-    setFlowImagineProvider(dir, {
-      async generateImage(req) {
-        return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
-      },
-      async startVideo(req) {
-        videos.push({ prompt: req.prompt, image: req.image, lastFrame: req.lastFrame });
-        if (req.lastFrame !== undefined) throw new Error("Grok CLI cannot pin a last frame.");
-        return { id: "clip" };
-      },
-      async pollVideo() {
-        return { status: "done", bytes: Buffer.from("clip-bytes") };
-      },
-    });
-    await drawOpening(dir);
-    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
-    chooseTransition(dir, "slide-up", true);
-    beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", DESIGN);
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
-    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
+    installVideoStub(dir, videos);
+    await designAndPickAll(dir);
     videos.length = 0;
+    chooseTransition(dir, "none", true);
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
-    const attempts = videos.filter((video) => video.prompt.includes("Motion:"));
-    assert.equal(attempts.some((video) => video.lastFrame !== undefined), true);
-    assert.equal(
-      attempts.some((video) => video.image !== undefined && video.lastFrame === undefined),
-      true,
-    );
-    const seam = readSectionFlow(dir).seams[0];
-    assert.ok(seam);
-    const from = pickedImage(dir, seam.from);
-    const to = pickedImage(dir, seam.to);
-    const openingRetries = attempts.filter(
-      (video) => video.prompt.includes("Opening") && video.prompt.includes("Menu") && video.lastFrame === undefined,
-    );
-    assert.equal(openingRetries.length > 0, true);
-    assert.equal(openingRetries.every((video) => sameImage(dir, video.image, from)), true);
-    assert.equal(
-      attempts.some((video) => sameImage(dir, video.image, from) && sameImage(dir, video.lastFrame, to)),
-      true,
-    );
+    assert.equal(videos.length, 0);
+    assert.equal(readSectionFlow(dir).seams.every((seam) => seam.transition === "none"), true);
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);
   }
 });
 
-test("clips drawn before the next picture exists are redrawn with the last frame", async () => {
+test("a failed transition clip saves the real error", async () => {
   const dir = projectDir();
-  const videos: VideoCall[] = [];
   try {
-    installVideoStub(dir, videos);
-    await drawOpening(dir);
-    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
+    setFlowImagineProvider(dir, {
+      async generateImage(req) {
+        return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
+      },
+      async startVideo() {
+        throw new Error("zero data retention is on");
+      },
+      async pollVideo() {
+        return { status: "done", bytes: Buffer.from("clip-bytes") };
+      },
+    });
+    await designAndPickAll(dir);
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
-    const before = videos.filter((video) => video.prompt.includes("slide-up"));
-    assert.equal(before.length > 0, true);
-    assert.equal(before.every((video) => video.lastFrame === undefined), true);
-
-    chooseTransition(dir, "slide-up", false);
-    beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", DESIGN);
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
-    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
-    videos.length = 0;
-    clearFlowImagineCalls();
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
-
-    const seam = readSectionFlow(dir).seams[0];
-    assert.ok(seam);
-    const from = pickedImage(dir, seam.from);
-    const to = pickedImage(dir, seam.to);
-    const redrawn = videos.filter((video) => video.prompt.includes("slide-up"));
-    assert.equal(redrawn.length > 0, true);
-    assert.equal(
-      redrawn.some((video) => sameImage(dir, video.image, from) && sameImage(dir, video.lastFrame, to)),
-      true,
-    );
-    const clip = path.join(dir, transitionClipRel(seam.from, seam.to, "slide-up"));
-    const meta = JSON.parse(readFileSync(`${clip}.json`, "utf8")) as { lastFrame?: string };
-    assert.equal(sameImage(dir, meta.lastFrame, to), true);
+    const state = readSectionFlow(dir);
+    assert.match(state.transitionError, /privacy mode/);
+    assert.match(state.transitionError, /storage bucket/);
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);
@@ -241,7 +190,13 @@ function installVideoStub(dir: string, videos: VideoCall[]): void {
       return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
     },
     async startVideo(req) {
-      videos.push({ prompt: req.prompt, image: req.image, lastFrame: req.lastFrame });
+      videos.push({
+        prompt: req.prompt,
+        seconds: req.seconds,
+        referenceImages: req.referenceImages,
+        image: req.image,
+        lastFrame: req.lastFrame,
+      });
       return { id: "clip" };
     },
     async pollVideo() {
@@ -251,27 +206,17 @@ function installVideoStub(dir: string, videos: VideoCall[]): void {
   clearFlowImagineCalls();
 }
 
-async function drawOpening(dir: string): Promise<void> {
+async function designAndPickAll(dir: string): Promise<void> {
   startSectionChoice(dir, ANSWERS, "Northwind Bakery");
-  beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", DESIGN);
-  scheduleFlowImagine(dir);
-  await awaitFlowImagine(dir);
-}
-
-async function designAndPickRest(dir: string): Promise<void> {
   let guard = 0;
-  while (!readyForBuild(readSectionFlow(dir)) && guard < 20) {
-    const state = beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", DESIGN);
+  while (!readSectionFlow(dir).awaitingTransition && guard < 20) {
+    beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", DESIGN);
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
-    if (state.options[0] !== undefined) pickSectionOption(dir, state.options[0].id);
-    const next = readSectionFlow(dir);
-    if (next.awaitingTransition) chooseTransition(dir, "slide-up", false);
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
+    const option = readSectionFlow(dir).options[0];
+    if (option !== undefined) pickSectionOption(dir, option.id);
     guard += 1;
   }
-  assert.equal(readyForBuild(readSectionFlow(dir)), true);
 }
 
 function pickedImage(dir: string, sectionId: string): string {

@@ -98,12 +98,12 @@ test("a stubbed Grok search can add found sites with previews", async () => {
     },
   ];
   setGalleryMatchThink(async (req) => {
-    const input = JSON.parse(req.input) as { search?: boolean; galleries?: string[]; paidApi?: boolean };
+    const input = JSON.parse(req.input) as { search?: boolean; catalog?: unknown[]; paidApi?: boolean };
     assert.equal(req.task, "gallery-match");
+    assert.equal(req.effort, "medium");
     assert.equal(input.search, true);
     assert.equal(input.paidApi, false);
-    assert.ok((input.galleries ?? []).some((name) => /godly/i.test(name)));
-    assert.ok((input.galleries ?? []).some((name) => /siteinspire/i.test(name)));
+    assert.ok((input.catalog ?? []).length >= 4);
     return {
       value: { ids: [], sites: found },
       raw: JSON.stringify({ ids: [], sites: found }),
@@ -113,7 +113,7 @@ test("a stubbed Grok search can add found sites with previews", async () => {
   });
   setGalleryPreviewCapture(async (_url, dest) => {
     mkdirSync(path.dirname(dest), { recursive: true });
-    writeFileSync(dest, Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAHwAAACaAAAAAAAAAAAAAAAABEQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB/9j/4AAQSkZJRgABAQEB/9j/4A==", "base64"));
+    writeFileSync(dest, Buffer.alloc(12_000, 7));
     return existsSync(dest);
   });
   try {

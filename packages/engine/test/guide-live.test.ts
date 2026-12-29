@@ -331,7 +331,8 @@ test("two invalid guide messages fall back to the tree ask", async () => {
     const result = await runTurn(sessionFor(projectDir), { kind: "answer", text: "The shop is mine." }, { think: model });
     assert.equal(guides, 2);
     assert.equal(result.calm, true);
-    assert.equal(result.message, CALM_MESSAGE);
+    assert.equal(result.message, "What came before this shop site?");
+    assert.equal(result.message.includes(CALM_MESSAGE), false);
     assert.equal(result.questionId, "DP-0.2");
     const next = (await openInterview(projectDir, "deep")).next();
     assert.equal(next?.ask, "What came before this shop site?");
@@ -350,7 +351,8 @@ test("a cassette miss keeps the answer and the tree ask", async () => {
     });
     const result = await runTurn(sessionFor(projectDir), { kind: "answer", text: "The shop is mine." }, { think: model });
     assert.equal(result.calm, true);
-    assert.equal(result.message, CALM_MESSAGE);
+    assert.equal(result.message, "What came before this shop site?");
+    assert.equal(result.message.includes("The Guide is quiet"), false);
     assert.equal(result.questionId, "DP-0.2");
     const saved = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers: Array<{ id: string; status: string }>;
@@ -372,7 +374,8 @@ test("a scripted cassette miss is quiet and keeps the answer", async () => {
     const result = await runTurn(sessionFor(projectDir), { kind: "answer", text: "The shop is mine." }, { think: model });
     assert.equal(result.calm, true);
     assert.equal(result.questionId, "DP-0.2");
-    assert.equal(result.message, CALM_MESSAGE);
+    assert.equal(result.message, "What came before this shop site?");
+    assert.equal(result.message.includes("The Guide is quiet"), false);
   } finally {
     removeTempDir(projectDir);
   }

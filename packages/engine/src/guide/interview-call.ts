@@ -4,7 +4,12 @@
  */
 
 export const INTERVIEW_MODEL = "grok-4.7-build-fast";
+/** Shown effort when the person has not saved a choice. Factory medium still displays Extra high. */
 export const INTERVIEW_EFFORT_DEFAULT = "xhigh" as const;
+/** Interview helpers stay on medium. High and Extra high made these text-only calls slow. */
+export const INTERVIEW_CALL_EFFORT = "medium" as const;
+/** Text-only interview helpers get three turns so a tool attempt cannot end the call. */
+export const INTERVIEW_MAX_TURNS = 3;
 
 export const INTERVIEW_TASKS = new Set([
   "pushback-judge",
@@ -29,7 +34,7 @@ export function chosenEffort(effort: string | undefined): EffortName {
 }
 
 /**
- * The effort the next interview call will use.
+ * The effort the settings page shows.
  * Factory medium stays Extra high. A saved High or Extra high is kept.
  * Medium counts only after the person saves it (`picked`).
  */
@@ -43,9 +48,8 @@ export function interviewEffort(cfg: {
 }
 
 /**
- * Interview tasks always use INTERVIEW_MODEL.
- * Effort is the saved setting, or Extra high when nothing is saved.
- * A per-request effort cannot lower or raise that choice.
+ * Interview tasks always use INTERVIEW_MODEL and medium effort.
+ * A saved High or Extra high, and a per-request effort, cannot raise that choice.
  */
 export function planInterview(
   req: { task: string; model?: string; effort?: string },
@@ -55,7 +59,7 @@ export function planInterview(
     const effort = chosenEffort(req.effort ?? cfg.ai.effort.default);
     return { model: req.model ?? cfg.ai.model, effort, interview: false };
   }
-  return { model: INTERVIEW_MODEL, effort: interviewEffort(cfg), interview: true };
+  return { model: INTERVIEW_MODEL, effort: INTERVIEW_CALL_EFFORT, interview: true };
 }
 
 /** Interview calls stay inside the project. Other calls keep the scratch dir. */
