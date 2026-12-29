@@ -676,7 +676,8 @@ export function renderCard(state: CardState): string {
     : "";
   const prepared = buildChoicesForQuestion(question.id, ask, pushback, state.choices);
   const choicesHtml = prepared === null ? "" : `${renderChoiceGroup(prepared)}\n`;
-  const treeButtonsHtml = renderTreeButtons(question, field);
+  const motionHtml = renderMotionVideoCard(question, field);
+  const treeButtonsHtml = motionHtml === "" ? renderTreeButtons(question, field) : motionHtml;
   const partLine =
     question.part === undefined || question.part.trim() === ""
       ? ""
@@ -720,6 +721,40 @@ ${noticeLine(state.notice ?? null)}${confirmBlock(state)}  <div class="hh-qcard_
 ${state.longWaitHtml ?? ""}  </div>
 ${voiceNoteLine(state.voiceNote === true)}  </div>
 </article>`);
+}
+
+const MOTION_TILES = [
+  { style: "Still", detail: "No movement" },
+  { style: "Gentle fade", detail: "Soft fades as you scroll" },
+  { style: "Slow drift", detail: "Photos move slowly" },
+  { style: "Cinematic", detail: "Full-screen film feel" },
+] as const;
+
+const VIDEO_CHIPS = [
+  "Make videos with Grok Imagine",
+  "I will upload my own videos",
+  "Photos only, no video",
+] as const;
+
+function renderMotionVideoCard(question: Question, field: string): string {
+  if (question.id === "Q-21") {
+    const tiles = MOTION_TILES.map((tile) => {
+      const picked = field.trim().toLowerCase() === tile.style.toLowerCase();
+      return `<button type="button" class="hh-motion-tile${picked ? " is-picked" : ""}" data-motion-style="${tile.style}" data-tree-button="${tile.style}" aria-pressed="${picked ? "true" : "false"}"><span class="hh-motion-tile__preview" data-motion-preview="${tile.style}"></span><span class="hh-motion-tile__title">${tile.style}</span><span class="hh-motion-tile__detail">${tile.detail}</span>${picked ? `<span class="hh-motion-tile__picked">Picked</span>` : ""}</button>`;
+    }).join("");
+    return `  <div class="hh-motion-video" data-motion-video data-tree-buttons data-tree-multi="false"><p>Each button plays a short preview. Pick one.</p><div class="hh-motion-grid">${tiles}</div></div>\n`;
+  }
+  if (question.id === "Q-22") {
+    const chips = VIDEO_CHIPS.map((choice) => {
+      const on = field.trim().toLowerCase() === choice.toLowerCase();
+      return `<button type="button" class="hh-video-chip${on ? " is-on" : ""}" data-video-choice="${choice}" data-tree-button="${choice}" aria-pressed="${on ? "true" : "false"}">${choice}</button>`;
+    }).join("");
+    return `  <div class="hh-motion-video" data-motion-video data-tree-buttons data-tree-multi="false"><div class="hh-video-chips">${chips}</div><label class="hh-upload">Upload videos or images<input type="file" data-motion-upload accept="image/*,video/mp4,video/webm,video/quicktime" /></label><ul class="hh-added-list" data-added-list></ul></div>\n`;
+  }
+  if (question.id === "Q-22a") {
+    return `  <div class="hh-motion-video" data-motion-video><label class="hh-opening">What should the opening video show?<input name="opening" type="text" data-opening-video value="${escapeHtml(field)}" /></label></div>\n`;
+  }
+  return "";
 }
 
 function renderTreeButtons(question: Question, field: string): string {

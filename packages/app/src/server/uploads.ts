@@ -262,7 +262,7 @@ export function parseMultipartForm(
     }
     pos = next + 2 + marker.length;
   }
-  if (files.length === 0) return { error: "Upload is missing a file." };
+  if (files.length === 0 && Object.keys(fields).length === 0) return { error: "Upload is missing a file." };
   return { files, fields };
 }
 

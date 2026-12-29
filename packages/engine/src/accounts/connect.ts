@@ -78,6 +78,7 @@ export function writeBackendConnection(projectDir: string, url: string, anonKey:
 function refreshBakedConnection(projectDir: string, connection: BackendConnection): void {
   const files = [
     path.join(projectDir, "public", "listings.html"),
+    path.join(projectDir, "dist", "listings.html"),
     path.join(projectDir, ".hitchhiker", "accounts", "site.html"),
   ];
   const baked = JSON.stringify({ url: connection.url, anonKey: connection.anonKey, live: true });

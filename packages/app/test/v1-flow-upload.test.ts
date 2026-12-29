@@ -49,3 +49,32 @@ test("a multipart logo upload saves the file bytes and shows the logo before app
     removeTempDir(dir);
   }
 });
+
+test("a logo form with no file is refused as a missing file, not a CSRF failure", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-logo-empty-"));
+  let handle: ServerHandle | undefined;
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      JSON.stringify([{ id: "Q-01", value: "Finca Directa", status: "ANSWERED" }]),
+    );
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "design-flow.json"),
+      JSON.stringify({ phase: "brand", approved: ["connect", "project", "taste"], stale: [], assumed: [], chatStep: "brand" }),
+    );
+    handle = await startServer({ projectDir: dir, open: false });
+    const page = await fetch(`${handle.url}logo-ideas`);
+    const csrf = tokenFrom(await page.text());
+    const body = new FormData();
+    body.set("csrf", csrf);
+    body.set("action", "upload");
+    body.set("logo", new Blob([]), "");
+    const posted = await fetch(`${handle.url}flow/logo`, { method: "POST", body, redirect: "manual" });
+    assert.equal(posted.status, 400);
+    assert.match(await posted.text(), /Choose a logo file/);
+  } finally {
+    await handle?.close();
+    removeTempDir(dir);
+  }
+});

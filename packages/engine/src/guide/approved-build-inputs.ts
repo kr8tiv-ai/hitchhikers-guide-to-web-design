@@ -1,15 +1,19 @@
 /**
  * One compile of the approved build inputs. The renderer, Markdown summary,
  * preview, and revision digest all read this same result.
- * Media and accounts stay as slots so a later planner can fill them.
+ * Media and accounts come from the interview planners.
  */
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { writeAccountsSite } from "../accounts/site.ts";
 import { LOGO_KIT_REL, readLogoIdeas } from "../brand/logo-ideas.ts";
+import { resolveProjectMedia, type ResolvedMedia } from "../spec/media-plan.ts";
+import { clearScrollFilm, writeScrollFilm } from "../spec/scroll-film.ts";
 import { readSectionFlow } from "../spec/section-design-flow.ts";
 import { readSectionLineup } from "../spec/section-lineup.ts";
+import { accountsScopeFromAnswers } from "./accounts-scope.ts";
 import { readSiteBrief } from "./brief-loop.ts";
 import { audienceRoutingFromAnswers, type AudienceRouting } from "./audience-routing.ts";
 import { loadFacts } from "./suggest.ts";
@@ -43,10 +47,15 @@ export interface ApprovedTransitionInput {
 export interface MediaPlanSlot {
   source: string | null;
   slots: unknown[];
+  motion: string;
+  video: string;
+  opening: string;
+  resolved: ResolvedMedia | null;
 }
 
 export interface AccountsSlot {
   capabilities: string[];
+  needed: boolean;
 }
 
 export interface ApprovedBuildInputs {
@@ -103,8 +112,8 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
     logo: logoInput(projectDir),
     sections,
     transitions,
-    media: readMediaSlot(projectDir),
-    capabilities: readAccountsSlot(projectDir),
+    media: compileMediaSlot(projectDir, facts.answers, brief),
+    capabilities: compileAccountsSlot(facts.answers, brief),
     constraints: constraintsFrom(brief, facts.answers),
     references: chosenReferences(projectDir, brief),
   };
@@ -154,7 +163,9 @@ export function renderApprovedMarkdown(inputs: ApprovedBuildInputs): string {
     "",
     "## Media",
     "",
-    inputs.media.source === null ? "Media plan slot is empty." : `Media source: ${inputs.media.source}.`,
+    inputs.media.source === null
+      ? "Media plan slot is empty."
+      : `Media source: ${inputs.media.source}. Motion: ${inputs.media.motion}. Video: ${inputs.media.video}.${inputs.media.opening === "" ? "" : ` Opening: ${inputs.media.opening}.`}`,
     "",
     "## Accounts",
     "",
@@ -304,36 +315,85 @@ function logoMarkup(projectDir: string, logo: ApprovedLogoInput): string {
   return `<img src="${escapeHtml(path.basename(logo.file))}" alt="Logo" />`;
 }
 
-function readMediaSlot(projectDir: string): MediaPlanSlot {
-  const file = path.join(projectDir, ".hitchhiker", "media-plan.json");
-  if (!existsSync(file)) return { source: null, slots: [] };
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { source: null, slots: [] };
-    const record = parsed as Record<string, unknown>;
-    return {
-      source: typeof record.source === "string" ? record.source : null,
-      slots: Array.isArray(record.slots) ? record.slots : [],
-    };
-  } catch {
-    return { source: null, slots: [] };
+function compileMediaSlot(
+  projectDir: string,
+  answers: ReadonlyArray<{ id: string; value: string }>,
+  brief: string,
+): MediaPlanSlot {
+  if (answers.length === 0 && brief.trim() === "") {
+    return { source: null, slots: [], motion: "", video: "", opening: "", resolved: null };
   }
+  const { plan, resolved } = resolveProjectMedia(projectDir, answers, brief);
+  const slots =
+    resolved.kind === "imagine"
+      ? resolved.jobs
+      : resolved.kind === "video"
+        ? [{ asset: resolved.asset, route: resolved.route }]
+        : resolved.kind === "awaiting-upload"
+          ? [{ kind: "awaiting-upload" }]
+          : [];
+  return {
+    source: plan.source,
+    slots,
+    motion: plan.motion,
+    video: plan.video,
+    opening: plan.opening,
+    resolved,
+  };
 }
 
-function readAccountsSlot(projectDir: string): AccountsSlot {
-  const file = path.join(projectDir, ".hitchhiker", "accounts-scope.json");
-  if (!existsSync(file)) return { capabilities: [] };
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { capabilities: [] };
-    const record = parsed as Record<string, unknown>;
-    const caps = Array.isArray(record.capabilities)
-      ? record.capabilities.filter((item): item is string => typeof item === "string")
-      : [];
-    return { capabilities: caps };
-  } catch {
-    return { capabilities: [] };
+function compileAccountsSlot(
+  answers: ReadonlyArray<{ id: string; value: string }>,
+  brief: string,
+): AccountsSlot {
+  const scope = accountsScopeFromAnswers(answers);
+  const fromBrief = accountsScopeFromAnswers([{ id: "Q-10", value: brief }]);
+  const needed = scope.needed || fromBrief.needed;
+  const capabilities: string[] = [];
+  if (scope.accounts || fromBrief.accounts) capabilities.push("accounts");
+  if (scope.listings || fromBrief.listings) capabilities.push("listings");
+  if (scope.managedListings || fromBrief.managedListings) capabilities.push("managed listings");
+  if (scope.staticListings || fromBrief.staticListings) capabilities.push("static listings");
+  if (scope.uploads || fromBrief.uploads) capabilities.push("uploads");
+  if (scope.search || fromBrief.search) capabilities.push("search");
+  if (scope.map || fromBrief.map) capabilities.push("map");
+  return { capabilities, needed };
+}
+
+/** Write the approved preview into the site output so the chat can open a real page. */
+export function writeApprovedSiteOutput(projectDir: string): string {
+  const inputs = writeApprovedBuildInputs(projectDir);
+  const html = renderApprovedPreview(projectDir);
+  const dist = path.join(projectDir, "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), html, "utf8");
+  if (inputs.logo.file !== "" && existsSync(path.join(projectDir, inputs.logo.file))) {
+    writeFileSync(path.join(dist, path.basename(inputs.logo.file)), readFileSync(path.join(projectDir, inputs.logo.file)));
   }
+  const facts = loadFacts(projectDir);
+  const brief = readSiteBrief(projectDir) ?? "";
+  const { plan, resolved } = resolveProjectMedia(projectDir, facts.answers, brief);
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(
+    path.join(projectDir, ".hitchhiker", "media-plan.json"),
+    `${JSON.stringify({ ...plan, resolved }, null, 2)}\n`,
+    "utf8",
+  );
+  writeAccountsSite(projectDir, facts.answers, brief);
+  if (existsSync(path.join(projectDir, "public", "listings.html"))) {
+    writeFileSync(path.join(dist, "listings.html"), readFileSync(path.join(projectDir, "public", "listings.html")));
+    if (existsSync(path.join(projectDir, "public", "listings-runtime.js"))) {
+      writeFileSync(
+        path.join(dist, "listings-runtime.js"),
+        readFileSync(path.join(projectDir, "public", "listings-runtime.js")),
+      );
+    }
+  }
+  if (resolved.kind === "still") clearScrollFilm(projectDir);
+  else if (resolved.kind === "awaiting-upload") writeScrollFilm(projectDir, "", "hero-film.jpg", true);
+  else if (resolved.kind === "video") writeScrollFilm(projectDir, resolved.asset, "hero-film.jpg");
+  else if (resolved.kind === "imagine") writeScrollFilm(projectDir, "hero-film.mp4", "hero-film.jpg");
+  return html;
 }
 
 function routesFrom(

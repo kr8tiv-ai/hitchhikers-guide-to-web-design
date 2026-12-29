@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ADDED_LABEL, renderMotionVideoChoices } from "../src/motion-video/choices.ts";
 import { renderBackendConnectForm } from "../src/accounts/connect-form.ts";
+import { renderCard } from "../src/card.ts";
+import type { Question } from "@hitchhiker/engine";
 
 test("motion and video choices render preview buttons and the three video sources", () => {
   const html = renderMotionVideoChoices({ motion: "Slow drift", video: "Make videos with Grok Imagine" });
@@ -23,6 +25,33 @@ test("added uploads are labeled Added", () => {
   const html = renderMotionVideoChoices({ added: ["opening.mp4"] });
   assert.match(html, new RegExp(ADDED_LABEL));
   assert.match(html, /opening\.mp4/);
+});
+
+test("the chat card shows motion previews and video sources", () => {
+  const motion: Question = {
+    id: "Q-21",
+    module: "motion-and-video",
+    depth: ["express", "standard", "deep"],
+    ask: "How should the site move?",
+    why: "The motion style sets transition defaults.",
+    input: ["choice", "text", "voice"],
+    buttons: ["Still", "Gentle fade", "Slow drift", "Cinematic"],
+    skipDefault: "Gentle fade.",
+    suggest: "Still, Gentle fade, Slow drift, or Cinematic.",
+    followUps: [],
+    writes: ["SITE-BRIEF.md#motion"],
+  };
+  const html = renderCard({
+    question: motion,
+    draft: "",
+    pushback: null,
+    error: null,
+    done: false,
+    pending: false,
+  });
+  assert.match(html, /data-motion-style="Slow drift"/);
+  assert.match(html, /data-motion-preview="Cinematic"/);
+  assert.equal(html.includes("GSAP"), false);
 });
 
 test("backend connection stays separate from Grok and asks only for the public key", () => {

@@ -71,7 +71,7 @@ export function answersForGate(projectDir: string): AnswerRecord[] {
   if (interview.length > 0) {
     return interview.map((row) => ({
       id: row.id,
-      status: (["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED"].includes(row.status) ? row.status : "ANSWERED") as AnswerRecord["status"],
+      status: (["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED", "NOT_APPLICABLE"].includes(row.status) ? row.status : "ANSWERED") as AnswerRecord["status"],
       value: row.value,
     }));
   }

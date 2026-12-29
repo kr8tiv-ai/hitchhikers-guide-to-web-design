@@ -71,7 +71,7 @@ export class BeforeJumpError extends Error {
   }
 }
 
-const STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED"] as const;
+const STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED", "NOT_APPLICABLE"] as const;
 const DEPLOY_TARGETS = ["hostinger", "vercel", "netlify", "cloudflare", "undecided"] as const;
 const BRIEF_COVERED = new Set(["DP-2.1", "DP-2.6", "DP-2.2", "DP-5.3", "DP-6.2", "DP-9.2"]);
 const CANON_HEADINGS = new Set(["Goal", "Visitor", "Action", "Vibe", "Motion", "Hosting"]);

@@ -1519,6 +1519,12 @@ export function mountDesk(env: DeskEnv): () => void {
       if (picked.length > 0) void addIncomingFiles(picked);
       return;
     }
+    if (target.getAttribute("data-motion-upload") !== null) {
+      const file = firstFile(target.files);
+      if (file === null) return;
+      void uploadMotionFile(file, target);
+      return;
+    }
     if (target.getAttribute("data-logo-file") === null) return;
     const file = firstFile(target.files);
     if (file === null) return;
@@ -3851,6 +3857,28 @@ export function mountDesk(env: DeskEnv): () => void {
     return epoch === logoEpoch && view?.question?.id === questionId;
   }
 
+  async function uploadMotionFile(file: File, input: DeskElement): Promise<void> {
+    const question = view?.question ?? null;
+    if (question === null || token === null) return;
+    const body = new FormData();
+    body.append("file", file, file.name);
+    try {
+      const response = await env.fetch(`/api/attach/${encodeURIComponent(question.id)}`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
+        body,
+      });
+      const list = region()?.querySelector("[data-added-list]");
+      if (response.ok && list !== null && list !== undefined && typeof list.insertAdjacentHTML === "function") {
+        list.insertAdjacentHTML("beforeend", `<li><span>${escapeHtml(file.name)}</span> <strong>Added</strong></li>`);
+      }
+    } catch {
+      // The interview answer still records the video choice.
+    }
+    if (typeof input.value === "string") input.value = "";
+  }
+
   async function uploadLogo(file: File): Promise<void> {
     const question = view?.question ?? null;
     if (question === null || !isLogoQuestion(question) || token === null) return;
@@ -4645,13 +4673,14 @@ export function mountDesk(env: DeskEnv): () => void {
         ? ""
         : view.flowHtml.replaceAll("{{csrf}}", token ?? "").replaceAll("{{from}}", "/");
       const html = `${withInterviewExtras(card, view.question, saved, logo)}${flow}`;
-      if (!refillSameCard(question, html)) question.innerHTML = html;
+      if (!keepFlowUpload(question, html) && !refillSameCard(question, html)) question.innerHTML = html;
     } else if (question !== null && error !== null) {
       question.innerHTML = publicCardError(error);
     }
     const map = env.document.querySelector('[data-region="map"]');
     if (map !== null && view !== null) replaceMap(map, view.mapHtml);
     const transcript = env.document.querySelector('[data-region="transcript"]');
+    const parkedEdits = parkEditFields();
     if (transcript !== null && view !== null) transcript.innerHTML = view.transcriptHtml;
     const status = env.document.querySelector('[data-region="status"]');
     if (status !== null && (view !== null || connection !== null)) {
@@ -4683,6 +4712,7 @@ export function mountDesk(env: DeskEnv): () => void {
     paintSaveStatus(view?.saveStatus ?? null);
     settleFontSamples();
     applyEdits();
+    restoreEditFields(parkedEdits);
     ensureMotion(env.document, view?.question?.id);
     syncGuideLive();
     alignDraftField();
@@ -5125,8 +5155,35 @@ export function mountDesk(env: DeskEnv): () => void {
     for (const id of editing) {
       const form = editNode(id, "data-edit-form");
       if (form === null) continue;
+      const opening = form.getAttribute("hidden") !== null;
       form.removeAttribute("hidden");
-      revealEdit(form);
+      if (opening) revealEdit(form);
+      else markTranscriptEditing(form);
+    }
+  }
+
+  function parkEditFields(): Map<string, string> {
+    const parked = new Map<string, string>();
+    for (const id of editing) {
+      const field = editNode(id, "data-edit-field");
+      if (field !== null && typeof field.value === "string") parked.set(id, field.value);
+    }
+    return parked;
+  }
+
+  function restoreEditFields(parked: Map<string, string>): void {
+    for (const [id, value] of parked) {
+      const field = editNode(id, "data-edit-field");
+      if (field !== null && typeof field.value === "string") field.value = value;
+    }
+  }
+
+  function markTranscriptEditing(form: DeskElement): void {
+    let node: DeskElement | null = form;
+    while (node !== null) {
+      if (node.tagName === "DETAILS") node.open = true;
+      if (node.getAttribute("data-region") === "transcript") node.setAttribute("data-editing", "true");
+      node = node.parentElement;
     }
   }
 
@@ -5422,6 +5479,13 @@ function tourControl(start: DeskElement | null): boolean {
     node = node.parentElement;
   }
   return false;
+}
+
+/** A session poll must not replace a logo file the owner already chose. */
+function keepFlowUpload(region: DeskElement, html: string): boolean {
+  if (!html.includes('id="hh-logo"') || !html.includes('data-phase="upload"')) return false;
+  const input = region.querySelector('#hh-logo input[type="file"]');
+  return input !== null && input.files !== undefined && input.files.length > 0;
 }
 
 /** Keep the article node when the question id did not change. */

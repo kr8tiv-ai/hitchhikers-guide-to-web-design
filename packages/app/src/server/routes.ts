@@ -85,6 +85,12 @@ import {
   reviseSiteBrief,
   applyContextCorrection,
   siteOutputReady,
+  writeApprovedBuildInputs,
+  writeApprovedSiteOutput,
+  accountsNeeded,
+  assertAccountsReady,
+  backendConnected,
+  writeBackendConnection,
   PlanCoverageError,
   checkPlanCoverage,
   planCoverageMessage,
@@ -253,6 +259,7 @@ import { renderReplayControl, renderTour } from "../tour.ts";
 import { renderElevatePickCards, type ElevatePickModel } from "../brand/approve-cards.ts";
 import { renderLaunchCard } from "../approval.ts";
 import { attemptConfirmedPublish } from "./publish-site.ts";
+import { renderBackendConnectForm } from "../accounts/connect-form.ts";
 import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } from "./brand-desk.ts";
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
 import { approveMain, brandBriefMain, dashboardBriefNote, type ApproveStage } from "./brief-page.ts";
@@ -1243,7 +1250,7 @@ async function handlePost(
     }
   }
   if (pathname === "/flow/taste" || pathname === "/flow/gallery" || pathname === "/flow/logo" || pathname === "/flow/sections") {
-    await handleFlowPost(req, res, projectDir, token, pathname.slice("/flow/".length), tokensMatch);
+    await handleFlowPost(req, res, liveProjectDir(req, projectDir), token, pathname.slice("/flow/".length), tokensMatch);
     return;
   }
   if (pathname === "/settings") {
@@ -1448,9 +1455,11 @@ function sendSitePreview(
     return;
   }
   const html = file.type.startsWith("text/html") ? Buffer.from(injectPreviewInspector(file.body.toString("utf8")), "utf8") : file.body;
+  const listings = rel === "listings.html" || rel === "listings-runtime.js";
   sendBytes(req, res, 200, file.type, html, {
-    "content-security-policy":
-      "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+    "content-security-policy": listings
+      ? "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+      : "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
 }
 
@@ -1473,7 +1482,9 @@ function sendGuidedSamplePreview(
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
     return;
   }
-  sendBytes(req, res, 200, file.type, file.body, {
+  const body =
+    file.type.startsWith("text/html") ? Buffer.from(injectPreviewInspector(file.body.toString("utf8")), "utf8") : file.body;
+  sendBytes(req, res, 200, file.type, body, {
     "content-security-policy":
       "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
@@ -2534,6 +2545,8 @@ async function handleApproveForm(
   let correction = "";
   let confirmFallback = false;
   let confirmHost = "";
+  let backendUrl = "";
+  let backendKey = "";
   let renderRoute = "";
   let compView = "";
   let candidate = "";
@@ -2605,6 +2618,8 @@ async function handleApproveForm(
         paidConfirm = body.paidConfirm === true || body.paidConfirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
         if (typeof body.confirmHost === "string") confirmHost = body.confirmHost;
+        if (typeof body.url === "string") backendUrl = body.url;
+        if (typeof body.anonKey === "string") backendKey = body.anonKey;
         momentIds = momentList(body.moment);
       }
     } catch {
@@ -2648,6 +2663,8 @@ async function handleApproveForm(
     paidConfirm = params.get("paidConfirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
     confirmHost = params.get("confirmHost") ?? "";
+    backendUrl = params.get("url") ?? "";
+    backendKey = params.get("anonKey") ?? "";
     momentIds = params.getAll("moment");
   }
   try {
@@ -2655,6 +2672,16 @@ async function handleApproveForm(
       // Publish starts with a host confirmation. Nothing is sent on this step.
       res.writeHead(303, { location: "/approve?publish=confirm" });
       res.end();
+      return;
+    }
+    if (action === "connect-backend") {
+      try {
+        writeBackendConnection(projectDir, backendUrl, backendKey);
+        await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "The database and sign-in service are connected."), projectDir, token, false);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message.trim() : "The service did not connect.";
+        await deliverHtml(req, res, 400, renderPublishPage(token, projectDir, message), projectDir, token, false);
+      }
       return;
     }
     if (action === "publish") {
@@ -3803,6 +3830,16 @@ async function handleGet(
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(SAVE_SOURCE)));
     return;
   }
+  if (pathname === "/client/motion-video.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "motion-video.ts"))),
+    );
+    return;
+  }
   if (pathname === "/client/gallery-match.js") {
     sendBytes(
       req,
@@ -4629,7 +4666,7 @@ function renderDesk(
   );
   const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
-  const built = siteReady ? renderBuiltSiteActions(previewHref) : "";
+  const built = siteReady ? `${renderBuiltSiteActions(previewHref)}${withLivePreviewPanel("", projectDir)}` : "";
   const flowHtml = session.flowHtml ?? "";
   const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
@@ -4657,6 +4694,8 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     <link rel="stylesheet" href="/src/card.css" />
     <link rel="stylesheet" href="/src/chat.css" />
     <link rel="stylesheet" href="/src/flow/flow.css" />
+    <link rel="stylesheet" href="/src/design/gallery.css" />
+    <link rel="stylesheet" href="/src/motion-video/choices.css" />
     <link rel="stylesheet" href="/src/motion-previews/motion.css" />
     <link rel="stylesheet" href="/src/grok-connection.css" />
     <style>${MAP_FOLD_CSS}</style>
@@ -4711,6 +4750,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     </div>
     <script type="module" src="/client/tooltip.js"></script>
     <script type="module" src="/client/desk.js"></script>
+    <script type="module" src="/client/motion-video.js"></script>
     <script type="module" src="/client/grok-connection.js"></script>
 ${flowPanel?.gallery === true ? `    <script type="module" src="/client/gallery-match.js"></script>\n` : ""}${motion}${directionScript}  </body>
 </html>`;
@@ -5268,12 +5308,28 @@ function renderPublishPage(token: string, projectDir: string, notice: string | n
     current: "/approve",
     kicker: "Publish",
     status: "Nothing is sent until you confirm the host.",
-    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref })}`,
+    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref, backendHtml: publishBackendHtml(projectDir, token) })}`,
   });
+}
+
+function publishBackendHtml(projectDir: string, token: string): string {
+  try {
+    const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
+    if (!accountsNeeded(answers, readSiteBrief(projectDir) ?? "")) return "";
+    return renderBackendConnectForm(backendConnected(projectDir), token);
+  } catch {
+    return "";
+  }
 }
 
 async function publishConfirmedSite(projectDir: string): Promise<string> {
   if (!siteOutputReady(projectDir)) return "The site is not built yet. Nothing was sent.";
+  try {
+    await assertAccountsReady(projectDir);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message.trim() : "";
+    return message === "" ? "Sign-in is not live yet. Connect the database and sign-in service before publish." : message;
+  }
   const named = namedHostFromBrief(briefHostingText(projectDir));
   const file = path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json");
   await mkdir(path.dirname(file), { recursive: true });
@@ -6087,7 +6143,8 @@ function isAnswer(value: unknown): value is AnswerRecord {
       status === "SUGGESTED" ||
       status === "SKIPPED" ||
       status === "SOFT" ||
-      status === "IMPORTED")
+      status === "IMPORTED" ||
+      status === "NOT_APPLICABLE")
   );
 }
 
@@ -6806,6 +6863,12 @@ async function editStoredAnswer(
   });
   if (!saved.ok) return false;
   scheduleGalleryMatch(projectDir);
+  if (existsSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"))) {
+    writeApprovedBuildInputs(projectDir);
+    if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir)) {
+      writeApprovedSiteOutput(projectDir);
+    }
+  }
   return true;
 }
 

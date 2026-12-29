@@ -80,6 +80,7 @@ function statusKey(status: AnswerRecord["status"]): Exclude<StatusKey, "todo"> {
     case "SUGGESTED":
       return "suggested";
     case "SKIPPED":
+    case "NOT_APPLICABLE":
       return "assumed";
     case "SOFT":
       return "soft";

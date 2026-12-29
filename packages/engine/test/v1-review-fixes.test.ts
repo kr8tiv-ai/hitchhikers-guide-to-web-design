@@ -158,8 +158,9 @@ test("swapping the opening design, logo bytes, or a transition changes the revis
     assert.ok(footer && opening);
     assert.match(renderApprovedMarkdown(first), /Home, Listings, Contact/);
     assert.equal(first.routes.includes("footer-1-a"), false);
-    assert.equal(first.media.source, null);
-    assert.deepEqual(first.capabilities.capabilities, []);
+    assert.equal(first.media.source, "photos");
+    assert.equal(first.capabilities.capabilities.includes("listings"), true);
+    assert.equal(first.capabilities.needed, false);
 
     const state = readSectionFlow(dir);
     const openingPick = state.picks.find((pick) => pick.sectionId === "opening");
@@ -246,7 +247,7 @@ test("unsupported flow actions are rejected and section picks do not overwrite P
   }
 });
 
-test("changing video to photos retires the opening-film answer and keeps the contact restriction", () => {
+test("changing video to photos retires the opening-film answer and keeps the contact restriction", async () => {
   const dir = project();
   try {
     writeFileSync(
@@ -296,6 +297,8 @@ test("changing video to photos retires the opening-film answer and keeps the con
       value: string;
     }>;
     assert.equal(answers.find((answer) => answer.id === "Q-22a")?.status, "NOT_APPLICABLE");
+    const reopened = await openInterview(dir, "standard");
+    assert.notEqual(reopened.next()?.id, "Q-22a");
     const yes = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "brief-yes.json"), "utf8")) as { approved: boolean };
     assert.equal(yes.approved, false);
     const pending = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "brief-pending.json"), "utf8")) as { planApproved: boolean };
@@ -479,6 +482,43 @@ test("section concepts look like the requested section and stay labeled as wiref
     const listingFile = path.join(dir, ".hitchhiker", "section-design", "listings-1-a.svg");
     const listingSvg = readFileSync(listingFile, "utf8");
     assert.match(listingSvg, /Filters|listing/i);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("compileApprovedBuildInputs fills media and accounts from the interview", () => {
+  const dir = project();
+  try {
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      `${JSON.stringify([
+        ...FARM_ANSWERS,
+        { id: "Q-10", value: "Listings with photos and video, accounts for farmers.", status: "ANSWERED" },
+        { id: "Q-21", value: "Slow drift", status: "ANSWERED" },
+        { id: "Q-22", value: "Make videos with Grok Imagine", status: "ANSWERED" },
+        { id: "Q-22a", value: "A farmer opening a gate at dawn", status: "ANSWERED" },
+      ])}\n`,
+    );
+    const imagine = compileApprovedBuildInputs(dir);
+    assert.equal(imagine.media.source, "imagine");
+    assert.equal(imagine.media.motion, "Slow drift");
+    assert.equal(imagine.media.opening, "A farmer opening a gate at dawn");
+    assert.equal(imagine.capabilities.needed, true);
+    assert.equal(imagine.capabilities.capabilities.includes("accounts"), true);
+    const first = approvedRevisionDigest(dir);
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      `${JSON.stringify([
+        ...FARM_ANSWERS,
+        { id: "Q-10", value: "Listings with photos and video, accounts for farmers.", status: "ANSWERED" },
+        { id: "Q-21", value: "Slow drift", status: "ANSWERED" },
+        { id: "Q-22", value: "Photos only, no video", status: "ANSWERED" },
+      ])}\n`,
+    );
+    const photos = compileApprovedBuildInputs(dir);
+    assert.equal(photos.media.source, "photos");
+    assert.notEqual(approvedRevisionDigest(dir), first);
   } finally {
     removeTempDir(dir);
   }

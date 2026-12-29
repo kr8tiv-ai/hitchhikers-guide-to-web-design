@@ -53,6 +53,7 @@ import {
   tasteSummary,
   toggleSection,
   useUploadedLogo,
+  writeApprovedSiteOutput,
   writeFlow,
   writeFlowBuildJob,
   writeTaste,
@@ -63,6 +64,7 @@ import {
   type TasteChoice,
 } from "@hitchhiker/engine";
 import { packagedPackage } from "@hitchhiker/engine";
+import { bindGuidedSampleBuild, isGuidedSampleProject, writeGuidedSampleSite } from "../guided-sample.ts";
 import { parseMultipartForm } from "../server/uploads.ts";
 import { galleryPreviewFile } from "./preview-file.ts";
 import { renderLocked, renderLogoView, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
@@ -316,6 +318,12 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
   } else if (form.action === "build") {
     try {
       const job = startApprovedFlowBuild(projectDir);
+      if (isGuidedSampleProject(projectDir)) {
+        bindGuidedSampleBuild(projectDir);
+        writeGuidedSampleSite(projectDir);
+      } else {
+        writeApprovedSiteOutput(projectDir);
+      }
       try {
         await startSiteBuild(projectDir);
       } catch (error: unknown) {

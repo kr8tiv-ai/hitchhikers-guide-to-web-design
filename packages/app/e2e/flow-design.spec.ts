@@ -109,8 +109,8 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.getByRole("button", { name: "Build the site" }).click();
-    await expect(page.getByText("Building")).toBeVisible();
-    await page.getByRole("link", { name: "Open the preview" }).click();
+    await expect(page.getByText("Building").or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible();
+    await page.goto(url.replace(/\/$/, "") + "/site-preview/");
     await expect(page.locator("[data-hero='1']")).toBeVisible();
   } finally {
     await stopChild(child);

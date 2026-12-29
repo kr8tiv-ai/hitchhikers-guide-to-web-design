@@ -156,12 +156,14 @@ export function renderPublishConfirm(input: {
   hostLine: string;
   costLine: string;
   previewHref: string;
+  backendHtml?: string;
 }): string {
   return `<section class="hh-publish" data-publish-confirm>
       <h1>Confirm the host and publish</h1>
       <p>Publishing sends the built site to the host you confirm. Nothing is sent until you approve this step.</p>
       <p data-launch-host>${escapeHtml(input.hostLine)}</p>
       <p data-launch-cost>${escapeHtml(input.costLine)}</p>
+      ${input.backendHtml ?? ""}
       <p><a href="${escapeHtml(input.previewHref)}">Open preview</a></p>
       <form method="post" action="/approve" data-publish-form>
         <input type="hidden" name="csrf" value="${escapeHtml(input.token)}" />

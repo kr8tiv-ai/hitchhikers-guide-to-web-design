@@ -85,7 +85,7 @@ export class InterviewError extends Error {
 
 const SUGGEST_FALLBACK = "No suggestion is written for this question yet.";
 const INTERVIEW_PREFIX = "interview:";
-const ANSWER_STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED"] as const;
+const ANSWER_STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED", "NOT_APPLICABLE"] as const;
 /** Two holds, then the next soft answer is stored. D-004. */
 const PUSH_LIMIT = 2;
 
@@ -310,7 +310,7 @@ class InterviewRun {
       imported: 0,
     };
     for (const answer of this.#answers) {
-      if (answer.status === "SKIPPED") {
+      if (answer.status === "SKIPPED" || answer.status === "NOT_APPLICABLE") {
         const question = this.#all.find((item) => item.id === answer.id);
         if (
           question?.followUpOf !== undefined &&
@@ -347,7 +347,7 @@ function recordFor(
 function addStatus(counts: Coverage, status: AnswerRecord["status"]): void {
   if (status === "ANSWERED") counts.answered += 1;
   else if (status === "SUGGESTED") counts.suggested += 1;
-  else if (status === "SKIPPED") counts.skipped += 1;
+  else if (status === "SKIPPED" || status === "NOT_APPLICABLE") counts.skipped += 1;
   else if (status === "SOFT") counts.soft += 1;
   else counts.imported += 1;
 }
@@ -519,7 +519,12 @@ function isFilled(answers: readonly AnswerRecord[], id: string, all: readonly Qu
   for (const answer of answers) {
     if (answer.id === id) latest = answer;
   }
-  if (latest === undefined || latest.value.trim() === "") return false;
+  if (latest === undefined) return false;
+  if (latest.status === "NOT_APPLICABLE") {
+    const question = all.find((item) => item.id === id);
+    return question === undefined || !followUpNeeded(question, answers);
+  }
+  if (latest.value.trim() === "") return false;
   const question = all.find((item) => item.id === id);
   if (id === "Q-14a" && latest.status === "SKIPPED" && question !== undefined && followUpNeeded(question, answers)) {
     return false;

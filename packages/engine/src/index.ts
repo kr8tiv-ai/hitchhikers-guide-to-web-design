@@ -263,6 +263,7 @@ export {
   stableApprovedSerialize,
   startApprovedFlowBuild,
   writeApprovedBuildInputs,
+  writeApprovedSiteOutput,
   writeFlowBuildJob,
 } from "./guide/approved-build-inputs.ts";
 export type {
