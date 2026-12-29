@@ -233,6 +233,30 @@ test("Matt farmland answers produce a brief with name, audience, listings, accou
   assert.equal(ACCOUNTS_SCOPE_LINE.includes("I can build working accounts and listings."), true);
 });
 
+test("nothing yet on the content question says the Guide will write draft text", async () => {
+  const dir = tempDir();
+  try {
+    const session = await openInterview(dir, "standard");
+    for (let step = 0; step < 40; step += 1) {
+      const question = session.next();
+      if (question === null) break;
+      if (question.id === "Q-13") {
+        await session.command({ type: "answer", text: "Nothing yet." });
+        const saved = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8")) as {
+          answers: Array<{ id: string; value: string }>;
+        };
+        const stored = saved.answers.find((answer) => answer.id === "Q-13")?.value ?? "";
+        assert.match(stored, /I will write draft text and make images for you to approve/);
+        return;
+      }
+      await session.command({ type: "skip" });
+    }
+    assert.fail("Q-13 was not asked");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("changing an earlier answer marks later dependent answers for review", () => {
   const dir = tempDir();
   try {

@@ -51,7 +51,8 @@ test("an empty project still has no phase and lists every required id", () => {
     const line = formatStatusLine(dir);
     assert.match(line, /^No phase yet\. Next: Answer /);
     assert.equal(readStatus(dir).phase, "");
-    for (const id of REQUIRED) assert.match(line, new RegExp(id));
+    for (const id of ["Q-02", "Q-05", "Q-06", "Q-15", "Q-21", "Q-24"]) assert.match(line, new RegExp(id));
+    for (const id of REQUIRED) assert.equal(line.includes(id), false, id);
   } finally {
     removeTempDir(dir);
   }

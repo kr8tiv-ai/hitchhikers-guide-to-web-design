@@ -401,6 +401,7 @@ function offeredQuestions(all: readonly Question[], answers: readonly AnswerReco
 
 function storedAnswer(id: string, text: string): string {
   let value = withAccountsScope(id, text);
+  value = withEmptyContentNote(id, value);
   if ((id === "Q-21" || id === "DP-6.2") && value.trim() !== "" && !/[.!?]$/.test(value.trim())) {
     value = `${value.trim()}.`;
   }
@@ -413,6 +414,15 @@ function withAccountsScope(id: string, text: string): string {
   if (!scope.needed) return text;
   if (text.includes("I can build working accounts and listings.")) return text;
   return `${text.trim()} ${scope.line}`.trim();
+}
+
+const EMPTY_CONTENT_LINE = "I will write draft text and make images for you to approve.";
+
+function withEmptyContentNote(id: string, text: string): string {
+  if (id !== "Q-13") return text;
+  if (!/\bnothing yet\b/i.test(text)) return text;
+  if (text.includes(EMPTY_CONTENT_LINE)) return text;
+  return `${text.trim()} ${EMPTY_CONTENT_LINE}`.trim();
 }
 
 /** Store covered skips, unused follow-ups, and passed defaults so the brief still receives them. */

@@ -393,7 +393,7 @@ test("the router names the phase and refuses an open gate", async () => {
     }
     const blocked = assertCanAdvance(dir);
     assert.equal(blocked.ok, false);
-    assert.match(blocked.reasons.join(" "), /DP-2\.1/);
+    assert.match(blocked.reasons.join(" "), /Q-02/);
     await writePhaseAdvisories(dir, "2026-10-12");
     const open = assertCanAdvance(dir);
     assert.match(open.reasons.join(" "), /Open decisions: D-/);

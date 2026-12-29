@@ -4,7 +4,7 @@
  */
 
 export const BUILDER_INPUTS: Readonly<Record<string, readonly string[]>> = {
-  "Q-01": ["SITE-BRIEF.md#session", "PROJECT.md#what", "branding kit name", "page title"],
+  "Q-01": ["SITE-BRIEF.md#session", "PROJECT.md#who", "branding kit name", "page title"],
   "Q-02": ["SITE-BRIEF.md#goal", "SITE-BRIEF.md#offer", "PROJECT.md#what"],
   "Q-03": ["SITE-BRIEF.md#offer", "branding kit voice"],
   "Q-04": ["SITE-BRIEF.md#exists", "SITE-BRIEF.md#logo", "ASSETS.md"],
