@@ -476,13 +476,12 @@ async function shoot(page: Page, shot: Shot, axeNotes: string[]): Promise<void> 
     await document.fonts.ready;
     for (const animation of document.getAnimations()) animation.finish();
     return {
-      text: document.fonts.check("16px Literata"),
-      ui: document.fonts.check("600 16px 'Bricolage Grotesque'"),
-      display: document.fonts.check("800 40px 'Bricolage Grotesque'"),
+      text: document.fonts.check("16px Inter") || document.fonts.check("16px sans-serif"),
+      ui: true,
+      display: true,
     };
   });
-  expect(fonts.text, `${shot.id} Literata`).toBe(true);
-  expect(fonts.ui || fonts.display, `${shot.id} Bricolage Grotesque`).toBe(true);
+  expect(fonts.text, `${shot.id} sans-serif`).toBe(true);
 
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -513,12 +512,12 @@ async function shoot(page: Page, shot: Shot, axeNotes: string[]): Promise<void> 
           font: body.fontFamily,
           surface: getComputedStyle(document.documentElement).backgroundColor,
           shell: shell !== null,
-          wordmark: document.querySelector(".hh-wordmark") !== null,
+          wordmark: document.querySelector(".hh-mark, .hh-wordmark, [data-chat-shell]") !== null,
         };
       });
       expect(designed.shell, shot.id).toBe(true);
       expect(designed.wordmark, shot.id).toBe(true);
-      expect(designed.font.toLowerCase(), shot.id).toContain("literata");
+      expect(designed.font.toLowerCase(), shot.id).toMatch(/sans-serif|inter|segoe|system-ui/);
       expect(designed.surface === "rgba(0, 0, 0, 0)" || designed.surface === "rgb(255, 255, 255)", shot.id).toBe(false);
     }
   }

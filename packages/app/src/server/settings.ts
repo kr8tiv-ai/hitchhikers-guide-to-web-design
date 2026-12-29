@@ -30,7 +30,7 @@ const EFFORTS = ["medium", "high", "xhigh"] as const;
 
 export type VoiceChoice = (typeof VOICES)[number];
 
-const REFUSE_XAI = "xAI speech-to-text stays off until you accept the rate.";
+const REFUSE_XAI = "Paid voice stays off until you opt in.";
 const RATES_URL = pathToFileURL(packagedModule("voice", "src/xai-stt.ts"));
 
 interface RateSide {
@@ -123,27 +123,27 @@ export function renderSettingsMain(
     : "";
   return `<form class="hh-qcard hh-rise hh-rise--2" method="post" action="/settings" data-settings-form data-accepted="${view.accepted ? "true" : "false"}">
       <h1 class="hh-qcard__title">Settings</h1>
-      <p class="hh-qcard__why">Voice, model, and effort for this project. The rate sits here before xAI speech-to-text can be turned on. The first-run tour is saved with these settings. Replay tour is in the menu.</p>
+      <p class="hh-qcard__why">Voice, model, and effort for this project. Replay tour is in the Settings menu.</p>
       ${flashHtml}
       <input type="hidden" name="csrf" value="${escapeHtml(token)}" />
       <div data-settings="voice">
         <p class="hh-qcard__label" id="settings-voice-label">Voice</p>
         <div class="hh-qcard__actions" role="radiogroup" aria-labelledby="settings-voice-label">
-          ${choice("voice", "browser", "Browser", view.voice === "browser")}
-          ${choice("voice", "local", "Local", view.voice === "local")}
-          ${choice("voice", "xai", "xAI", view.voice === "xai")}
+          ${choice("voice", "browser", "This browser, free", view.voice === "browser")}
+          ${choice("voice", "local", "This computer, free", view.voice === "local")}
+          ${choice("voice", "xai", "Paid voice", view.voice === "xai")}
         </div>
-        <p class="hh-qcard__why">${escapeHtml(VOICE_PRIVACY_HELP)} Local whisper is used only when it is installed and this browser has no speech recognition. xAI is billed at the rate below and stays off until you accept that rate.</p>
+        <p class="hh-qcard__why">The free choice uses this browser and needs no setup. ${escapeHtml(VOICE_PRIVACY_HELP)} This computer is the free fallback when the browser cannot listen. Paid voice uses xAI and costs money. It stays off until you opt in.</p>
         ${note}
       </div>
       <div data-settings="rate">
-        <p class="hh-qcard__label">Speech-to-text rate</p>
-        <p data-stt-rate="rest" data-per-hour="${view.restPerHour}"><span class="hh-kicker">REST</span> ${escapeHtml(view.restPriceText)} per hour.</p>
-        <p data-stt-rate="streaming" data-per-hour="${view.streamingPerHour}"><span class="hh-kicker">Streaming</span> ${escapeHtml(view.streamingPriceText)} per hour.</p>
+        <p class="hh-qcard__label">Paid voice</p>
+        <p data-stt-rate="rest" data-per-hour="${view.restPerHour}">Paid voice is billed while it listens. A typical cost is about ${escapeHtml(view.restPriceText)} per hour.</p>
+        <p data-stt-rate="streaming" data-per-hour="${view.streamingPerHour}">Live listening costs about ${escapeHtml(view.streamingPriceText)} per hour.</p>
         ${acceptedLine}
         <label class="hh-btn hh-btn--secondary">
           <input type="checkbox" name="acceptQuote" value="yes"${view.accepted ? " checked" : ""} />
-          I accept these rates
+          I want the paid voice and I understand it costs money
         </label>
       </div>
       <div data-settings="model">

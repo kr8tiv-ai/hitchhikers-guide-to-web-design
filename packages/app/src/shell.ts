@@ -9,21 +9,28 @@ export function renderShell(): string {
     <link rel="stylesheet" href="src/design/type.css" />
     <link rel="stylesheet" href="src/design/components.css" />
     <link rel="stylesheet" href="src/shell.css" />
+    <link rel="stylesheet" href="src/chat.css" />
   </head>
-  <body>
+  <body class="hh-app" data-chat-shell>
     <a class="hh-skip" href="#transcript">Skip to the transcript</a>
     <div class="hh-shell">
-      <header class="hh-mast hh-rise">
-        <div class="hh-mast__row">
-          <h1 class="hh-kicker">The Hitchhiker's Guide to Web Design</h1>
-          <p class="hh-kicker">Desk</p>
+      <header class="hh-top">
+        <div class="hh-brand">
+          <span class="hh-mark" aria-hidden="true">H</span>
+          <h1>Hitchhiker's Guide to Web Design</h1>
         </div>
-        <div class="hh-wordmark" role="img" aria-label="Don't Panic"></div>
-        <p class="hh-dek">Don't Panic. One question at a time. The work saves on this machine.</p>
+        <details class="hh-settings-menu" data-settings-menu>
+          <summary class="hh-iconbtn" aria-label="Settings">Settings</summary>
+          <div class="hh-settings-menu__panel">
+            <a href="/settings">Settings and voice</a>
+            <a href="/tools">Install tools</a>
+            <a href="/?tour=1">Replay tour</a>
+          </div>
+        </details>
       </header>
 
-      <div class="hh-columns">
-        <main class="hh-read">
+      <div class="hh-main">
+        <main class="hh-read hh-chat">
           <div class="hh-interview" data-interview>
             <div class="hh-interview__head" data-interview-head></div>
             <section class="hh-rise hh-rise--3" data-region="question" aria-label="Question">
@@ -34,7 +41,10 @@ export function renderShell(): string {
             </section>
           </div>
 
-          <div data-project-slot></div>
+          <details class="hh-project-fold" data-project-fold open>
+            <summary>Project</summary>
+            <div data-project-slot></div>
+          </details>
 
           <section class="hh-log hh-rise hh-rise--2" id="transcript" data-region="transcript" aria-label="Transcript">
             <p class="hh-turn">
@@ -43,41 +53,6 @@ export function renderShell(): string {
             </p>
           </section>
         </main>
-
-        <nav class="hh-rise hh-rise--4" aria-label="Guide map">
-          <ol class="hh-map">
-            <li class="hh-map__item hh-map__item--current">
-              <span class="hh-map__index">01</span>
-              <span class="hh-map__name">Don't Panic</span>
-              <span class="hh-map__note">The interview. No question is open.</span>
-            </li>
-            <li class="hh-map__item">
-              <span class="hh-map__index">02</span>
-              <span class="hh-map__name">Babel Fish</span>
-              <span class="hh-map__note">Brand kit, after the brief is approved.</span>
-            </li>
-            <li class="hh-map__item">
-              <span class="hh-map__index">03</span>
-              <span class="hh-map__name">Deep Thought</span>
-              <span class="hh-map__note">Spec, prompts, and the stack.</span>
-            </li>
-            <li class="hh-map__item">
-              <span class="hh-map__index">04</span>
-              <span class="hh-map__name">Improbability Drive</span>
-              <span class="hh-map__note">The build, one prompt at a time.</span>
-            </li>
-            <li class="hh-map__item">
-              <span class="hh-map__index">05</span>
-              <span class="hh-map__name">Mostly Harmless</span>
-              <span class="hh-map__note">Gates, then another pass if you want one.</span>
-            </li>
-            <li class="hh-map__item">
-              <span class="hh-map__index">06</span>
-              <span class="hh-map__name">So Long and Thanks for All the Fish</span>
-              <span class="hh-map__note">Deploy, only after a yes.</span>
-            </li>
-          </ol>
-        </nav>
       </div>
 
       <footer class="hh-status" data-region="status">

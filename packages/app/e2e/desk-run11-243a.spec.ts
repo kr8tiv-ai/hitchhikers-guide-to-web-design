@@ -39,7 +39,13 @@ test("the tour is in view and focused after create and replay", async ({ page })
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.emulateMedia({ reducedMotion: viewport.reduced ? "reduce" : "no-preference" });
       if (index === 0) await page.goto(url);
-      else await page.locator(".hh-project__new > summary").click();
+      else {
+        await openProjectFold(page);
+        const created = page.locator(".hh-project__new");
+        if (!(await created.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+          await created.locator(":scope > summary").click();
+        }
+      }
       const dest = path.join(sandbox, "sites", viewport.name.toLowerCase().replace(/\s+/g, "-"));
       await page.locator("#hh-new-name").fill(viewport.name);
       await page.locator("#hh-new-dir").fill(dest);
@@ -47,8 +53,8 @@ test("the tour is in view and focused after create and replay", async ({ page })
       await page.waitForURL(/[?&]tour=1(?:&|$)/);
       await expectTourLanded(page);
 
-      await page.locator(".hh-desk-menu > summary").click();
-      await page.getByRole("button", { name: "Replay tour" }).click();
+      await page.locator("[data-settings-menu] > summary").click();
+      await page.getByRole("link", { name: "Replay tour" }).click();
       await page.waitForURL(/[?&]tour=1(?:&|$)/);
       await expectTourLanded(page);
     }
@@ -128,6 +134,13 @@ function readUrl(child: ChildProcess): Promise<string> {
       reject(new Error(`desk exited ${code ?? "null"}\n${stderr}\n${stdout}`));
     });
   });
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 async function stopChild(child: ChildProcess): Promise<void> {

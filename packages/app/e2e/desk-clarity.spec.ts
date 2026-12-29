@@ -95,6 +95,7 @@ test.describe("desk clarity", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await showApp(page);
+    await openProjectFold(page);
     const bar = page.locator("[data-tour-spot='project']");
     await expect(bar.getByRole("button", { name: "Save project" })).toBeVisible();
     await expect(bar.getByRole("button", { name: "Resume project" })).toBeVisible();
@@ -243,6 +244,13 @@ function readUrl(child: ChildProcess): Promise<string> {
       reject(new Error(`desk exited ${code ?? "null"}\n${stderr}\n${stdout}`));
     });
   });
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 async function stopChild(child: ChildProcess): Promise<void> {

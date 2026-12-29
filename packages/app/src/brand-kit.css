@@ -1,4 +1,46 @@
 /* Brand-kit desk. Colour and type come from the shell tokens. Swatch fills are inline. */
+/* Kit faces stay here so the app chrome can use a plain sans-serif stack. */
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../../public/fonts/BricolageGrotesque-opsz96-wght800.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../public/fonts/BricolageGrotesque-opsz16-wght600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../public/fonts/Literata-opsz16-wght400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Literata";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../public/fonts/Literata-Italic-opsz16-wght400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../public/fonts/Literata-opsz16-wght600.woff2") format("woff2");
+}
+
 
 a.hh-skip {
   position: absolute;
@@ -46,7 +88,7 @@ a.hh-skip:focus-visible {
   padding: var(--space-2) var(--space-4);
   border-left: var(--spine) solid var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
-  color: var(--color-accent);
+  color: color-mix(in srgb, var(--color-accent) 70%, var(--color-ink));
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--type-small);

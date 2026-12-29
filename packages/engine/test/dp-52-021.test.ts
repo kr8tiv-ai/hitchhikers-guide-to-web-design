@@ -17,10 +17,10 @@ import { loadTree, type Question } from "../src/tree.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
-const FALLBACK = "No favorites yet? Let's look at a few sites together. Say love, meh, or hate.";
+const FALLBACK = "No favorites yet? Let us look at a few sites together. Say love, meh, or hate.";
 const FOUR =
   "Patagonia: big quiet photography and plain type. Aesop: restraint, lots of empty space, small calm type. Kinfolk: slow editorial scroll and soft color. Airbnb Luxe: clean listing cards and gallery.";
-const NAMED = "You named Patagonia, Aesop, Kinfolk and Airbnb Luxe. Let's look at a few more sites together. Say love, meh, or hate.";
+const NAMED = "You named Patagonia, Aesop, Kinfolk and Airbnb Luxe. Let us look at a few more sites together. Say love, meh, or hate.";
 
 function byId(all: readonly Question[], id: string): Question {
   const found = all.find((question) => question.id === id);
@@ -41,7 +41,7 @@ test("gallery walk ask names up to four sites and keeps the empty wording", () =
   assert.equal(NAMED.includes("No favorites yet"), false);
   assert.equal(
     galleryWalkAsk("Patagonia: the quiet type.", FALLBACK),
-    "You named Patagonia. Let's look at a few more sites together. Say love, meh, or hate.",
+    "You named Patagonia. Let us look at a few more sites together. Say love, meh, or hate.",
   );
   assert.equal(galleryWalkAsk("Patagonia", FALLBACK).includes("No favorites yet"), false);
   for (const empty of ["", "none", "None.", "No favorites", "No sites", "No loved sites named.", "skip"]) {
@@ -50,7 +50,7 @@ test("gallery walk ask names up to four sites and keeps the empty wording", () =
   const messy = galleryWalkAsk("Loved: Patagonia and Aesop: calm type, and Kinfolk: slow scroll.", FALLBACK);
   assert.equal(
     messy,
-    "You named Patagonia, Aesop and Kinfolk. Let's look at a few more sites together. Say love, meh, or hate.",
+    "You named Patagonia, Aesop and Kinfolk. Let us look at a few more sites together. Say love, meh, or hate.",
   );
   assert.equal(messy.includes("No favorites yet"), false);
   const five = galleryWalkAsk(
@@ -85,7 +85,7 @@ test("DP-5.2 uses the recorded answer even when DP-5.1 is absent from the list",
 });
 
 test("a model line cannot put the stale sentence back once sites are named", () => {
-  const stale = "No favorites yet? Let's look at a few sites together. Say love, meh, or hate.";
+  const stale = "No favorites yet? Let us look at a few sites together. Say love, meh, or hate.";
   const applied = applyGalleryWalk(stale, "No favorites yet? The walk can still help.", FOUR, FALLBACK);
   assert.equal(applied.ask, NAMED);
   assert.equal(applied.lead, "");

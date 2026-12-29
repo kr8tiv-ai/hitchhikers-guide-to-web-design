@@ -11,7 +11,7 @@ import { settleQuestionText } from "../src/question-parts.ts";
 const OFFER = "What do you sell or give away, and why should anyone care?";
 const PAGES = "Which pages do you think you need? We can change this later.";
 const PROOF = "What real proof can the site show: testimonials, reviews, numbers, client names, or press?";
-const ANALYTICS = "We'll count visitors privately. Change?";
+const ANALYTICS = "We will count visitors privately. Change?";
 
 /** Step 726 in the bug note, QA-LOG step 727, DP-2.7. */
 const STEP_726 =

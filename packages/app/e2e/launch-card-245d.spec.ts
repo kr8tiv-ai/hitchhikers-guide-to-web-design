@@ -49,9 +49,13 @@ test("the launch card records a yes and stays inside a phone screen", async ({ p
     await page.setViewportSize({ width: 375, height: 800 });
 
     await button.click();
-    await expect(page.locator("[data-launch-state]")).toHaveText("Yes recorded. Nothing has been sent.");
-    await expect(page.locator("[data-launch-yes]")).toBeDisabled();
+    await expect(page.locator("[data-publish-confirm]")).toBeVisible();
+    await expect(page.locator("[data-publish-confirm]")).toContainText("Confirm the host");
+    await expect(page.locator("body")).not.toContainText("Yes recorded");
     expect(await overflow(page)).toBeLessThanOrEqual(1);
+    await page.locator('input[name="confirmHost"]').check();
+    await page.locator("[data-publish-approve]").click();
+    await expect(page.locator("body")).toContainText("The host is confirmed");
     const saved = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json"), "utf8")) as {
       yes: boolean;
       host: string;
@@ -115,7 +119,11 @@ test("the launch card suggests the host named in the brief", async ({ page }) =>
     expect(await overflow(page)).toBeLessThanOrEqual(1);
 
     await card.locator("[data-launch-yes]").click();
-    await expect(page.locator("[data-launch-state]")).toHaveText("Yes recorded. Nothing has been sent.");
+    await expect(page.locator("[data-publish-confirm]")).toBeVisible();
+    await expect(page.locator("[data-launch-host]")).toContainText("Cloudflare Pages");
+    await page.locator('input[name="confirmHost"]').check();
+    await page.locator("[data-publish-approve]").click();
+    await expect(page.locator("body")).toContainText("The host is confirmed as Cloudflare Pages");
     const saved = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json"), "utf8")) as {
       yes: boolean;
       host: string;

@@ -118,7 +118,7 @@ test("the finished screen says Interview done and Guide Entry once, from saved a
     const html = await (await fetch(handle.url)).text();
     const progress = `Interview done (${asked.length} of ${asked.length})`;
     assert.equal(times(html, progress), 1);
-    assert.equal(times(html, "Guide Entry is next."), 1);
+    assert.equal(times(html, "Here is what I understood. Change anything before I design."), 1);
     const router = /data-router-status>([^<]*)</.exec(html);
     assert.ok(router?.[1]);
     assert.match(router[1], /review the Site Brief/);

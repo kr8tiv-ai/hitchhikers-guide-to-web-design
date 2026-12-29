@@ -346,7 +346,7 @@ test("a logo file stays in the project and the brand plate reads it", async () =
     const hiddenBody = await hidden.text();
     assert.equal(hidden.status, 404);
     assert.equal((hidden.headers.get("content-type") ?? "").includes("image/svg+xml"), false);
-    assert.equal(hiddenBody.replace(/<svg class="hh-nav__icon"[\s\S]*?<\/svg>/g, "").includes("<svg"), false);
+    assert.equal(hiddenBody.replace(/<svg\b[^>]*aria-hidden="true"[\s\S]*?<\/svg>/g, "").includes("<svg"), false);
     assert.equal(hiddenBody.includes(SVG.toString("utf8")), false);
 
     const assets = await postFile(handle, token, "assets.png", "image/png", PNG, "Q-04");
