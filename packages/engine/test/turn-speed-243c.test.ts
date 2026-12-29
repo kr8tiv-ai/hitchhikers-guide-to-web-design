@@ -39,7 +39,7 @@ test("an ordinary answer does not run the closing recap or the host step", async
   const session: GuideSession = { projectDir, depth: "deep", language: "en", pushes: {} };
   try {
     const card = await runTurn(session, { kind: "answer", text: "For myself." }, { think: model });
-    assert.equal(card.questionId, "DP-0.2");
+    assert.equal(card.questionId, "Q-02");
     assert.equal(card.status, "asked");
     assert.equal(readPendingClose(projectDir), null);
     assert.equal(closingRecapCheckCount(), recapsBefore);

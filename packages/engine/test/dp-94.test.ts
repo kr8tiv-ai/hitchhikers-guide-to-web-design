@@ -14,7 +14,7 @@ import { openInterview, type AnswerRecord } from "../src/interview.ts";
 import { loadTree, questionsForDepth, questionsToAsk } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 
 /** Answers that change which later questions apply, from the Paradise Found interview. */
 const PARADISE: Record<string, string> = {

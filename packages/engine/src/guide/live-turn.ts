@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CassetteError, CassetteMissError } from "../ai/cassette.ts";
@@ -17,7 +16,7 @@ import { InterviewError, openInterview } from "../interview.ts";
 import { replaceViaTemp, withStateLock } from "../lock.ts";
 import { PersonaError, buildSystemPrompt } from "../persona.ts";
 import { awaitPendingSummary, bindPacket, refreshSummary, syncAnswer, syncInterviewFacts } from "../context/index.ts";
-import { interviewTreeFile, packagedPackage } from "../packaged-dir.ts";
+import { interviewTreeFileFor, packagedPackage } from "../packaged-dir.ts";
 import { loadTree, type Question } from "../tree.ts";
 import { primeUtf8Cache, readUtf8Cached } from "../text-cache.ts";
 import type { AnswerRecord } from "../required.ts";
@@ -498,7 +497,7 @@ async function advance(
 }
 
 /** Motion answers a closing contradiction can correct. Same ids as BRIEF_SOURCES.motion. */
-const MOTION_SOURCE_IDS = ["DP-6.1", "DP-6.2", "DP-6.3", "DP-6.4", "DP-6.6"];
+const MOTION_SOURCE_IDS = ["Q-21", "D-motion-sensitivity", "DP-6.1", "DP-6.2", "DP-6.3", "DP-6.4", "DP-6.6"];
 
 let closingRecapChecks = 0;
 
@@ -784,7 +783,9 @@ function promptContext(s: GuideSession, question: Question): string {
     if (
       question.id === "DP-5.2" ||
       question.id === "DP-1.1" ||
+      question.id === "Q-04a" ||
       question.id === "DP-1.2" ||
+      question.id === "Q-17" ||
       question.id === "DP-4.3"
     ) {
       const gate = gateQuestion(question, state, questions);
@@ -952,9 +953,7 @@ function personaSkillPath(): string {
 }
 
 function resolveTreePath(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 function isQuiet(error: unknown): boolean {

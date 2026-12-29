@@ -17,7 +17,7 @@ const skillPath = path.resolve(
   "guide-persona",
   "SKILL.md",
 );
-const treeFile = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(here, "..", "..", "..", "interview", "legacy-tree.yaml");
 const engineSrc = path.resolve(here, "..", "src");
 const enginePackage = path.resolve(here, "..", "package.json");
 

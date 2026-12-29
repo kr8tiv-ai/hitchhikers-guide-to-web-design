@@ -135,18 +135,18 @@ test.describe("desk clarity", () => {
     await expect(page.locator("[data-restart-cancel]")).toBeFocused();
     await page.locator("[data-restart-cancel]").click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue("Keep this answer.");
 
     await page.locator("#hh-card-draft").fill("For a client who sells towels.");
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     await page.locator("[data-restart-open]").click();
     await expect(dialog).toContainText("The interview returns to the first question.");
     await dialog.locator("button[type='submit']").click();
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     const state = await readFile(path.join(projectDir, ".hitchhiker", "STATE.md"), "utf8");
-    expect(state).toContain("interview:DP-0.1");
+    expect(state).toContain("interview:Q-01");
   });
 
   test("axe reports no serious or critical violations in light and dark", async ({ page }) => {

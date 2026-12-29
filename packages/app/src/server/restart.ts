@@ -4,10 +4,9 @@
  * interview.json stays version 1. STATE.md keeps its existing fields.
  */
 
-import { existsSync } from "node:fs";
 import path from "node:path";
 import {
-  interviewTreeFile,
+  interviewTreeFileFor,
   loadConfig,
   loadState,
   loadTree,
@@ -20,9 +19,7 @@ import {
 } from "@hitchhiker/engine";
 
 function treeFile(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 export async function restartInterview(projectDir: string): Promise<void> {

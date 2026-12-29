@@ -18,7 +18,7 @@ import { judgePushback } from "../src/guide/pushback-judge.ts";
 import { loadTree, type Question } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 const NOTE = "accepted after one follow-up";
 const CITED = "Which part is missing from that month?";
 

@@ -33,12 +33,14 @@ interface AppManifestReport {
  * with no translation (2026-10-12). Mast and dashboard boxes were not re-recorded.
  * Spec 038 replaced the empty Drive title and button. The desk empty card is
  * one line shorter. Phone boxes stayed the same.
+ * Question height was recorded again after the 24-question interview replaced
+ * the first card. Mast and dashboard boxes stayed inside the earlier baseline.
  */
 const BASELINE: Record<"phone" | "desk", { desk: Record<string, Box>; dash: Record<string, Box> }> = {
   phone: {
     desk: {
       "header.hh-mast": { x: 23, y: 12, w: 336, h: 142.98 },
-      "[data-region='question']": { x: 23, y: 214.98, w: 336, h: 464.05 },
+      "[data-region='question']": { x: 23, y: 214.98, w: 336, h: 436.86 },
     },
     dash: {
       "header.hh-mast": { x: 23, y: 12, w: 336, h: 267.94 },
@@ -49,7 +51,7 @@ const BASELINE: Record<"phone" | "desk", { desk: Record<string, Box>; dash: Reco
   desk: {
     desk: {
       "header.hh-mast": { x: 71, y: 64, w: 1305, h: 155.52 },
-      "[data-region='question']": { x: 71, y: 287.52, w: 640, h: 770.88 },
+      "[data-region='question']": { x: 71, y: 287.52, w: 640, h: 707.09 },
     },
     dash: {
       "header.hh-mast": { x: 71, y: 64, w: 1305, h: 331.17 },

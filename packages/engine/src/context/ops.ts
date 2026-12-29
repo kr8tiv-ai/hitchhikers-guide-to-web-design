@@ -11,7 +11,7 @@ import { replaceViaTemp, withStateLock } from "../lock.ts";
 import { loadConfig } from "../config.ts";
 import { missingRequired, type AnswerRecord } from "../required.ts";
 import { loadState, saveState, type GuideState } from "../state.ts";
-import { interviewTreeFile } from "../packaged-dir.ts";
+import { interviewTreeFileFor } from "../packaged-dir.ts";
 import { loadTree, questionsForDepth, questionsToAsk } from "../tree.ts";
 import {
   isLive,
@@ -47,9 +47,7 @@ export function phaseNames(): readonly string[] {
 }
 
 function treeFile(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 function questionIds(projectDir: string): Set<string> {

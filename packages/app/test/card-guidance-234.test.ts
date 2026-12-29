@@ -13,7 +13,7 @@ import { renderDeskMotion } from "../src/motion-previews/index.ts";
 import { dropInternalCopy, INTERNAL_LINES, settleQuestionText } from "../src/question-parts.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const treeFile = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(here, "..", "..", "..", "interview", "legacy-tree.yaml");
 const project4File = path.resolve(here, "..", "..", "engine", "test", "fixtures", "project4-interview.json");
 
 const CLIP =

@@ -32,6 +32,7 @@ import { validateGuideMessage } from "../src/guide/validators.ts";
 import { openInterview } from "../src/interview.ts";
 import { pushbackFor } from "../src/pushback.ts";
 import type { Question } from "../src/tree.ts";
+import { installLegacyTree } from "./legacy-tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const cassetteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "cassettes", "guide");
@@ -59,7 +60,9 @@ function asThink(
 }
 
 function tempProject(): string {
-  return mkdtempSync(path.join(tmpdir(), "hh-guide-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-guide-"));
+  installLegacyTree(dir);
+  return dir;
 }
 
 function writeTree(projectDir: string, file = path.join(cassetteDir, "tree.yaml")): void {

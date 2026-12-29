@@ -11,7 +11,7 @@ import { loadTree, saveState } from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const treeFile = path.resolve(here, "../../../interview/tree.yaml");
+const treeFile = path.resolve(here, "../../../interview/legacy-tree.yaml");
 
 const DP71_ASK =
   "How much are you OK spending on AI-made stills and videos? $0, a little, a fair amount, or you name it.";

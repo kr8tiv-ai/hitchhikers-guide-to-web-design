@@ -69,12 +69,12 @@ test("each empty plate has one primary action and the brand plate keeps its ques
     const approve = await (await fetch(new URL("/approve", handle.url))).text();
     const drive = await (await fetch(new URL("/hh-dashboard", handle.url))).text();
 
-    assert.deepEqual(primaryHrefs(brand), ["/?question=DP-0.1"]);
+    assert.deepEqual(primaryHrefs(brand), ["/?question=Q-01"]);
     assert.match(brand, /<h1 class="hh-specimen__display">No kit on the desk<\/h1>/);
     assert.match(brand, /Approve the brief to print the kit/);
     assert.equal(brand.includes("The kit is not printed yet"), false);
 
-    assert.deepEqual(primaryHrefs(approve), ["/?question=DP-0.1"]);
+    assert.deepEqual(primaryHrefs(approve), ["/?question=Q-01"]);
     assert.match(approve, /Answer the open question/);
     assert.match(approve, /Nothing is waiting for a yes/);
     assert.equal(approve.includes(">Approve<"), false);
@@ -119,7 +119,7 @@ test("a fresh desk leads with the open question, not a start link", async () => 
     const html = await (await fetch(handle.url)).text();
     assert.equal(html.includes(`>${START_INTERVIEW_LABEL}</a>`), false);
     assert.equal(html.includes("No question yet"), false);
-    assert.match(html, /Is this website for your own business, or for a client\?/);
+    assert.match(html, /What should we call this project or brand\?/);
     assert.match(html, /Question 1 of /);
     assert.match(html, /Restart the interview/);
     const interview = html.indexOf("data-interview");
@@ -145,7 +145,7 @@ test("an empty card renders one button to the first question", () => {
   const replaced = replaceEmptyCard(empty, null);
   assert.equal(replaced.includes("No question yet"), false);
   assert.equal(primaryHrefs(replaced).length, 1);
-  assert.match(replaced, /href="\/\?question=DP-0\.1"/);
+  assert.match(replaced, /href="\/\?question=Q-01"/);
   assert.match(replaced, new RegExp(`>${START_INTERVIEW_LABEL}</a>`));
   const server = renderEmptyInterview("DP-0.1");
   assert.match(server, /href="\/\?question=DP-0\.1"/);
@@ -155,7 +155,7 @@ test("an empty card renders one button to the first question", () => {
       id: "DP-0.1",
       module: "ford",
       depth: ["deep"],
-      ask: "Is this website for your own business, or for a client?",
+      ask: "What should we call this project or brand?",
       why: "The answer picks the brief.",
       input: ["text"],
       skipDefault: "For myself.",

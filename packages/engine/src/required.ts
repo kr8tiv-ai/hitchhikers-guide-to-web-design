@@ -6,6 +6,7 @@
  * Appetite (DP-6.2) is a weight ceiling. It does not remove a library.
  */
 
+import { latestRecord } from "./guide/answer-ids.ts";
 import { spaceAfterTerminal } from "./guide/sentence-space.ts";
 import { briefAsksForWebglHero, phonePerformanceBudget } from "./spec/phone-budget.ts";
 
@@ -47,10 +48,9 @@ type AnswerStatus = (typeof STATUSES)[number];
  * The last record for an id wins. DP-7.2 is not required.
  */
 export function missingRequired(answers: AnswerRecord[]): string[] {
-  const latest = latestById(answers);
   const missing: string[] = [];
   for (const id of requiredIds()) {
-    if (!isPresent(latest.get(id))) missing.push(id);
+    if (!isPresent(latestRecord(answers, id))) missing.push(id);
   }
   return missing;
 }
@@ -61,24 +61,15 @@ export function missingRequired(answers: AnswerRecord[]): string[] {
  * line counts every record in the array. No book quote is added here.
  */
 export function renderBrief(answers: AnswerRecord[]): string {
-  const latest = latestById(answers);
   const lines: string[] = ["# Site Brief", ""];
   for (const section of BRIEF_SECTIONS) {
-    lines.push(`## ${section.heading}`, "", fieldBody(latest.get(section.id)), "");
+    lines.push(`## ${section.heading}`, "", fieldBody(latestRecord(answers, section.id)), "");
   }
   if (briefAsksForWebglHero(lines.join("\n"))) {
     lines.push(phonePerformanceBudget(), "");
   }
   lines.push(coverageLine(answers));
   return lines.join("\n");
-}
-
-function latestById(answers: readonly AnswerRecord[]): Map<string, AnswerRecord> {
-  const latest = new Map<string, AnswerRecord>();
-  for (const answer of answers) {
-    latest.set(answer.id, answer);
-  }
-  return latest;
 }
 
 function isPresent(record: AnswerRecord | undefined): boolean {

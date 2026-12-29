@@ -8,7 +8,7 @@ import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-test("answers DP-0.1 at 375 and shows the next question at 1440", async ({ page }) => {
+test("answers Q-01 at 375 and shows the next question at 1440", async ({ page }) => {
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-e2e-"));
   const serverFile = path.resolve(here, "../src/server/server.ts");
   const child = spawn(
@@ -36,8 +36,8 @@ test("answers DP-0.1 at 375 and shows the next question at 1440", async ({ page 
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
-    await expect(page.locator("#hh-card-ask")).toContainText("Is this website for your own business, or for a client?");
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
+    await expect(page.locator("#hh-card-ask")).toContainText("What should we call this project or brand?");
     const fits = await page.evaluate(() => {
       const root = document.documentElement;
       return root.scrollWidth <= root.clientWidth + 1;
@@ -54,8 +54,8 @@ test("answers DP-0.1 at 375 and shows the next question at 1440", async ({ page 
     await page.locator("#hh-card-draft").fill("For myself.");
     await expect(page.locator('[data-action="answer"]')).toBeEnabled();
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
-    await expect(page.locator("#hh-card-ask")).toContainText("Have you had a website before");
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
+    await expect(page.locator("#hh-card-ask")).toContainText("In one or two sentences, what is it, and who is it for?");
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => {
@@ -67,8 +67,8 @@ test("answers DP-0.1 at 375 and shows the next question at 1440", async ({ page 
     });
 
     const state = await readFile(path.join(projectDir, ".hitchhiker", "STATE.md"), "utf8");
-    expect(state).toContain("interview:DP-0.2");
-    expect(state).toContain("Answer DP-0.2.");
+    expect(state).toContain("interview:Q-02");
+    expect(state).toContain("Answer Q-02.");
     expect(errors).toEqual([]);
   } finally {
     await stopChild(child);

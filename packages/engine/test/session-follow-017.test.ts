@@ -14,7 +14,7 @@ import { loadTree } from "../src/tree.ts";
 import type { ThinkRequest, ThinkResult } from "../src/ai/think.ts";
 import { think } from "../src/ai/think.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 
 const FIRST =
   "Yes: the mark is the crescent, the wide caps are only the wordmark, and headings, palette, hero and a white logo version may change.";

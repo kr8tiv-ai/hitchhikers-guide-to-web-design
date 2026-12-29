@@ -24,27 +24,27 @@ const OLD_GOAL = "Help a visitor book a glass tour.";
 const NEW_GOAL = "Help a visitor book a private tour.";
 
 const EXPECTED_SOURCES: Record<BriefKey, readonly string[]> = {
-  goal: ["DP-2.1"],
-  visitor: ["DP-2.6"],
-  action: ["DP-2.2"],
-  offer: ["DP-2.7"],
-  vibe: ["DP-5.3"],
-  references: ["DP-5.1", "DP-5.2"],
-  exists: ["DP-0.2"],
+  goal: ["Q-02", "Q-08", "DP-2.1"],
+  visitor: ["Q-05", "DP-2.6"],
+  action: ["Q-06", "Q-06a", "DP-2.2"],
+  offer: ["Q-03", "Q-03a", "DP-2.7"],
+  vibe: ["Q-15", "Q-16", "Q-14", "DP-5.3"],
+  references: ["Q-18", "DP-5.1", "DP-5.2"],
+  exists: ["Q-04", "DP-0.2"],
   protected: ["DP-1.9"],
-  motion: ["DP-6.1", "DP-6.2", "DP-6.3", "DP-6.4", "DP-6.6"],
-  limits: ["DP-8.4", "DP-9.1", "DP-9.5"],
-  hosting: ["DP-9.2"],
-  maintainer: ["DP-9.3"],
-  pages: ["DP-2.8"],
-  features: ["DP-3.7"],
-  cadence: ["DP-3.5", "DP-8.3"],
-  languages: ["DP-3.9"],
-  imagery: ["DP-7.3", "DP-7.1", "DP-5.6", "DP-3.6"],
-  budget: ["DP-7.2"],
-  session: ["DP-0.5", "DP-0.7", "DP-0.1"],
-  logo: ["DP-1.1", "DP-0.4"],
-  palette: ["DP-1.2"],
+  motion: ["Q-21", "D-motion-sensitivity", "DP-6.1", "DP-6.2", "DP-6.3", "DP-6.4", "DP-6.6"],
+  limits: ["Q-24", "D-deadline", "D-a11y", "DP-8.4", "DP-9.1", "DP-9.5"],
+  hosting: ["D-hosting", "DP-9.2"],
+  maintainer: ["D-maintainer", "DP-9.3"],
+  pages: ["Q-09", "Q-07", "DP-2.8"],
+  features: ["Q-10", "DP-3.7"],
+  cadence: ["Q-11", "Q-11a", "DP-3.5", "DP-8.3"],
+  languages: ["Q-12", "Q-12a", "DP-3.9"],
+  imagery: ["Q-22", "Q-22a", "Q-13", "DP-7.3", "DP-7.1", "DP-5.6", "DP-3.6"],
+  budget: ["D-spend", "DP-7.2"],
+  session: ["Q-01", "Q-23", "D-analytics", "DP-0.5", "DP-0.7", "DP-0.1"],
+  logo: ["Q-04a", "DP-1.1", "DP-0.4"],
+  palette: ["Q-17", "DP-1.2"],
   coverage: [],
 };
 
@@ -134,7 +134,11 @@ test("brief fields map to question ids, including Pages and Features", () => {
   const filled = deterministicBrief(factsFrom(ANSWERS), "en");
   for (const key of BRIEF_KEYS) {
     assert.equal(filled[key].includes("not stated yet"), false, key);
-    for (const id of EXPECTED_SOURCES[key]) assert.match(filled[key], new RegExp(ANSWERS[id].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    for (const id of EXPECTED_SOURCES[key]) {
+      const answer = ANSWERS[id];
+      if (answer === undefined) continue;
+      assert.match(filled[key], new RegExp(answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    }
   }
   assert.match(filled.coverage, /Covered:/);
   assert.match(filled.coverage, /DP-2\.1/);

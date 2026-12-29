@@ -69,7 +69,7 @@ test("default click-to-toggle voice and a conversational turn never call paid sp
   await expect(page.locator("[data-voice-engine]")).toHaveText("Voice: browser (free)");
   await expect(page.locator('[data-action="answer"]')).toBeEnabled();
   await page.locator('[data-action="answer"]').click();
-  await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+  await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
   await expect(page.locator("[data-voice-engine]")).toHaveText("Voice: browser (free)");
   expect(seen.paid).toEqual([]);
   expect(seen.urls.filter((url) => isPaidSttUrl(url))).toEqual([]);
@@ -105,7 +105,7 @@ test("a browser without speech shows the fallback, still accepts typing, and spe
   await expect(page.locator("#hh-card-draft")).toHaveValue("For myself.");
   await expect(page.locator('[data-action="answer"]')).toBeEnabled();
   await page.locator('[data-action="answer"]').click();
-  await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+  await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
   await expect(page.locator("[data-voice-engine]")).toHaveText("Voice: unavailable");
 
   await page.emulateMedia({ colorScheme: "dark" });

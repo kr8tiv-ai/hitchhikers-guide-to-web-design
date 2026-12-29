@@ -39,13 +39,13 @@ test("one answer emits Checking, Writing, then Saving, and a skip emits none", a
       think: model,
       onProgress: (stage) => stages.push(stage),
     });
-    assert.equal(answered.questionId, "DP-0.2");
+    assert.equal(answered.questionId, "Q-02");
     assert.deepEqual(stages, [...ANSWER_PROGRESS]);
     const skipped = await runTurn(session, { kind: "skip" }, {
       think: model,
       onProgress: (stage) => stages.push(stage),
     });
-    assert.notEqual(skipped.questionId, "DP-0.2");
+    assert.notEqual(skipped.questionId, "Q-02");
     assert.deepEqual(stages, [...ANSWER_PROGRESS]);
   } finally {
     removeTempDir(projectDir);

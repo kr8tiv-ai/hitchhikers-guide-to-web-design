@@ -49,7 +49,7 @@ test("a slow judge still reports Checking within 2s and the log records each sta
     assert.equal(stages[0], "Checking your answer");
     assert.ok(firstAt - started < 2000, `first stage at ${firstAt - started}ms`);
     const answered = await pending;
-    assert.equal(answered.questionId, "DP-0.2");
+    assert.equal(answered.questionId, "Q-02");
     assert.deepEqual(stages, [...ANSWER_PROGRESS]);
     const log = readFileSync(path.join(projectDir, ".hitchhiker", "logs", "ai.ndjson"), "utf8");
     const rows = log

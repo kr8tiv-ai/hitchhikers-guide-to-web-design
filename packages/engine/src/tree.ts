@@ -43,6 +43,18 @@ export interface Question {
   tip?: string;
   /** `default` is stored and never asked. Omitted means the question is asked. */
   surface?: "ask" | "default";
+  /** Known answers shown as buttons. Typing and voice stay available. */
+  buttons?: string[];
+  /** Buttons already selected when the question opens. */
+  preselected?: string[];
+  /** Interview part label, such as "Part 1 of 6". */
+  part?: string;
+  /** False for a follow-up or a stored default. Omitted means a base question. */
+  base?: boolean;
+  /** Parent question id when this row is a follow-up. */
+  followUpOf?: string;
+  /** True when more than one button can be chosen. */
+  multi?: boolean;
 }
 
 export class TreeError extends Error {
@@ -94,6 +106,12 @@ const QUESTION_KEYS = new Set([
   "topic",
   "tip",
   "surface",
+  "buttons",
+  "preselected",
+  "part",
+  "base",
+  "follow_up_of",
+  "multi",
 ]);
 
 const KEY_RE = /^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/;
@@ -210,6 +228,28 @@ function toQuestion(value: Yaml, index: number): Question {
       throw new TreeError("surface", owned(id, `unknown surface token ${surface}`), id);
     }
     question.surface = surface;
+  }
+  const buttons = optionalStringList(value, "buttons", id);
+  if (buttons !== undefined) question.buttons = buttons;
+  const preselected = optionalStringList(value, "preselected", id);
+  if (preselected !== undefined) question.preselected = preselected;
+  const part = optionalString(value, "part", id);
+  if (part !== undefined) question.part = part;
+  const followUpOf = optionalString(value, "follow_up_of", id);
+  if (followUpOf !== undefined) question.followUpOf = followUpOf;
+  if (Object.hasOwn(value, "base")) {
+    const raw = value["base"];
+    if (raw !== "true" && raw !== "false") {
+      throw new TreeError("base", owned(id, "base must be true or false"), id);
+    }
+    question.base = raw === "true";
+  }
+  if (Object.hasOwn(value, "multi")) {
+    const raw = value["multi"];
+    if (raw !== "true" && raw !== "false") {
+      throw new TreeError("multi", owned(id, "multi must be true or false"), id);
+    }
+    question.multi = raw === "true";
   }
   return question;
 }

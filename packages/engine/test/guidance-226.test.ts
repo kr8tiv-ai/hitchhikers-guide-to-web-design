@@ -12,7 +12,7 @@ import { buildSystemPrompt } from "../src/persona.ts";
 import { loadTree, type Question } from "../src/tree.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const treeFile = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(here, "..", "..", "..", "interview", "legacy-tree.yaml");
 const skillPath = path.resolve(here, "..", "..", "grok-plugin", "skills", "guide-persona", "SKILL.md");
 
 const DP71_GUIDANCE =

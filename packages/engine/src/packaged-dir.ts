@@ -5,7 +5,7 @@
  * so the same walk hits the copied tree first. Node will not run TypeScript
  * from inside node_modules, so a bundle prefers the compiled `.js`.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -94,4 +94,54 @@ export function shippedRepoFile(relPosix: string): string {
 
 export function interviewTreeFile(): string {
   return shippedRepoFile("interview/tree.yaml");
+}
+
+/** The interview tree that shipped before Spec 040. Old projects still walk it. */
+export function legacyInterviewTreeFile(): string {
+  return shippedRepoFile("interview/legacy-tree.yaml");
+}
+
+/**
+ * A project tree wins. An older project that already answered DP questions
+ * keeps the legacy tree. A new project uses the 24-question tree.
+ */
+export function interviewTreeFileFor(projectDir: string): string {
+  const local = path.join(projectDir, "interview", "tree.yaml");
+  if (existsSync(local)) return local;
+  if (usesLegacyInterview(projectDir)) return legacyInterviewTreeFile();
+  return interviewTreeFile();
+}
+
+function usesLegacyInterview(projectDir: string): boolean {
+  const file = path.join(projectDir, ".hitchhiker", "interview.json");
+  if (!existsSync(file)) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return false;
+  }
+  const rows = answerRows(parsed);
+  let legacyAnswered = false;
+  for (const row of rows) {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) continue;
+    const record = row as { id?: unknown; status?: unknown };
+    if (typeof record.id !== "string") continue;
+    if (record.id.startsWith("Q-") || record.id.startsWith("D-")) return false;
+    const status = typeof record.status === "string" ? record.status : "";
+    if (
+      record.id.startsWith("DP-") &&
+      (status === "ANSWERED" || status === "SOFT" || status === "IMPORTED" || status === "SUGGESTED")
+    ) {
+      legacyAnswered = true;
+    }
+  }
+  return legacyAnswered;
+}
+
+function answerRows(parsed: unknown): unknown[] {
+  if (Array.isArray(parsed)) return parsed;
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const answers = (parsed as { answers?: unknown }).answers;
+  return Array.isArray(answers) ? answers : [];
 }

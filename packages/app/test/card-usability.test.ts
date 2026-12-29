@@ -330,16 +330,16 @@ test("the desk page shows one ask, Deep, the open count, and a full mast", async
     const html = page.body;
     const questions = questionsToAsk(loadTree(treeFile), "deep");
     const open = openRequiredCount(questions, readAnswers(dir), requiredIds());
-    const ask = "Is this website for your own business, or for a client?";
+    const ask = "What should we call this project or brand?";
     // The card shows the ask once. The clipped live region repeats it for assistive tech.
     assert.equal(occurrences(region(html, "question"), ask), 1);
     assert.equal(occurrences(region(html, "transcript"), ask), 0);
     assert.match(html, /Answers land here after you send one\./);
     const phase = escapeHtml("Don't Panic");
-    assert.match(html, new RegExp(`data-card-kicker>DP-0\\.1 · 1 of ${questions.length} · ${phase}<`));
+    assert.match(html, new RegExp(`data-card-kicker>Q-01 · 1 of ${questions.length} · ${phase}<`));
     assert.match(html, new RegExp(`data-open-required>${open} required still open<`));
     assert.match(html, /data-interview-mode="deep">Deep interview</);
-    assert.match(html, /placeholder="Yourself, or one named client\."/);
+    assert.match(html, /placeholder="The name people should see on the site\."/);
     assert.equal(html.includes(`id="hh-card-hint">${escapeHtml(ANSWER_HINT)}`), true);
     const card = region(html, "question");
     assert.equal(card.match(/hh-btn--primary/g)?.length, 1);
@@ -374,7 +374,7 @@ test("skip marks the assumption on the next card and shrinks the mast", async ()
       "POST",
       "/api/skip",
       { "content-type": "application/json", "x-hh-csrf": token },
-      JSON.stringify({ questionId: "DP-0.1" }),
+      JSON.stringify({ questionId: "Q-01" }),
     );
     assert.equal(skipped.status, 200);
     const settled = await settleRaw(handle.port, skipped);
@@ -383,36 +383,37 @@ test("skip marks the assumption on the next card and shrinks the mast", async ()
     assert.ok(isRecord(payload.session));
     const session = payload.session;
     assert.ok(isRecord(session.question));
-    assert.equal(session.question.id, "DP-0.2");
+    assert.equal(session.question.id, "Q-02");
     assert.equal(session.required, true);
     const questions = questionsToAsk(loadTree(treeFile), "deep");
     const answers = readAnswers(dir);
     const open = openRequiredCount(questions, answers, requiredIds());
+    const nextIndex = questions.findIndex((question) => question.id === "Q-02") + 1;
     assert.ok(isRecord(session.counts));
     assert.equal(session.counts.openRequired, open);
-    assert.equal(session.counts.index, 2);
+    assert.equal(session.counts.index, nextIndex);
     assert.ok(isRecord(session.progress));
     assert.equal(session.progress.skipped, 1);
     assert.equal(session.mastCompact, true);
-    assert.equal(session.mastLine, "Don't Panic · DP-0.2");
+    assert.equal(session.mastLine, "Don't Panic · Q-02");
     assert.ok(isRecord(session.assumption));
     assert.equal(session.assumption.kind, "skipped");
-    assert.equal(session.assumption.value, "For myself.");
+    assert.equal(session.assumption.value, "Name not given yet.");
 
     const page = await raw(handle.port, "GET", "/");
     const html = page.body;
-    const ask = "Have you had a website before? What did you use to make it? Paste any links you have.";
-    const previous = "Is this website for your own business, or for a client?";
+    const ask = "In one or two sentences, what is it, and who is it for?";
+    const previous = "What should we call this project or brand?";
     assert.equal(occurrences(region(html, "question"), ask), 1);
     assert.equal(occurrences(region(html, "transcript"), ask), 0);
     assert.equal(occurrences(region(html, "transcript"), previous), 1);
-    assert.match(html, /data-assumed="skipped">Assumed: For myself\.</);
+    assert.match(html, /data-assumed="skipped">Assumed: Name not given yet\.</);
     const phase = escapeHtml("Don't Panic");
-    assert.match(html, new RegExp(`data-card-kicker>DP-0\\.2 · 2 of ${questions.length} · ${phase}<`));
+    assert.match(html, new RegExp(`data-card-kicker>Q-02 · ${nextIndex} of ${questions.length} · ${phase}<`));
     assert.match(html, new RegExp(`data-open-required>${open} required still open<`));
     assert.match(html, /data-mast="line"/);
     assert.match(html, /<div data-mast-full hidden>/);
-    assert.match(html, new RegExp(`data-mast-line>${phase} · DP-0\\.2<`));
+    assert.match(html, new RegExp(`data-mast-line>${phase} · Q-02<`));
     assert.match(html, /class="hh-wordmark"/);
     assert.equal(region(html, "question").includes("data-skip-confirm"), false);
   });

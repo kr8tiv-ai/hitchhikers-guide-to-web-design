@@ -21,6 +21,7 @@ import { lintMotionSource } from "./motion.ts";
 import { OPACITY_KEEP_MS } from "../tier-zero-still.ts";
 import { renderTokensSection, tokensFor, type BrandFill, type StyleWorld } from "@hitchhiker/design-system";
 import { deriveMotionConstitution, renderMotionConstitution, writeMotionTokens } from "./motion-constitution.ts";
+import { idsFor } from "../guide/answer-ids.ts";
 
 export const DESIGN_MD_PATH = "DESIGN.md";
 export const MOTION_TS_PATH = "src/scripts/motion.ts";
@@ -852,7 +853,11 @@ function ratioText(value: number): string {
 }
 
 function answeredValue(answers: readonly BrandAnswer[], id: string): string {
-  const found = answers.find((answer) => answer.id === id);
+  const wanted = new Set(idsFor(id));
+  let found: BrandAnswer | undefined;
+  for (const answer of answers) {
+    if (answer.id !== undefined && wanted.has(answer.id)) found = answer;
+  }
   if (found === undefined) return "";
   if (found.status === "SKIPPED" || found.status === "NOT_APPLICABLE" || found.status === "UNANSWERED") return "";
   return found.value.trim();

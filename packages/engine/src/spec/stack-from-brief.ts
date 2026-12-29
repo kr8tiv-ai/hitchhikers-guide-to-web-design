@@ -15,8 +15,8 @@ import type { StackDecision, StackPick } from "./stack.ts";
 const PICKS = ["astro", "next", "vite-react", "sveltekit"] as const;
 
 /** DP-9.2 and DP-3.7, the same ids BRIEF_SOURCES uses for hosting and features. */
-const HOSTING_IDS = new Set(["DP-9.2", "hosting"]);
-const FEATURE_IDS = new Set(["DP-3.7", "features"]);
+const HOSTING_IDS = new Set(["DP-9.2", "D-hosting", "Q-24", "hosting"]);
+const FEATURE_IDS = new Set(["DP-3.7", "Q-10", "features"]);
 const SKIPPED = new Set(["SKIPPED", "NOT_APPLICABLE", "UNANSWERED"]);
 
 const VITE_SIGNAL = /\bvite\b|react\s+spa/i;

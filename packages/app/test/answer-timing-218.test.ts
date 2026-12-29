@@ -102,7 +102,7 @@ test("answer progress is on the stream within 2s of a slow guide", async () => {
         "POST",
         "/api/answer",
         { "content-type": "application/json", "x-hh-csrf": token },
-        JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+        JSON.stringify({ questionId: "Q-01", text: "For myself." }),
       );
       let seen = false;
       while (!seen && Date.now() - started < 2000) {

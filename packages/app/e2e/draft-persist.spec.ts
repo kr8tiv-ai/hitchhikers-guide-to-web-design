@@ -13,7 +13,7 @@ import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUSH_LINE = "Name one concrete detail.";
-const HELPER = "Yourself, or one named client.";
+const HELPER = "The name people should see on the site.";
 const TYPED = "The site is for my own tea shop.";
 const CHOICE_B = "Show the tin photo large on the page.";
 const STATIC_ANSWER = "That line is the question's helper, not an answer. Write your own.";
@@ -186,30 +186,30 @@ test("a typed draft survives Suggest and does not come back as the helper", asyn
     await page.locator("#hh-card-draft").fill(TYPED);
     await expect.poll(async () => draftKeys(page)).toContain(TYPED);
     await page.locator('[data-action="suggest"]').click();
-    await expect(page.locator("[data-question-id='DP-0.1']").getByRole("radiogroup")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']").getByRole("radiogroup")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue(TYPED);
     await expect(page.locator("[data-assumed='suggested']")).toHaveCount(0);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     const parked = await draftKeys(page);
     expect(parked.includes(TYPED)).toBe(true);
     expect(parked.includes(HELPER)).toBe(false);
     await page.reload();
     await ready(page);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     await expect(page.locator("#hh-card-draft")).toHaveValue(TYPED);
     expect((await draftKeys(page)).includes(HELPER)).toBe(false);
     expect((await interviewFile(projectDir)).includes(HELPER)).toBe(false);
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     await expect(page.locator("#hh-card-draft")).not.toHaveValue(HELPER);
     const cleared = await draftKeys(page);
     expect(cleared.includes(TYPED)).toBe(false);
     expect(cleared.includes(HELPER)).toBe(false);
-    expect(cleared.includes("DP-0.1")).toBe(false);
+    expect(cleared.includes("Q-01")).toBe(false);
     await page.reload();
     await ready(page);
-    expect(await questionId(page)).toBe("DP-0.2");
+    expect(await questionId(page)).toBe("Q-02");
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     expect((await draftKeys(page)).includes(HELPER)).toBe(false);
     expect((await draftFile(projectDir)).includes(HELPER)).toBe(false);
@@ -230,24 +230,24 @@ test("Suggest does not store the helper, and posting it is rejected", async ({ p
     await page.locator('[data-action="suggest"]').click();
     await expect(page.locator("[data-assumed='suggested']")).toContainText(`Assumed: ${HELPER}`);
     await expect(page.locator("#hh-card-draft")).toHaveValue(HELPER);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     expect((await draftKeys(page)).includes(HELPER)).toBe(false);
     expect((await draftFile(projectDir)).includes(HELPER)).toBe(false);
     expect((await interviewFile(projectDir)).includes(HELPER)).toBe(false);
     await page.locator('[data-action="answer"]').click();
     await expect(page.locator("[data-card-error]")).toHaveText(STATIC_ANSWER);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     await expect(page.locator("#hh-card-draft")).toHaveValue(HELPER);
     const lines = await staticLines(page);
     for (const line of lines) {
       const status = await postAnswer(page, line);
       expect(status).toBe(400);
     }
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     expect((await interviewFile(projectDir)).includes(HELPER)).toBe(false);
     await page.reload();
     await ready(page);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     expect((await draftKeys(page)).includes(HELPER)).toBe(false);
     expect((await draftFile(projectDir)).includes(HELPER)).toBe(false);
@@ -269,17 +269,17 @@ test("a picked choice is saved without writing the helper into the draft", async
     await page.locator("#hh-card-draft").fill(TYPED);
     await expect.poll(async () => draftKeys(page)).toContain(TYPED);
     await page.locator('[data-action="suggest"]').click();
-    const card = page.locator("[data-question-id='DP-0.1']");
+    const card = page.locator("[data-question-id='Q-01']");
     await expect(card.getByRole("radio", { name: /^B\./ })).toContainText(CHOICE_B);
     await expect(page.locator("#hh-card-draft")).toHaveValue(TYPED);
     await expect(page.locator("[data-assumed='suggested']")).toHaveCount(0);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     expect((await draftKeys(page)).includes(HELPER)).toBe(false);
     await page.locator("#hh-card-draft").fill("");
     await card.getByRole("radio", { name: /^B\./ }).click();
     // BUG-012: a choice fills the draft. Answer sends it.
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     await expect(page.locator("[data-assumed='suggested']")).toContainText(`Assumed: ${CHOICE_B}`);
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     await expect(page.locator("#hh-card-draft")).not.toHaveValue(HELPER);
@@ -291,7 +291,7 @@ test("a picked choice is saved without writing the helper into the draft", async
     expect(keys.includes(TYPED)).toBe(false);
     await page.reload();
     await ready(page);
-    expect(await questionId(page)).toBe("DP-0.2");
+    expect(await questionId(page)).toBe("Q-02");
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     expect((await draftKeys(page)).includes(HELPER)).toBe(false);
     expect((await draftFile(projectDir)).includes(HELPER)).toBe(false);
@@ -321,11 +321,11 @@ test("a picked choice is saved with the choice set", async ({ page }) => {
             "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
           },
           body: JSON.stringify({
-            questionId: "DP-0.1",
+            questionId: "Q-01",
             text: "A quiet page",
             step: 1,
             choices: {
-              forId: "DP-0.1",
+              forId: "Q-01",
               origin: "fallback",
               items: [{ id: "A", label: "A quiet page", why: "It names the page.", source: "fallback" }],
             },
@@ -338,7 +338,7 @@ test("a picked choice is saved with the choice set", async ({ page }) => {
     expect(posted).toBe(200);
     await page.reload();
     await ready(page);
-    expect(await questionId(page)).toBe("DP-0.1");
+    expect(await questionId(page)).toBe("Q-01");
     await expect(page.locator("[data-choice-id='A']")).toContainText("A quiet page");
     await expect(page.locator("#hh-card-draft")).toHaveValue("A quiet page");
     await page.route("**/api/answer", async (route) => {
@@ -360,7 +360,7 @@ test("an attached file stays, and clearing the draft leaves the file", async ({ 
   try {
     const url = await readUrl(child);
     await openDesk(page, url);
-    await skipUntil(page, "DP-1.1");
+    await skipUntil(page, "Q-04a");
     await page.locator("[data-attach-file]").setInputFiles({
       name: "mark.png",
       mimeType: "image/png",
@@ -371,12 +371,12 @@ test("an attached file stays, and clearing the draft leaves the file", async ({ 
     await page.goto(new URL("/drive", url).href);
     await page.goto(new URL("/", url).href);
     await ready(page);
-    await expect(page.locator("[data-question-id='DP-1.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-04a']")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue("Keep this sentence.");
     await expect(page.locator("[data-attach-zone] .hh-attach__name", { hasText: "mark.png" })).toBeVisible();
     await page.locator("#hh-card-draft").fill("");
     await expect(page.locator("[data-attach-zone] .hh-attach__name", { hasText: "mark.png" })).toBeVisible();
-    const folder = path.join(projectDir, ".hitchhiker", "uploads", "DP-1.1");
+    const folder = path.join(projectDir, ".hitchhiker", "uploads", "Q-04a");
     const names = (await readdir(folder)).filter((name) => name !== "manifest.json");
     expect(names.some((name) => name.endsWith(".png"))).toBe(true);
     expect(errors).toEqual([]);
@@ -411,15 +411,15 @@ test("a successful Answer clears the draft and a failed Answer keeps it", async 
     await expect(page.locator("#hh-card-draft")).toHaveValue("Draft one");
     await expect.poll(async () => draftKeys(page)).toContain("Draft one");
     await page.locator('[data-action="answer"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     const keys = await draftKeys(page);
     expect(keys.includes("Draft one")).toBe(false);
-    expect(keys.includes("DP-0.1")).toBe(false);
+    expect(keys.includes("Q-01")).toBe(false);
     await page.goto(new URL("/gallery", url).href);
     await page.goto(new URL("/", url).href);
     await ready(page);
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     expect(errors).toEqual([]);
   } finally {
@@ -440,11 +440,11 @@ test("skip removes the draft and an empty box stores nothing", async ({ page }) 
     await ready(page);
     expect(await draftKeys(page)).toBe("");
     const emptyFile = await draftFile(projectDir);
-    expect(emptyFile.includes("DP-0.1")).toBe(false);
+    expect(emptyFile.includes("Q-01")).toBe(false);
     await page.locator("#hh-card-draft").fill("Skip me");
     await expect.poll(async () => draftKeys(page)).toContain("Skip me");
     await page.locator('[data-action="skip"]').click();
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
     const keys = await draftKeys(page);
     expect(keys.includes("Skip me")).toBe(false);
@@ -495,7 +495,7 @@ test("a stored draft for a question the interview is not asking is ignored and r
           JSON.stringify({ text: "Wrong question", savedAt: Date.now(), step: 9 }),
         );
         localStorage.setItem(
-          "hh.draft.v1:0123456789abcdef0123456789abcdef:DP-0.1",
+          "hh.draft.v1:0123456789abcdef0123456789abcdef:Q-01",
           JSON.stringify({ text: "Other project", savedAt: Date.now(), step: 1 }),
         );
       },
@@ -504,7 +504,7 @@ test("a stored draft for a question the interview is not asking is ignored and r
     await page.reload();
     await ready(page);
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     const keys = await draftKeys(page);
     expect(keys.includes("Wrong question")).toBe(false);
     expect(keys.includes("NO-SUCH")).toBe(false);
@@ -633,7 +633,7 @@ async function postAnswer(page: Page, text: string): Promise<number> {
           "x-hh-csrf": csrf,
           "x-hh-project": document.querySelector('meta[name="hh-project-session"]')?.getAttribute("content") ?? "",
         },
-        body: JSON.stringify({ questionId: "DP-0.1", text: line }),
+        body: JSON.stringify({ questionId: "Q-01", text: line }),
       });
       return response.status;
     },

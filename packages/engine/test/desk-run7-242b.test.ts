@@ -294,7 +294,7 @@ test("a typed project name survives the folder name", async () => {
       nextAction: "Interview done.",
       updatedAt: "2026-10-20T12:00:00.000Z",
     });
-    assert.equal(interviewProgressLabel(created.dir), "Interview done (61 of 61)");
+    assert.equal(interviewProgressLabel(created.dir), "Interview done (33 of 33)");
   } finally {
     if (previousHome === undefined) delete process.env.HH_PROJECT_HOME;
     else process.env.HH_PROJECT_HOME = previousHome;

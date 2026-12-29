@@ -20,7 +20,7 @@ import { openInterview } from "../src/interview.ts";
 import { loadTree } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 
 const MINI = `questions:
   - id: DP-6.4

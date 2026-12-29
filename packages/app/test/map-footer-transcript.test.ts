@@ -125,7 +125,7 @@ test("map phases link to desks and exactly one is the current step", async () =>
 test("the footer is the next action once an answer is saved", async () => {
   const questions = deepQuestions();
   const first = questions[0];
-  const second = questions[1];
+  const second = questions.find((question) => question.id === "Q-02");
   assert.ok(first);
   assert.ok(second);
   await withDesk(
@@ -135,11 +135,11 @@ test("the footer is the next action once an answer is saved", async () => {
     async (handle) => {
       const html = await (await fetch(handle.url)).text();
       const status = region(html, "status");
-      const line = savedFooterLine(second.id, questions.length - 2);
+      const line = savedFooterLine(second.id, questions.length - 3);
       assert.match(status, new RegExp(`<span>${escapeHtml(line)}</span>`));
       assert.equal(status.includes("Guide is quiet"), false);
       assert.equal(status.includes("Ready."), false);
-      assert.match(region(html, "map"), new RegExp(escapeHtml(compactMapLabel("Don't Panic", 2, questions.length))));
+      assert.match(region(html, "map"), new RegExp(escapeHtml(compactMapLabel("Don't Panic", questions.findIndex((question) => question.id === "Q-02") + 1, questions.length))));
     },
   );
 });
@@ -184,7 +184,7 @@ test("five turns show the last three and Edit on every previous answer", async (
 test("Edit reuses /api/answer and replaces the stored text", async () => {
   const questions = deepQuestions();
   const first = questions[0];
-  const second = questions[1];
+  const second = questions.find((question) => question.id === "Q-02");
   assert.ok(first);
   assert.ok(second);
   await withDesk(

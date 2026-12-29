@@ -187,7 +187,7 @@ test("a billing failure then Retry runs the same turn once more and stores one a
         "POST",
         "/api/answer",
         { "content-type": "application/json", "x-hh-csrf": token },
-        JSON.stringify({ questionId: "DP-0.1", text: LINE }),
+        JSON.stringify({ questionId: "Q-01", text: LINE }),
       ),
     );
     assert.equal(first.status, 500);
@@ -204,7 +204,7 @@ test("a billing failure then Retry runs the same turn once more and stores one a
         "POST",
         "/api/answer",
         { "content-type": "application/json", "x-hh-csrf": token },
-        JSON.stringify({ questionId: "DP-0.1", text: LINE }),
+        JSON.stringify({ questionId: "Q-01", text: LINE }),
       ),
     );
     assert.equal(second.status, 200, second.body);

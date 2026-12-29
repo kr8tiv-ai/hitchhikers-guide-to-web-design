@@ -55,7 +55,7 @@ import { loadTree, type Question } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 const COLOURS = "ink, paper, lime, void, silver";
 const LOGO = "paradise-found-logo.png";
 

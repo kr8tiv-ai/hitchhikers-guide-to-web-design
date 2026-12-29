@@ -28,10 +28,19 @@ export const QUESTION_ATTACH: Readonly<Record<string, readonly AttachKind[]>> = 
   "DP-5.1": ["links"],
   "DP-6.4": ["files"],
   "DP-8.2": ["files"],
+  "Q-04": ["images", "files", "links"],
+  "Q-04a": ["images", "files"],
+  "Q-10": ["images"],
+  "Q-13": ["images", "files"],
+  "Q-18": ["links"],
+  "Q-19": ["files"],
+  "Q-22": ["images", "files"],
+  "Q-22a": ["files"],
+  "Q-23": ["files"],
 };
 
 const IMAGE_EXT = ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"] as const;
-const FILE_EXT = ["pdf", "txt", "md", "docx"] as const;
+const FILE_EXT = ["pdf", "txt", "md", "docx", "mp4", "webm", "mov"] as const;
 const SHORTCUT_EXT = ["url", "webloc"] as const;
 
 const EXT_LABEL: Record<string, string> = {
@@ -46,6 +55,9 @@ const EXT_LABEL: Record<string, string> = {
   txt: "TXT",
   md: "MD",
   docx: "DOCX",
+  mp4: "MP4",
+  webm: "WEBM",
+  mov: "MOV",
 };
 
 const MIME_BY_EXT: Record<string, readonly string[]> = {
@@ -60,6 +72,9 @@ const MIME_BY_EXT: Record<string, readonly string[]> = {
   txt: ["text/plain"],
   md: ["text/markdown", "text/plain"],
   docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  mp4: ["video/mp4"],
+  webm: ["video/webm"],
+  mov: ["video/quicktime"],
   url: ["text/plain", "application/octet-stream"],
   webloc: ["application/octet-stream", "text/xml", "application/xml"],
 };
@@ -115,7 +130,7 @@ export function zoneCopy(questionId: string): ZoneCopy | null {
   const links = kinds.includes("links");
   const images = kinds.includes("images");
   const files = kinds.includes("files");
-  if (links && images && files && questionId === "DP-0.4") {
+  if (links && images && files && (questionId === "DP-0.4" || questionId === "Q-04")) {
     return {
       fine: "Drop images or files here, or paste a link.",
       coarse: "Attach images or files",
@@ -300,6 +315,8 @@ export function bytesAllowed(ext: string, data: Uint8Array): boolean {
   if (kind === "pdf") return latin1(data, 5) === "%PDF-";
   if (kind === "docx") return startsWith(data, [0x50, 0x4b, 0x03, 0x04]);
   if (kind === "txt" || kind === "md") return !looksExecutable(data);
+  if (kind === "mp4" || kind === "mov") return latin1(data.subarray(4), 4) === "ftyp";
+  if (kind === "webm") return startsWith(data, [0x1a, 0x45, 0xdf, 0xa3]);
   return false;
 }
 

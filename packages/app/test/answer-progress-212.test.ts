@@ -132,12 +132,12 @@ test("one answer publishes Checking, Writing, then Saving, and a skip publishes 
         "POST",
         "/api/answer",
         { "content-type": "application/json", "x-hh-csrf": token },
-        JSON.stringify({ questionId: "DP-0.1", text: "For myself." }),
+        JSON.stringify({ questionId: "Q-01", text: "For myself." }),
       );
       assert.equal(answered.status, 200);
       const settled = await settleRaw(handle.port, answered);
       const body = JSON.parse(settled.body) as { session?: { question?: { id?: string } } };
-      assert.equal(body.session?.question?.id, "DP-0.2");
+      assert.equal(body.session?.question?.id, "Q-02");
       await waitFor(() => watch.stages().length >= ANSWER_PROGRESS.length, 2_000);
       assert.deepEqual(watch.stages(), [...ANSWER_PROGRESS]);
       const before = watch.stages().length;
@@ -146,7 +146,7 @@ test("one answer publishes Checking, Writing, then Saving, and a skip publishes 
         "POST",
         "/api/skip",
         { "content-type": "application/json", "x-hh-csrf": token },
-        JSON.stringify({ questionId: "DP-0.2" }),
+        JSON.stringify({ questionId: "Q-02" }),
       );
       assert.equal(skipped.status, 200);
       await settleRaw(handle.port, skipped);

@@ -13,7 +13,7 @@ import { renderCard, type CardState } from "../src/card.ts";
 import { withInterviewExtras, type LogoSlotView } from "../src/client/desk.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const treeFile = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(here, "..", "..", "..", "interview", "legacy-tree.yaml");
 
 function drawn(id: string, logo?: LogoSlotView): string {
   const question = loadTree(treeFile).find((item) => item.id === id);

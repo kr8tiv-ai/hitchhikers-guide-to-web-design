@@ -10,7 +10,7 @@ import { GUIDANCE_MARKERS } from "../src/question-parts.ts";
 import { renderCard, type CardState } from "../src/card.ts";
 import { isFullQuestion, settleQuestionText } from "../src/question-parts.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 
 const DP71_RECAP =
   "You are brand new, this is the first site, and it is your own business: Paradise Found, Find your calm, connecting expats to ocean-view Costa Rican farms through a lawyer-led direct purchase.";

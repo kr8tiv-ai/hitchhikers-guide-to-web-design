@@ -19,9 +19,9 @@ const OTHER = "Other: I'll write my own";
 const CHOICE_A = "A quiet order page for the shop.";
 const CHOICE_B = "Show the tin photo large on the page.";
 const CHOICE_C = "Keep the menu note from the crawl.";
-const FALLBACK = "Yourself, or one named client.";
+const FALLBACK = "The name people should see on the site.";
 const DRAFT = "A shop for myself, still a draft.";
-const OWN = "The site is for my own tea shop.";
+const OWN = "Mostly Towels";
 const VIEWPORTS = [
   { width: 375, height: 812 },
   { width: 1440, height: 900 },
@@ -36,7 +36,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const handle = await card.elementHandle();
       if (handle === null) throw new Error("the opening card was not mounted");
       const before = page.url();
@@ -69,7 +69,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const handle = await card.elementHandle();
       if (handle === null) throw new Error("the opening card was not mounted");
       const before = page.url();
@@ -113,7 +113,7 @@ for (const viewport of VIEWPORTS) {
       const before = page.url();
       await page.locator('[data-action="suggest"]').scrollIntoViewIfNeeded();
       await page.locator('[data-action="suggest"]').click();
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       await expectChoices(card, [CHOICE_A, CHOICE_B, CHOICE_C]);
 
       await card.getByRole("radio", { name: /^B\./ }).click();
@@ -121,7 +121,7 @@ for (const viewport of VIEWPORTS) {
       await expect(card.getByRole("radio", { name: /^B\./ })).toHaveAttribute("aria-checked", "true");
       await page.locator('[data-action="answer"]').click();
 
-      const next = page.locator("[data-question-id='DP-0.2']");
+      const next = page.locator("[data-question-id='Q-02']");
       await expect(next).toBeVisible();
       await expect(next.locator("[data-assumed='suggested']")).toContainText(`Assumed: ${CHOICE_B}`);
       expect(page.url()).toBe(before);
@@ -144,14 +144,14 @@ for (const viewport of VIEWPORTS) {
       const before = page.url();
       await page.locator('[data-action="suggest"]').scrollIntoViewIfNeeded();
       await page.locator('[data-action="suggest"]').click();
-      const group = page.locator("[data-question-id='DP-0.1']").getByRole("radiogroup");
+      const group = page.locator("[data-question-id='Q-01']").getByRole("radiogroup");
       await expect(group).toBeVisible();
       await group.focus();
       await page.keyboard.press("a");
-      await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+      await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
       await page.locator('[data-action="answer"]').click();
 
-      const next = page.locator("[data-question-id='DP-0.2']");
+      const next = page.locator("[data-question-id='Q-02']");
       await expect(next).toBeVisible();
       await expect(next.locator("[data-assumed='suggested']")).toContainText(`Assumed: ${CHOICE_A}`);
       expect(page.url()).toBe(before);
@@ -173,14 +173,14 @@ for (const viewport of VIEWPORTS) {
       const before = page.url();
       await page.locator('[data-action="suggest"]').scrollIntoViewIfNeeded();
       await page.locator('[data-action="suggest"]').click();
-      const group = page.locator("[data-question-id='DP-0.1']").getByRole("radiogroup");
+      const group = page.locator("[data-question-id='Q-01']").getByRole("radiogroup");
       await expect(group).toBeVisible();
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
-      await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+      await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
       await page.locator('[data-action="answer"]').click();
 
-      const next = page.locator("[data-question-id='DP-0.2']");
+      const next = page.locator("[data-question-id='Q-02']");
       await expect(next).toBeVisible();
       await expect(next.locator("[data-assumed='suggested']")).toContainText(`Assumed: ${CHOICE_B}`);
       expect(page.url()).toBe(before);
@@ -199,7 +199,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const handle = await card.elementHandle();
       if (handle === null) throw new Error("the opening card was not mounted");
       const before = page.url();
@@ -217,7 +217,7 @@ for (const viewport of VIEWPORTS) {
 
       await field.fill(OWN);
       await page.locator('[data-action="answer"]').click();
-      const next = page.locator("[data-question-id='DP-0.2']");
+      const next = page.locator("[data-question-id='Q-02']");
       await expect(next).toBeVisible();
       await expect(next.locator("[data-assumed]")).toHaveCount(0);
       await expect(page.locator("#transcript")).toContainText(OWN);
@@ -237,7 +237,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const handle = await card.elementHandle();
       if (handle === null) throw new Error("the opening card was not mounted");
       const before = page.url();
@@ -293,7 +293,7 @@ for (const viewport of VIEWPORTS) {
     try {
       const url = await readUrl(child);
       await openCard(page, url, viewport);
-      const card = page.locator("[data-question-id='DP-0.1']");
+      const card = page.locator("[data-question-id='Q-01']");
       const before = page.url();
       await page.locator('[data-action="suggest"]').scrollIntoViewIfNeeded();
       await page.locator('[data-action="suggest"]').click();
@@ -324,7 +324,7 @@ test("a click only selects, Answer sends the last pick, and the next card drops 
     const url = await readUrl(child);
     await openCard(page, url, { width: 1440, height: 900 });
     await page.locator('[data-action="suggest"]').click();
-    const card = page.locator("[data-question-id='DP-0.1']");
+    const card = page.locator("[data-question-id='Q-01']");
     await expectChoices(card, [CHOICE_A, CHOICE_B, CHOICE_C]);
     const options = card.locator("[data-choice-id]");
     const count = await options.count();
@@ -351,7 +351,7 @@ test("a click only selects, Answer sends the last pick, and the next card drops 
     await expect(page.locator("#hh-card-draft")).toHaveValue(CHOICE_B);
 
     await page.locator('[data-action="answer"]').click();
-    const next = page.locator("[data-question-id='DP-0.2']");
+    const next = page.locator("[data-question-id='Q-02']");
     await expect(next).toBeVisible();
     await expect(page.locator("#transcript")).toContainText(CHOICE_B);
     await expect(next.getByText(CHOICE_A)).toHaveCount(0);
@@ -449,7 +449,7 @@ async function openCard(
   await page.setViewportSize(viewport);
   await page.goto(url);
   await page.locator('[data-region="question"][data-live="true"]').waitFor();
-  await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+  await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
 }
 
 function startDesk(projectDir: string, cassette: string): ChildProcess {

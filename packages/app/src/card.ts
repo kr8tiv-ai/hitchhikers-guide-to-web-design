@@ -122,6 +122,12 @@ export interface CardState {
   } | null;
   /** Dealt type pairs for DP-1.5. Absent, the card uses the six canned moods. */
   fontSamples?: readonly FontSampleView[];
+  /** Plain summary after the last question. */
+  summary?: string;
+  /** One next action after the interview. */
+  nextAction?: string;
+  /** Later answers that need a look after an earlier answer changed. */
+  reviewNote?: string;
 }
 
 export interface FontSampleView {
@@ -344,12 +350,20 @@ function heading(title: string, why: string, done: boolean): string {
 }
 
 /** Finished interview. The action is absent until the desk names a brief status. Progress stays on the interview head. */
-function doneCard(brief: CardState["brief"]): string {
+function doneCard(brief: CardState["brief"], summary?: string, nextAction?: string): string {
+  const summaryHtml =
+    summary === undefined || summary.trim() === ""
+      ? ""
+      : `  <div class="hh-qcard__summary" data-interview-summary>${escapeHtml(summary).replaceAll("\n", "<br>")}</div>\n`;
+  const nextHtml =
+    nextAction === undefined || nextAction.trim() === ""
+      ? ""
+      : `  <p class="hh-qcard__next-action" data-interview-next>${escapeHtml(nextAction)}</p>\n`;
   if (brief === undefined || brief === null) {
     return `<article class="hh-qcard" data-done="true" data-question-id="" aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
   <p class="hh-qcard__why">${escapeHtml(DONE_WHY)}</p>
-</article>`;
+${summaryHtml}${nextHtml}</article>`;
   }
   const status = brief.status;
   let action = "";
@@ -369,7 +383,7 @@ function doneCard(brief: CardState["brief"]): string {
   return `<article class="hh-qcard" data-done="true" data-question-id="" data-brief-status="${status}" aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
   <p class="hh-qcard__why">${escapeHtml(DONE_WHY)}</p>
-${action}</article>`;
+${summaryHtml}${nextHtml}${action}</article>`;
 }
 
 function kickerBlock(question: Question, counts: CardCounts | null | undefined): string {
@@ -428,7 +442,7 @@ function galleryOpen(question: Question): string {
   return `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary hh-qcard__gallery" href="/gallery">Open the gallery</a></p>\n`;
 }
 
-const FONT_EXAMPLES = /pick a style from these examples/i;
+const FONT_EXAMPLES = /pick a style from these examples|sample pairings/i;
 
 /**
  * Six moods from the pairing library. Labels are the dealt families.
@@ -585,13 +599,15 @@ function timeoutRetry(error: string | null): string {
 
 /** HTML for the current question only. Mounts inside data-region="question". */
 export function renderCard(state: CardState): string {
-  if (state.done) return doneCard(state.brief);
+  if (state.done) return doneCard(state.brief, state.summary, state.nextAction);
   const question = state.question;
   if (question === null) return heading(EMPTY_TITLE, EMPTY_WHY, false);
 
   // A newly shown pushback starts empty, so the soft line is not sent again.
   // A repaint (keepDraft) renders the live draft and lets Answer follow that text.
-  const field = state.pushback !== null && state.keepDraft !== true ? "" : state.draft;
+  const preselected = (question.preselected ?? []).join(", ");
+  const rawField = state.pushback !== null && state.keepDraft !== true ? "" : state.draft;
+  const field = rawField.trim() === "" && preselected !== "" ? preselected : rawField;
   const hint = state.enterHint === true;
   const describedBy = [hint ? "hh-card-hint" : "", state.error === null ? "" : "hh-card-error"]
     .filter((id) => id !== "")
@@ -619,6 +635,15 @@ export function renderCard(state: CardState): string {
     : "";
   const prepared = buildChoicesForQuestion(question.id, ask, pushback, state.choices);
   const choicesHtml = prepared === null ? "" : `${renderChoiceGroup(prepared)}\n`;
+  const treeButtonsHtml = renderTreeButtons(question, field);
+  const partLine =
+    question.part === undefined || question.part.trim() === ""
+      ? ""
+      : `  <p class="hh-qcard__part" data-interview-part>${escapeHtml(question.part)}</p>\n`;
+  const reviewLine =
+    state.reviewNote === undefined || state.reviewNote.trim() === ""
+      ? ""
+      : `  <p class="hh-qcard__review" data-answer-review>${escapeHtml(state.reviewNote)}</p>\n`;
   const tip = question.tip === undefined ? "" : scrubCopy(question.tip, question);
   const tipLine =
     tip !== "" && state.counts?.index === 1
@@ -637,9 +662,9 @@ export function renderCard(state: CardState): string {
   const answerOff = state.pending || uploading || (field.trim() === "" && !attachReady);
 
   return omitModelInstructions(`<article class="hh-qcard"${attr("data-question-id", question.id)}${pushAttr}${busy} aria-labelledby="hh-card-ask">
-${kickerBlock(question, state.counts)}${assumptionBlock(state.assumption)}${leadBlock(lead)}  <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(ask)}</h2>
+${kickerBlock(question, state.counts)}${partLine}${reviewLine}${assumptionBlock(state.assumption)}${leadBlock(lead)}  <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(ask)}</h2>
 ${helpBlock(help)}${whyLine(why)}${galleryHtml}${tipLine}${whereToLook(resources)}${fontHtml}${pushLine}  <div class="hh-qcard__composer">
-${choicesHtml}  <label class="hh-qcard__field">
+${choicesHtml}${treeButtonsHtml}  <label class="hh-qcard__field">
     <span class="hh-qcard__label">Your answer</span>
     <textarea class="hh-qcard__input" id="hh-card-draft" name="draft" rows="5" autocomplete="off"${attr("placeholder", scrubCopy(sampleAnswer(question), question))}${described}>${escapeHtml(field)}</textarea>
 ${draftStatus(state.draftNote, state.draftFade)}  </label>
@@ -654,6 +679,27 @@ ${noticeLine(state.notice ?? null)}${confirmBlock(state)}  <div class="hh-qcard_
 ${state.longWaitHtml ?? ""}  </div>
 ${voiceNoteLine(state.voiceNote === true)}  </div>
 </article>`);
+}
+
+function renderTreeButtons(question: Question, field: string): string {
+  const buttons = question.buttons ?? [];
+  if (buttons.length === 0) return "";
+  const selected = new Set(
+    field
+      .split(/,| and /i)
+      .map((part) => part.trim().toLowerCase())
+      .filter((part) => part !== ""),
+  );
+  const multi = question.multi === true ? "true" : "false";
+  const items = buttons
+    .map((label) => {
+      const on = selected.has(label.toLowerCase()) || field.trim().toLowerCase() === label.toLowerCase();
+      return `    <button type="button" class="hh-btn hh-btn--secondary" data-tree-button="${escapeHtml(label)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
+    })
+    .join("\n");
+  return `  <div class="hh-tree-buttons" data-tree-buttons data-tree-multi="${multi}" role="group" aria-label="Suggested answers">
+${items}
+  </div>\n`;
 }
 
 function draftStatus(note: string | null | undefined, fade: boolean | undefined): string {

@@ -45,7 +45,7 @@ export const BRIEF_PROGRESS_STAGE = "Drafting the Site Brief";
 export const BRIEF_SAME_NOTE = "The draft is the same.";
 export const BRIEF_REVISE_STAGES = ["Reading the change", "Rewriting the brief", "Saving the revision"] as const;
 
-const QUESTION_ID = /^DP-\d+\.\d+$/;
+const QUESTION_ID = /^(?:DP-\d+\.\d+[a-z]?|Q-\d{2}[a-z]?)$/;
 
 export interface BriefSource {
   key: BriefKey;

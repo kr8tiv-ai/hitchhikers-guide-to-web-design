@@ -10,6 +10,8 @@ export { hiddenChildOptions } from "./hidden-child.ts";
 export {
   bundleRuntime,
   interviewTreeFile,
+  interviewTreeFileFor,
+  legacyInterviewTreeFile,
   packagedModule,
   packagedPackage,
   packagedPath,
@@ -165,6 +167,12 @@ export type { SiteTypeHint } from "./site-types.ts";
 export { missingRequired, renderBrief, requiredIds } from "./required.ts";
 export type { AnswerRecord } from "./required.ts";
 export { InterviewError, emitDesignStages, openInterview, readRevisitId, writeRevisitId } from "./interview.ts";
+export { BASE_QUESTION_IDS, canonicalQuestionId, idsFor, latestRecord, latestText } from "./guide/answer-ids.ts";
+export { BUILDER_INPUTS } from "./guide/builder-inputs.ts";
+export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
+export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
+export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
+export { adaptiveOffer, baseQuestionIds, followUpNeeded } from "./guide/interview-adaptive.ts";
 export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
 export { readDesignLock, writeDesignLock } from "./spec/design-lock.ts";
 export type { DesignLockRecord } from "./spec/design-lock.ts";

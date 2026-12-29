@@ -1,961 +1,613 @@
 # Interview tree. Questions are data. The loader rejects a duplicate id or a missing field.
-# Modules 0 through 9 live in this file. Do not renumber them.
-# Express, Standard, and Deep filter this file. They are not separate trees.
-# Guide Entry is not a question. It is renderBrief() in the engine.
+# Spec 040: 24 adaptive base questions. Follow-ups are asked only when an answer needs one.
+# Hidden defaults stay stored and are never asked.
 
 questions:
-  - id: DP-0.1
-    topic: audience
-    tip: "Type or click to talk, whatever's faster. You can switch anytime."
-    module: towel-check
+  - id: Q-01
+    topic: project-name
+    module: your-project
+    part: "Part 1 of 6. Your project"
     depth: [express, standard, deep]
-    ask: "Is this website for your own business, or for a client?"
-    why: "A client job needs its own workspace and a brief you can hand over. Your own site does not."
-    input: [choice, text, voice]
-    skip_default: "For myself."
-    suggest: "Yourself, or one named client."
-    pushback_if:
-      - "both"
-      - "not sure"
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "PROJECT.md#audience"
-
-  - id: DP-0.2
-    topic: prior-site
-    module: towel-check
-    depth: [express, standard, deep]
-    ask: "Have you had a website before? What did you use to make it? Paste any links you have."
-    why: "Prior sites and tools set your level. A URL can be crawled later for assets and for taste."
+    ask: "What should we call this project or brand?"
+    why: "The name goes on the logo, the page title, and the branding kit."
     input: [text, voice]
-    skip_default: "No prior site. No builder named."
-    suggest: "Name the tool, such as a site builder, Webflow, WordPress, Framer, or code, and paste a URL if one exists."
-    required_for:
-      - DP-0.2a
+    skip_default: "Name not given yet."
+    suggest: "The name people should see on the site."
+    tip: "Type or use the microphone. You can change any earlier answer later."
     writes:
-      - "PROJECT.md#prior-sites"
+      - "SITE-BRIEF.md#session"
+      - "PROJECT.md#who"
+      - "BRAND.md#name"
 
-  - id: DP-0.2a
-    topic: prior-taste
-    module: towel-check
+  - id: Q-01a
+    topic: project-name
+    module: your-project
+    part: "Part 1 of 6. Your project"
     depth: [express, standard, deep]
-    ask: "What do you love about that site, and what makes you wince?"
-    why: "Love and wince are the taste signal. A crawl without them is only a screenshot."
+    base: false
+    follow_up_of: Q-01
+    ask: "Should the site use that name, or a business name?"
+    why: "A personal name and a business name can both be right. The site needs one public name."
     input: [text, voice]
-    skip_default: "No prior site to love or wince at."
-    suggest: "One thing to keep, and one thing that has to go."
-    pushback_if:
-      - "it's fine"
-      - "nothing"
+    skip_default: "Use the name already given."
+    suggest: "The public name, if it is different from the personal name."
     writes:
-      - "PROJECT.md#prior-sites"
+      - "SITE-BRIEF.md#session"
+      - "PROJECT.md#who"
+      - "BRAND.md#name"
 
-  - id: DP-0.3
-    topic: skill-level
-    module: towel-check
-    depth: [express, standard, deep]
-    ask: "How hands-on are you with websites? (a) I design how it looks, but someone else builds it. (b) I build pages myself in a site builder like Wix, Squarespace or Webflow. (c) I write the code myself (HTML, CSS, JavaScript). (d) I'm brand new to all of this."
-    why: "This tells me how much to explain. Pick the closest one, and I'll adjust as we go."
-    input: [choice, text, voice]
-    skip_default: "I'm brand new to all of this."
-    suggest: "Pick the closest one."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "PROJECT.md#user-profile"
-
-  - id: DP-0.4
-    topic: brand-assets
-    module: towel-check
-    depth: [express, standard, deep]
-    ask: "Do you already have a logo, colors, fonts, or photos? Drop whatever you have. PDFs, screenshots, and links all work."
-    why: "Existing assets open a fast path. Each field still gets a check for whether you are happy with it."
-    input: [upload, text, voice]
-    skip_default: "No brand assets yet."
-    suggest: "Logo, palette, type, a written guide, and photos. Send any of them."
-    writes:
-      - "ASSETS.md#brand-assets"
-      - "BRAND.md#imported"
-      - "ASSETS.md#inventory"
-      - "ASSETS.md#protected"
-
-  - id: DP-0.5
-    topic: voice-samples
-    module: towel-check
-    # Express does not ask this. The id stays in the tree and the ASSUMED default is written.
-    depth: [standard, deep]
-    ask: "Want to connect your X (Twitter) account so the Guide can learn how you write? It only reads, never posts. Optional."
-    why: "Posts can supply voice samples and imagery. Nothing is posted. Skipped questions get a sensible default you can change later."
-    input: [choice, voice]
-    skip_default: "No X connection."
-    suggest: "Skip it if you would rather describe the voice yourself."
-    writes:
-      - "VOICE.md#x"
-
-
-  - id: DP-0.7
-    topic: depth-time
-    module: towel-check
-    depth: [express, standard, deep]
-    ask: "Roughly how much time do you have today? Under 30 minutes, about an hour, or a few hours (I'll save and you can come back)."
-    why: "You can switch depth anytime. Anything we skip gets a sensible default you can change later."
-    input: [choice, text, voice]
-    skip_default: "A few hours (I'll save and you can come back)."
-    suggest: "Under 30 minutes if you want the short pass. About an hour for the usual walk. A few hours if you can save and come back."
-    writes:
-      - "PROJECT.md#interview-depth"
-
-  - id: DP-1.1
-    topic: logo
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Do you have a logo?"
-    why: "The logo anchors color, type, and tone. A weak mark makes every later choice lean on it."
-    input: [upload, text, voice]
-    skip_default: "Generate logo concepts in Babel Fish."
-    suggest: "Three directions: wordmark, symbol, or combination."
-    pushback_if:
-      - "it's fine"
-      - "raster under 512px"
-    follow_ups:
-      - id: DP-1.1a
-
-        ask: "Are you happy with it?"
-      - id: DP-1.1b
-
-        ask: "Want suggestions or an improved version?"
-    levels:
-      beginner: explain
-      pro: terse
-    required_for:
-      - babel-fish.logo
-    writes:
-      - "BRAND.md#logo"
-      - "ASSETS.md#logo"
-
-  - id: DP-1.2
-    topic: palette
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Which colors feel like your business? Name them, or say suggest some."
-    why: "Color psychology research is mixed. A single color does not have one emotion for all cultures, and a chart of meanings is not a brief. Standing apart from competitors matters more than a borrowed meaning."
-    input: [text, voice]
-    skip_default: "No palette yet. Babel Fish will draft three, with contrast checked."
-    suggest: "Three palettes from mood, industry, and competitors, each with a 60-30-10 split."
-    pushback_if:
-      - "blue"
-      - "make it pop"
-    writes:
-      - "BRAND.md#color"
-
-  - id: DP-1.3
-    topic: tagline
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Do you have a slogan or tagline?"
-    why: "A slogan is the brand in one line. It can wait if the voice is still forming."
-    input: [text, voice]
-    skip_default: "No slogan yet."
-    suggest: "Babel Fish can draft a set across several styles, then you keep five."
-    follow_ups:
-      - id: DP-1.3a
-
-        ask: "Want suggestions?"
-    writes:
-      - "BRAND.md#slogan"
-      - "VOICE.md#slogans"
-
-  - id: DP-1.4
-    topic: mood
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Show up to 5 pictures whose look you like, or a board link, and say in a few words why."
-    why: "Mood is evidence. Five images, each with a why, beat a folder of unlabeled pictures."
-    input: [upload, text, voice]
-    skip_default: "No mood images yet."
-    suggest: "Cap the set at 5. One sentence of why for each image."
-    pushback_if:
-      - "nice pictures"
-      - "modern"
-    writes:
-      - "BRAND.md#mood"
-      - "ASSETS.md#mood"
-
-  - id: DP-1.5
-    topic: fonts
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Do you have fonts you use? If not, pick a style from these examples."
-    why: "Two families are enough: one for headlines, one for text. The pairing has to survive a real sentence."
-    input: [text, voice, upload]
-    skip_default: "No type yet. Show a quiet pairing with one clear size jump."
-    suggest: "Send screenshots, or name a mood in plain words, such as editorial, quiet, publishing, playful, brutalist, fashion, product, or civic. A family you name is the one you get."
-    levels:
-      beginner: explain
-      pro: terse
-    follow_ups:
-      - id: DP-1.5a
-
-        ask: "Send screenshots of fonts you like, or I can show you pairings"
-    writes:
-      - "BRAND.md#type"
-
-  - id: DP-1.6
-    topic: voice
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "How does your company speak to people? If it were a person or an animal, what would it be?"
-    why: "A person or an animal is easier to imitate than a pile of adjectives. Optional sliders can place the voice from funny to serious, formal to casual, respectful to irreverent, and enthusiastic to matter-of-fact."
-    input: [text, voice]
-    skip_default: "A calm, precise person. No animal named."
-    suggest: "Name the person or the animal, then name 5 to 10 brands whose voices you trust with your customers."
-    pushback_if:
-      - "professional"
-      - "friendly"
-    follow_ups:
-      - id: DP-1.6a
-
-        ask: "Which brands' voices do you like? I can suggest 5 to 10 that speak to your customers"
-    writes:
-      - "VOICE.md#character"
-
-  - id: DP-1.7
-    topic: origin
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Why did you build this, and what is the origin story?"
-    why: "This is the brand why, the reason the work exists. Deep runs the Why Finder here, along the Golden Circle. A shorter visit keeps a one-sentence stub and may defer the long finder to Babel Fish. The site why is a later question."
-    input: [text, voice]
-    skip_default: "Brand why not stated. One sentence still owed."
-    suggest: "One sentence: To [contribution] so that [impact]."
-    pushback_if:
-      - "to make money"
-      - "it felt right"
-    follow_ups:
-      - id: DP-1.7a
-
-        ask: "Do you understand your why?"
-      - id: DP-1.7-finder
-        ask: "Let's find it with the Golden Circle"
-    required_for:
-      - babel-fish.why
-    writes:
-      - "BRAND.md#why"
-
-  - id: DP-1.8
-    topic: kindred
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Which brands are like yours, and which unrelated brands do you love?"
-    why: "Kindred brands show the neighborhood. Unrelated loves show taste you will not copy line for line."
-    input: [text, voice]
-    skip_default: "No kindred brands named."
-    suggest: "Three brands in your field, and two you love from outside it. Say what you love, not only the name."
-    writes:
-      - "BRAND.md#kindred"
-
-  - id: DP-1.9
-    topic: protected
-    module: ford-field-notes
-    depth: [express, standard, deep]
-    ask: "Is there anything here that must never change?"
-    why: "Photos, video, copy, real testimonials, certifications, and press go in the inventory. The protected list is the line the build does not cross."
-    input: [upload, text, voice]
-    skip_default: "No inventory yet. Nothing marked protected."
-    suggest: "List what exists, then name the pages, words, or pictures that stay as they are."
-    pushback_if:
-      - "everything can change"
-    writes:
-      - "ASSETS.md#inventory"
-      - "ASSETS.md#protected"
-
-  - id: DP-2.1
+  - id: Q-02
     topic: site-purpose
-    module: the-question
+    module: your-project
+    part: "Part 1 of 6. Your project"
     depth: [express, standard, deep]
-    ask: "What do you want this website to do for your business, in one sentence?"
-    why: "This is the site why, the job the website is for. The brand why already lives on its own question. A sentence that only says you want to exist online is not a job."
+    ask: "In one or two sentences, what is it, and who is it for?"
+    why: "This is the job of the site and the people it serves."
     input: [text, voice]
-    skip_default: "Site why not stated. One sentence still owed."
-    suggest: "To [help this person do this] so that [this change happens]."
-    pushback_if:
-      - "to have an online presence"
-      - "online presence"
-    levels:
-      beginner: explain
-      pro: terse
+    skip_default: "What it is still needs a sentence."
+    suggest: "One or two sentences a stranger would understand."
     writes:
-      - "SITE-BRIEF.md"
+      - "SITE-BRIEF.md#goal"
+      - "SITE-BRIEF.md#offer"
+      - "PROJECT.md#what"
 
-  - id: DP-2.2
-    topic: visitor-action
-    module: the-question
+  - id: Q-03
+    topic: difference
+    module: your-project
+    part: "Part 1 of 6. Your project"
     depth: [express, standard, deep]
-    ask: "What's the one thing you want a visitor to do: call, book, buy, sign up, something else?"
-    why: "One action keeps the page honest. A second action can exist, but it does not get to be the point."
-    input: [text, voice]
-    skip_default: "One visitor action not named."
-    suggest: "Name a verb a visitor can finish in one sitting: book, buy, call, read, register, or reply."
-    pushback_if:
-      - "everything"
-      - "it depends"
-    writes:
-      - "SITE-BRIEF.md#action"
-
-  - id: DP-2.3
-    topic: site-kind
-    module: the-question
-    depth: [express, standard, deep]
-    ask: "What kind of site is it? Pick any: sales, funnel, calls, reservations, sign-ups, portfolio, content, local, event, personal, nonprofit, recruiting, investor, or app."
-    why: "Multiple types are allowed. Each type has one primary KPI, in words, and one knowledge pack. The packs named for these types include sales-psychology, seo, or ux-conversion. No fake numbers live on the type."
-    input: [choice, text]
-    skip_default: "No site type chosen."
-    suggest: "The engine will offer these types."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#site-types"
-      - "KPIS.md#site-types"
-
-  - id: DP-2.4
-    topic: outcomes
-    module: the-question
-    depth: [express, standard, deep]
-    ask: "How many calls, bookings, or sales a month would make you happy?"
-    why: "If you do not know, a four-question helper asks for current numbers, the goal, visitors needed at a stated assumed conversion range, and which page carries it. Ranges are assumptions. Nothing here fills in a rate."
-    input: [text, voice]
-    skip_default: "KPIs not set. Ranges stay assumptions until you name a goal."
-    suggest: "Name the outcome in words, then the count that would count as a good month. Leave the range blank if you do not have one."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "KPIS.md"
-
-  - id: DP-2.5
-    topic: shape
-    module: the-question
-    depth: [express, standard, deep]
-    ask: "Should the site get people to one offer fast, or tell your story and show your world? Or both?"
-    why: "A funnel is one offer and one path, short on purpose. A brand experience is story and world, with more than one path, and a hybrid keeps both: an immersive opening plus one path to the offer."
+    ask: "What makes it different from others like it?"
+    why: "The difference is the line the About section and the branding kit can use."
     input: [choice, text, voice]
-    skip_default: "Hybrid. An immersive opening and one path to the offer."
-    suggest: "Hybrid when the work needs a world and a next step. Funnel when one offer is the whole site. Brand when the visit itself is the point."
+    buttons: ["Not sure, suggest something"]
+    skip_default: "Not sure, suggest something."
+    suggest: "The reason someone would choose this over the closest alternative."
     writes:
-      - "SITE-BRIEF.md#shape"
+      - "SITE-BRIEF.md#offer"
+      - "VOICE.md#difference"
 
-  - id: DP-2.6
-    topic: visitor
-    module: the-question
+  - id: Q-03a
+    topic: difference
+    module: your-project
+    part: "Part 1 of 6. Your project"
     depth: [express, standard, deep]
-    ask: "Who is the visitor? Name one specific person: what they want, what they fear, and what device they are on."
-    why: "A named person beats a crowd. Want, fear, and device decide the offer, the proof, and how heavy the page can be."
+    base: false
+    follow_up_of: Q-03
+    ask: "What can a visitor do here that they cannot do elsewhere?"
+    why: "A slogan is not yet a difference. The action a visitor can finish is."
     input: [text, voice]
-    skip_default: "Visitor not named. Want, fear, and device still owed."
-    suggest: "One person, one want, one fear, and phone or desk."
-    pushback_if:
-      - "everyone"
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#visitor"
-
-  - id: DP-2.7
-    topic: offer
-    module: the-question
-    depth: [express, standard, deep]
-    ask: "What do you sell or give away, and why should anyone care?"
-    why: "The offer is the thing that changes hands. Caring is the reason this visitor, not a generic one, would stop."
-    input: [text, voice]
-    skip_default: "Offer not stated."
-    suggest: "Name the thing, the price or the gift, and the change it makes for the person in the previous answer."
-    pushback_if:
-      - "quality"
-      - "the best"
+    skip_default: "The difference is still the slogan."
+    suggest: "One thing a visitor can do here that they cannot do elsewhere."
     writes:
       - "SITE-BRIEF.md#offer"
 
-  - id: DP-2.8
-    topic: pages
-    module: the-question
+  - id: Q-04
+    topic: brand-assets
+    module: your-project
+    part: "Part 1 of 6. Your project"
     depth: [express, standard, deep]
-    ask: "Which pages do you think you need? We can change this later."
-    why: "Your list is a starting sketch. The section plan can add, cut, or rename once the offer and the visitor are clear."
+    ask: "Do you already have a logo, colors, photos, a site, or links I should look at?"
+    why: "Existing files and links save a guess. Starting from nothing is a complete answer."
+    input: [choice, upload, text, voice]
+    multi: true
+    buttons: ["I have a logo", "I have colors", "I have photos or videos", "I have a current site", "I have links to sites I like", "I am starting from nothing"]
+    skip_default: "I am starting from nothing."
+    suggest: "Pick every item you already have, or say you are starting from nothing."
+    writes:
+      - "SITE-BRIEF.md#exists"
+      - "SITE-BRIEF.md#logo"
+      - "ASSETS.md#brand-assets"
+
+  - id: Q-04a
+    topic: logo
+    module: your-project
+    part: "Part 1 of 6. Your project"
+    depth: [express, standard, deep]
+    base: false
+    follow_up_of: Q-04
+    ask: "Want me to make logo ideas with Grok Imagine?"
+    why: "If there is no logo, the Guide can make ideas for you to pick and refine. Generation uses your Grok subscription."
+    input: [choice, upload, text, voice]
+    buttons: ["Yes, make logo ideas", "No, use a wordmark for now", "I will upload my own logo"]
+    skip_default: "No logo yet. Use a wordmark for now."
+    suggest: "Yes if you want logo ideas. No if a wordmark is enough for now."
+    writes:
+      - "SITE-BRIEF.md#logo"
+      - "BRAND.md#logo"
+
+  - id: Q-05
+    topic: visitor
+    module: people-and-visit
+    part: "Part 2 of 6. People and the visit"
+    depth: [express, standard, deep]
+    ask: "Who will visit the site?"
+    why: "The main kinds of visitor decide the path, the labels, and the sections."
     input: [text, voice]
-    skip_default: "Page list not stated. The later plan will draft one."
-    suggest: "Name the pages you already picture, in the order a visitor would meet them."
+    skip_default: "Visitor not named yet."
+    suggest: "The main kinds of visitor, in plain words."
+    writes:
+      - "SITE-BRIEF.md#visitor"
+      - "PROJECT.md#audience"
+
+  - id: Q-05a
+    topic: visitor
+    module: people-and-visit
+    part: "Part 2 of 6. People and the visit"
+    depth: [express, standard, deep]
+    base: false
+    follow_up_of: Q-05
+    ask: "Should each group get its own path, or one shared path?"
+    why: "Two different groups can share one path or each get a path of their own."
+    input: [choice, text, voice]
+    buttons: ["Each group gets its own path", "One shared path"]
+    skip_default: "One shared path."
+    suggest: "Own paths when each group comes to do a different job."
+    writes:
+      - "SITE-BRIEF.md#visitor"
+      - "SITE-BRIEF.md#pages"
+
+  - id: Q-06
+    topic: visitor-action
+    module: people-and-visit
+    part: "Part 2 of 6. People and the visit"
+    depth: [express, standard, deep]
+    ask: "What is the one thing you most want a visitor to do?"
+    why: "The main action becomes the primary button and the success check."
+    input: [choice, text, voice]
+    buttons: ["Contact", "Book", "Buy", "Sign up", "Post a listing", "Browse", "Read", "Something else"]
+    skip_default: "Contact."
+    suggest: "The one action that matters most."
+    writes:
+      - "SITE-BRIEF.md#action"
+
+  - id: Q-06a
+    topic: visitor-action
+    module: people-and-visit
+    part: "Part 2 of 6. People and the visit"
+    depth: [express, standard, deep]
+    base: false
+    follow_up_of: Q-06
+    ask: "Is there a second action that also matters?"
+    why: "A second action can exist. It does not replace the main one."
+    input: [text, voice]
+    skip_default: "No second action."
+    suggest: "A second action, or none."
+    writes:
+      - "SITE-BRIEF.md#action"
+
+  - id: Q-07
+    topic: visit
+    module: people-and-visit
+    part: "Part 2 of 6. People and the visit"
+    depth: [express, standard, deep]
+    ask: "Walk me through a good visit, step by step. What do they see first, what do they do next, and where do they end up?"
+    why: "The visit sets page order, the section lineup, and the moves between sections."
+    input: [choice, text, voice]
+    buttons: ["Suggest a visit for me"]
+    skip_default: "Suggest a visit for me."
+    suggest: "First, next, and the end of a good visit."
+    writes:
+      - "SITE-BRIEF.md#pages"
+      - "SITE-BRIEF.md#features"
+
+  - id: Q-08
+    topic: success
+    module: people-and-visit
+    part: "Part 2 of 6. People and the visit"
+    depth: [express, standard, deep]
+    ask: "What would make this site a success for you?"
+    why: "Success is the goal the later checks look for."
+    input: [choice, text, voice]
+    buttons: ["More inquiries", "More listings", "People understand the offer", "A site I am proud to share", "Something else"]
+    skip_default: "A site I am proud to share."
+    suggest: "The result that would make the site worth doing."
+    writes:
+      - "SITE-BRIEF.md#goal"
+      - "PROJECT.md#goals"
+
+  - id: Q-09
+    topic: pages
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
+    depth: [express, standard, deep]
+    ask: "Which pages do you picture? I can suggest a list from what you have said."
+    why: "The page list is the sitemap. It can change later."
+    input: [choice, text, voice]
+    multi: true
+    buttons: ["Home", "About", "Contact", "Blog", "Add a page"]
+    skip_default: "Home, About, Contact."
+    suggest: "The pages you already picture, or the suggested list."
     writes:
       - "SITE-BRIEF.md#pages"
 
-  - id: DP-3.1
-    topic: contact
-    module: tools
-    depth: [express, standard, deep]
-    ask: "Do you want a contact form? Where should messages go (which email)?"
-    why: "A form is the ordinary way a stranger reaches you. Fields and the destination matter more than the widget."
-    input: [choice, text, voice]
-    skip_default: "Yes. A contact form with name, email, and a message, sent to the site owner."
-    suggest: "Yes, with name, email, and a message. Send it to the address you already answer."
-    writes:
-      - "SITE-BRIEF.md#contact"
-
-  - id: DP-3.2
-    topic: shop
-    module: tools
-    depth: [express, standard, deep]
-    ask: "Do you sell products on the site? How many, and are they physical, digital, or subscriptions?"
-    why: "A payment link or a buy button can ship in the default build. A full store, including a Shopify store with its own catalog and checkout, escalates. It is not the default build."
-    input: [choice, text, voice]
-    skip_default: "No store. Contact or content only."
-    suggest: "Stripe Payment Links or a Shopify Buy Button. A full store escalates."
-    pushback_if:
-      - "shopify store"
-      - "full store"
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#commerce"
-
-  - id: DP-3.3
-    topic: bookings
-    module: tools
-    depth: [express, standard, deep]
-    ask: "Do you need bookings, reservations, or calls?"
-    why: "A booking is a different tool from a contact form. The widget should match how the visit is confirmed."
-    input: [choice, text, voice]
-    skip_default: "No bookings."
-    suggest: "Cal.com, Calendly, or a restaurant widget, if a time slot is the action."
-    writes:
-      - "SITE-BRIEF.md#bookings"
-
-  - id: DP-3.4
-    topic: newsletter
-    module: tools
-    depth: [express, standard, deep]
-    ask: "Do you want to collect emails for a newsletter? If yes, do you already use a tool for it?"
-    why: "The platform is a choice, not a guess. The list is the set this Guide knows how to hand off."
-    input: [choice, text, voice]
-    skip_default: "No newsletter."
-    suggest: "Name the platform you already pay for. If you have none, say so and the later plan can compare them."
-    writes:
-      - "SITE-BRIEF.md#newsletter"
-
-  - id: DP-3.5
-    topic: blog
-    module: tools
-    depth: [express, standard, deep]
-    ask: "Do you want a blog, and do you want to edit the site yourself later? If yes, how often would you post, and about what?"
-    why: "Editing later decides the tool. A folder of files is enough for some people. Others need a desk they can open without a code editor."
-    input: [choice, text, voice]
-    skip_default: "No blog. No later self-editing."
-    suggest: "Content collections if you rarely edit. Keystatic or Sanity if you want a desk of your own."
-    writes:
-      - "SITE-BRIEF.md#blog-cms"
-      - "SITE-BRIEF.md#keyword-posts"
-      - "SITE-BRIEF.md#blog-cadence"
-
-  - id: DP-3.6
-    topic: portfolio
-    module: tools
-    depth: [express, standard, deep]
-    ask: "Do you need video, other media, or a portfolio of work on the site?"
-    why: "Media weight and a portfolio grid change the page plan. Say what must be watchable, listenable, or browsable."
-    input: [choice, text, voice]
-    skip_default: "No video, media library, or portfolio."
-    suggest: "Name the pieces you already have, and whether a visitor should watch, listen, or browse."
-    writes:
-      - "SITE-BRIEF.md#media"
-
-  - id: DP-3.7
+  - id: Q-10
     topic: features
-    module: tools
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
     depth: [express, standard, deep]
-    ask: "Anything special the site must do, like a map, a members area, or a price calculator?"
-    why: "Suggest for me proposes features from the site type and the industry. Anything non-standard can look up APIs and MCP servers. Discovery is approval-gated."
-    input: [text, voice]
-    skip_default: "No special features."
-    suggest: "Suggest for me, based on the site type and the industry. Nothing is installed from that pass."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#specials"
-
-  - id: DP-3.8
-    topic: analytics
-    module: tools
-    depth: [express, standard, deep]
-    ask: "We'll count visitors privately. Change?"
-    why: "Plausible and Umami skip the cookie banner. GA4 needs consent before it runs. Events come from the KPI file, not from a template."
+    ask: "Does the site need any of these: accounts or sign-in, listings people post, photo or video uploads, search or filters, a map, payments?"
+    why: "These needs change the feature scope. Accounts and listings are recorded here. Payments stay out unless you ask."
     input: [choice, text, voice]
-    skip_default: "Plausible. No cookie banner."
-    suggest: "Plausible or Umami when you want a quiet count. GA4 with consent when you already live in that report."
+    multi: true
+    buttons: ["Accounts or sign-in", "Listings people post", "Photo or video uploads", "Search or filters", "A map", "Payments", "None of these"]
+    skip_default: "None of these."
+    suggest: "Pick every need that applies, or none of these."
     writes:
-      - "SITE-BRIEF.md#analytics"
+      - "SITE-BRIEF.md#features"
 
-  - id: DP-3.9
+  - id: Q-11
+    topic: blog
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
+    depth: [express, standard, deep]
+    ask: "Do you want a blog or news section?"
+    why: "A blog is asked once. Cadence is asked only if you want one."
+    input: [choice, text, voice]
+    buttons: ["Yes", "No", "Not sure"]
+    skip_default: "No."
+    suggest: "Yes, No, or Not sure."
+    writes:
+      - "SITE-BRIEF.md#cadence"
+
+  - id: Q-11a
+    topic: blog
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
+    depth: [express, standard, deep]
+    base: false
+    follow_up_of: Q-11
+    ask: "How often would you like to post, and what should it cover?"
+    why: "Cadence and topics belong to the blog you asked for."
+    input: [text, voice]
+    skip_default: "No blog cadence."
+    suggest: "How often, and the topics it should cover."
+    writes:
+      - "SITE-BRIEF.md#cadence"
+
+  - id: Q-12
     topic: languages
-    module: tools
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
     depth: [express, standard, deep]
     ask: "Which languages should the site be in?"
-    why: "A second locale is a real set of pages, not a toggle pasted on at the end."
-    input: [text, voice]
-    skip_default: "One locale. The language of this interview."
-    suggest: "Name each language and the region, if the region changes the offer."
-    writes:
-      - "SITE-BRIEF.md#locales"
-
-  - id: DP-4.1
-    topic: competitors
-    module: vogon-neighbors
-    depth: [express, standard, deep]
-    ask: "Who are your main competitors? Paste their websites if you know them."
-    why: "Names and URLs land here. A later pass can read positioning, audience, visual identity, voice, weaknesses, and complaints, then look for the sea of sameness and three white spaces. This question does not crawl."
-    input: [text, voice]
-    skip_default: "No competitors named."
-    suggest: "Three competitors, each with a URL if you have one."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "COMPETITORS.md"
-
-  - id: DP-4.2
-    topic: competitor-gap
-    module: vogon-neighbors
-    depth: [express, standard, deep]
-    ask: "What do they do well that you secretly envy, and what is boring about them?"
-    why: "Envy is the part worth learning from. Boredom is the opening. Both need a specific page, line, or habit, not a shrug."
-    input: [text, voice]
-    skip_default: "No envy and no boredom named."
-    suggest: "One envied move and one boring habit, tied to a page you have actually seen."
-    pushback_if:
-      - "nothing"
-      - "they are fine"
-    writes:
-      - "COMPETITORS.md#envy"
-
-  - id: DP-4.3
-    topic: blog
-    module: vogon-neighbors
-    depth: [express, standard, deep]
-    ask: "Do you want a blog, and should keyword-based posts be written for you? Bring seed keywords if you have them, including ones competitors already rank for."
-    why: "Keywords come from a later crawl, the industry, the SEO pack, and any keyword-tool export you supply."
-    guidance: "Do not invent search volumes."
+    why: "Each language is a real set of pages. English is the usual start."
     input: [choice, text, voice]
-    skip_default: "No blog. No keyword posts."
-    suggest: "Yes or no on the blog, then any seeds you already trust. Leave volume blank."
+    multi: true
+    buttons: ["English", "Spanish", "French", "Portuguese", "Another language"]
+    skip_default: "English."
+    suggest: "English, unless the site needs more than one language."
     writes:
-      - "SITE-BRIEF.md#keyword-posts"
+      - "SITE-BRIEF.md#languages"
 
-  - id: DP-4.4
-    topic: place
-    module: vogon-neighbors
+  - id: Q-12a
+    topic: languages
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
     depth: [express, standard, deep]
-    ask: "Where are your customers: a local city, a country, or worldwide?"
-    why: "Place decides whether local search and a LocalBusiness description belong on the site."
+    base: false
+    follow_up_of: Q-12
+    ask: "Should visitors be able to switch language on the site?"
+    why: "A switcher is a real control, not a hidden second copy."
     input: [choice, text, voice]
-    skip_default: "Customers not placed."
-    suggest: "Name the city if you serve one, the country if you serve that, or worldwide if the offer travels."
+    buttons: ["Yes", "No"]
+    skip_default: "Yes, visitors can switch language on the site."
+    suggest: "Yes if visitors should switch language on the site."
     writes:
-      - "SITE-BRIEF.md#where"
+      - "SITE-BRIEF.md#languages"
 
-  - id: DP-4.5
-    topic: answer-engines
-    module: vogon-neighbors
+  - id: Q-13
+    topic: content
+    module: must-do
+    part: "Part 3 of 6. What the site must do"
     depth: [express, standard, deep]
-    ask: "Do you want AI assistants like Grok or ChatGPT to recommend your business?"
-    why: "Clear entity facts, structured data, and a real FAQ help a machine read the site. This does not promise citations."
+    ask: "What content do you already have: text, photos, videos, reviews, or listings?"
+    why: "What you already have decides the asset library and whether the Guide writes draft text."
+    input: [choice, upload, text, voice]
+    multi: true
+    buttons: ["Text", "Photos", "Videos", "Reviews", "Listings", "Nothing yet"]
+    skip_default: "Nothing yet."
+    suggest: "Pick what you already have, or Nothing yet."
+    writes:
+      - "SITE-BRIEF.md#imagery"
+      - "ASSETS.md#inventory"
+      - "VOICE.md#copy"
+
+  - id: Q-14
+    topic: taste
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "Do you like this one or this one?"
+    why: "A few taste picks narrow style, light, and motion. Skip taste finding is always available."
     input: [choice, text, voice]
-    skip_default: "No answer-engine goal."
-    suggest: "Say the goal in your own words. The build can make the facts easy to read. It cannot promise a citation."
-    writes:
-      - "SITE-BRIEF.md#answer-engines"
-
-  - id: DP-5.1
-    topic: references
-    module: point-of-view-gun
-    depth: [express, standard, deep]
-    ask: "Name three to five sites you love, from any industry, and exactly what you love about each: type, scroll, layout, color, motion, or menu."
-    why: "Three to five keeps the board small enough to use. The note is the part you love, not the whole site as a costume."
-    input: [text, voice]
-    skip_default: "No loved sites named."
-    suggest: "Three to five URLs. For each, one sentence on the part you would steal the thinking from."
-    resources:
-      - label: Awwwards
-        url: "https://www.awwwards.com"
-        note: "the daily award winners; bold, experimental work."
-      - label: Land-book
-        url: "https://land-book.com"
-        note: "landing pages sorted by industry and style."
-      - label: SiteInspire
-        url: "https://www.siteinspire.com"
-        note: "calm, well-typeset sites by style and subject."
-      - label: "Lapa Ninja"
-        url: "https://www.lapa.ninja"
-        note: "landing pages by category, good for one industry."
-      - label: "One Page Love"
-        url: "https://onepagelove.com"
-        note: "single-page sites and portfolios."
-      - label: Httpster
-        url: "https://httpster.net"
-        note: "fresh, opinionated design picks."
-      - label: "Minimal Gallery"
-        url: "https://minimal.gallery"
-        note: "quiet, minimal sites."
-      - label: Mobbin
-        url: "https://mobbin.com"
-        note: "real app and mobile screens for patterns."
-      - label: "CSS Design Awards"
-        url: "https://www.cssdesignawards.com"
-        note: "judged winners with UI and UX scores."
-      - label: And
-        note: "competitors and brands you already admire in your own industry."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#references"
-
-  - id: DP-5.2
-    topic: reference-walk
-    module: point-of-view-gun
-    depth: [express, standard, deep]
-    ask: "No favorites yet? Let's look at a few sites together. Say love, meh, or hate."
-    why: "The ten-site walk is the gallery instruction, not the saved board. Likes gathered on the walk narrow to three to five before they are saved."
-    input: [choice, text, voice]
-    skip_default: "No gallery walk."
-    suggest: "Repeat the rounds until the likes are enough to narrow, then keep three to five. An offline shortlist can stand in when the galleries are quiet."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#references"
-
-  - id: DP-5.3
-    topic: vibe
-    module: point-of-view-gun
-    depth: [express, standard, deep]
-    ask: "Describe the feel in three words, and three words it must never feel like."
-    why: "Three words for the feeling, and three for the feeling to refuse. Empty praise words do not count as a vibe."
-    input: [text, voice]
-    skip_default: "Vibe not stated. Three words and three never-words still owed."
-    suggest: "Three concrete words, then three refusals. If a word could sit on any brand, it is not done."
-    pushback_if:
-      - "modern"
-      - "clean"
-      - "professional"
-      - "unique"
-    levels:
-      beginner: explain
-      pro: terse
+    buttons: ["I like this one", "Both", "Neither", "Skip taste finding"]
+    skip_default: "Skip taste finding."
+    suggest: "Pick a side, Both, Neither, or skip taste finding."
     writes:
       - "SITE-BRIEF.md#vibe"
-      - "VISUAL-DIRECTION.md#vibe"
+      - "VISUAL-DIRECTION.md#taste"
 
-  - id: DP-5.4
-    topic: signature
-    module: point-of-view-gun
+  - id: Q-14a
+    topic: taste
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]
-    ask: "What's the one thing on the site you'd want people to screenshot? That is the signature moment."
-    why: "The eight topics settle type, color, motion, texture, and imagery. The signature moment is the last answer, the one picture a person would send to a friend."
+    base: false
+    follow_up_of: Q-14
+    ask: "What feels wrong about these?"
+    why: "Two Neither picks mean the next taste round should move."
     input: [text, voice]
-    skip_default: "No signature moment named."
-    suggest: "Answer the topics in order. Stop on one signature moment. A second wow splits the page."
-    follow_ups:
-      - id: DP-5.4c
+    skip_default: "Nothing named."
+    suggest: "What feels wrong, in a few words."
+    writes:
+      - "SITE-BRIEF.md#vibe"
 
-        ask: "How loud should the headlines be, and how large is the contrast with the body text?"
-      - id: DP-5.4f
+  - id: Q-15
+    topic: personality
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "If this brand were a person, how would it come across? Pick a few words."
+    why: "Personality sets the branding kit voice."
+    input: [choice, text, voice]
+    multi: true
+    buttons: ["Calm", "Warm", "Bold", "Luxurious", "Friendly", "Serious", "Playful", "Natural", "Modern", "Traditional"]
+    skip_default: "Calm, Warm, Clear."
+    suggest: "A few words for how the brand should come across."
+    writes:
+      - "SITE-BRIEF.md#vibe"
+      - "VOICE.md#character"
 
-        ask: "Texture: flat, film grain, paper, glass, noise, or something physical from this world?"
-      - id: DP-5.4h
+  - id: Q-16
+    topic: light
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "Should it feel dark and moody, bright and airy, or clean like paper?"
+    why: "Light sets the page ground, the background, and contrast."
+    input: [choice, text, voice]
+    buttons: ["Dark and moody", "Bright and airy", "Clean like paper"]
+    skip_default: "Clean like paper."
+    suggest: "Dark and moody, bright and airy, or clean like paper."
+    writes:
+      - "SITE-BRIEF.md#vibe"
+      - "VISUAL-DIRECTION.md#light"
 
-        ask: "What is the signature moment, the one thing people will screenshot?"
-    levels:
-      beginner: explain
-      pro: terse
+  - id: Q-17
+    topic: palette
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "Are there colors you want, or should we suggest some?"
+    why: "Named colors go into the branding kit palette. Suggest colors for me is a complete answer."
+    input: [choice, text, voice]
+    buttons: ["Suggest colors for me"]
+    skip_default: "Suggest colors for me."
+    suggest: "Name the colors, or ask the Guide to suggest some."
+    writes:
+      - "SITE-BRIEF.md#palette"
+      - "BRAND.md#color"
+
+  - id: Q-18
+    topic: references
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "Here are real sites close to what you described. Mark the ones you love."
+    why: "Loved sites become the reference board. Skip is always available."
+    input: [choice, text, voice]
+    buttons: ["Love", "Not for me", "Show me more", "Skip"]
+    skip_default: "Skip the gallery."
+    suggest: "Mark the sites you love, or skip."
+    writes:
+      - "SITE-BRIEF.md#references"
+
+  - id: Q-19
+    topic: fonts
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "Do you have fonts you like, or should we pick? Here are sample pairings."
+    why: "The pairing goes into the branding kit typography."
+    input: [choice, upload, text, voice]
+    buttons: ["Use this pairing", "Show more", "I have a font"]
+    skip_default: "A quiet pairing with one clear size jump."
+    suggest: "Pick a pairing, ask to see more, or name a font you have."
+    writes:
+      - "BRAND.md#type"
+
+  - id: Q-20
+    topic: signature
+    module: taste-and-brand
+    part: "Part 4 of 6. Taste and brand"
+    depth: [express, standard, deep]
+    ask: "What is the one moment on the site you want people to remember?"
+    why: "The signature moment is the hero or the transition people remember."
+    input: [choice, text, voice]
+    buttons: ["Suggest one"]
+    skip_default: "Suggest one."
+    suggest: "One moment, or Suggest one."
     writes:
       - "VISUAL-DIRECTION.md#signature"
 
-  - id: DP-5.5
-    topic: light
-    module: point-of-view-gun
+  - id: Q-21
+    topic: motion
+    module: motion-and-video
+    part: "Part 5 of 6. Motion and video"
     depth: [express, standard, deep]
-    ask: "Should the site feel dark and moody, bright and airy, or like paper and ink?"
-    why: "Three lights, shown later as thumbnails. The choice sets the page ground before any palette math."
+    ask: "How should the site move?"
+    why: "The motion style sets transition defaults. Reduced motion stays built in."
     input: [choice, text, voice]
-    skip_default: "Paper and ink."
-    suggest: "Moody for a low room, airy for a bright one, paper for ink on a sheet."
+    buttons: ["Still", "Gentle fade", "Slow drift", "Cinematic"]
+    skip_default: "Gentle fade."
+    suggest: "Still, Gentle fade, Slow drift, or Cinematic."
     writes:
-      - "VISUAL-DIRECTION.md#light"
-
-  - id: DP-5.6
-    topic: imagery
-    module: point-of-view-gun
-    depth: [express, standard, deep]
-    ask: "Should the site use photography, drawings, 3D, or mostly text?"
-    why: "The picture system is one of these four. Mixing comes later, and only if this answer cannot carry the page."
-    input: [choice, text, voice]
-    skip_default: "Photography."
-    suggest: "Photography, illustration, 3D, or type-only. Name one primary."
-    writes:
-      - "VISUAL-DIRECTION.md#imagery"
-
-  - id: DP-6.1
-    topic: motion-families
-    module: pan-galactic
-    depth: [express, standard, deep]
-    ask: "How should things move on the page?"
-    why: "Each motion family has a short loop and a real example. Pick the motion that fits the page."
-    guidance: "The walk names one tool in a clause and does not lecture."
-    input: [choice, text, voice]
-    skip_default: "Reveals and a calm headline. No world, no film, no custom cursor."
-    suggest: "The picker would use CSS, GSAP, Three, OGL, Theatre, Motion, anime.js, or vanilla."
-    pushback_if:
-      - "magnetic buttons"
-      - "all of it"
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
+      - "SITE-BRIEF.md#motion"
       - "MOTION.md#families"
 
-  - id: DP-6.2
-    topic: motion-appetite
-    module: pan-galactic
+  - id: Q-22
+    topic: video
+    module: motion-and-video
+    part: "Part 5 of 6. Motion and video"
     depth: [express, standard, deep]
-    ask: "How much movement do you want, from 1 to 10? 1 is calm. 10 is a world you move through."
-    why: "The number caps weight and does not remove libraries from the Guide. A calm brand at the top of the scale gets pushback against the deadline and the visitor device."
-    input: [choice, text, voice]
-    skip_default: "3. Polished, not a spectacle."
-    suggest: "1 calm brochure, 2 gentle, 3 polished, 4 editorial, 5 expressive, 6 cinematic lite, 7 cinematic, 8 a 3D accent, 9 3D-led, 10 a world."
-    pushback_if:
-      - "11"
-      - "0"
-    levels:
-      beginner: explain
-      pro: terse
+    ask: "Do you want video on the site? If yes, should Grok Imagine make it, or will you use your own videos or images?"
+    why: "Video choice sets the hero film slot and the imagery plan. Generation uses your Grok subscription."
+    input: [choice, upload, text, voice]
+    buttons: ["Make videos with Grok Imagine", "I will upload my own videos", "Photos only, no video"]
+    skip_default: "Photos only, no video."
+    suggest: "Grok Imagine, your own videos, or photos only."
     writes:
-      - "MOTION.md#appetite"
+      - "SITE-BRIEF.md#imagery"
+      - "ASSETS.md#picture-source"
+
+  - id: Q-22a
+    topic: video
+    module: motion-and-video
+    part: "Part 5 of 6. Motion and video"
+    depth: [express, standard, deep]
+    base: false
+    follow_up_of: Q-22
+    ask: "What should the opening video show?"
+    why: "The opening video needs a subject the hero film can use."
+    input: [upload, text, voice]
+    skip_default: "The opening of the site, in the style already chosen."
+    suggest: "What the opening video should show."
+    writes:
+      - "SITE-BRIEF.md#imagery"
+
+  - id: Q-23
+    topic: copy
+    module: practical
+    part: "Part 6 of 6. Practical"
+    depth: [express, standard, deep]
+    ask: "Do you have the words for the site, or should the Guide write them for you to approve?"
+    why: "Copy source decides whether the Guide drafts the words for you to approve."
+    input: [choice, upload, text, voice]
+    buttons: ["Write them for me", "I have some text", "I have all the text"]
+    skip_default: "Write them for me."
+    suggest: "Write them for me, I have some text, or I have all the text."
+    writes:
+      - "VOICE.md#copy"
+      - "SITE-BRIEF.md#session"
+
+  - id: Q-24
+    topic: legal
+    module: practical
+    part: "Part 6 of 6. Practical"
+    depth: [express, standard, deep]
+    ask: "Which legal pages do you need? And is there anything else, such as a web address you already own?"
+    why: "Privacy and Terms start selected. Hosting can wait. Say if there is anything the site must not say."
+    input: [choice, text, voice]
+    multi: true
+    buttons: ["Privacy", "Terms", "Cookies", "Disclaimer"]
+    preselected: ["Privacy", "Terms"]
+    skip_default: "Privacy, Terms."
+    suggest: "Privacy and Terms are already selected. Add Cookies or Disclaimer if you need them."
+    writes:
+      - "SITE-BRIEF.md#limits"
+      - "SITE-BRIEF.md#hosting"
+
+  - id: D-deadline
+    topic: deadline
+    surface: default
+    module: practical
+    depth: [express, standard, deep]
+    base: false
+    ask: "When should the site ship?"
+    why: "The site ships as soon as it is ready. This default is stored and not asked."
+    input: [text]
+    skip_default: "Ship as soon as the site is ready."
+    writes:
+      - "SITE-BRIEF.md#limits"
+
+  - id: D-a11y
+    topic: accessibility
+    surface: default
+    module: practical
+    depth: [express, standard, deep]
+    base: false
+    ask: "Which accessibility standard applies?"
+    why: "WCAG 2.2 AA is built in. This default is stored and not asked."
+    input: [text]
+    skip_default: "WCAG 2.2 AA is built in."
+    writes:
+      - "SITE-BRIEF.md#limits"
+
+  - id: D-analytics
+    topic: analytics
+    surface: default
+    module: practical
+    depth: [express, standard, deep]
+    base: false
+    ask: "Should the site count visitors?"
+    why: "Private visitor counts stay off unless you turn them on later in Settings."
+    input: [text]
+    skip_default: "Private visitor counts stay off unless you turn them on later in Settings."
+    writes:
+      - "SITE-BRIEF.md#session"
+
+  - id: D-spend
+    topic: image-budget
+    surface: default
+    module: practical
+    depth: [express, standard, deep]
+    base: false
+    ask: "How should generation run?"
+    why: "Generation uses the user's Grok subscription. Paid API spend stays outside the interview."
+    input: [text]
+    skip_default: "Generation uses your Grok subscription."
+    writes:
+      - "SITE-BRIEF.md#budget"
+      - "SITE-BRIEF.md#imagery"
+
+  - id: D-motion-sensitivity
+    topic: motion-sensitivity
+    surface: default
+    module: motion-and-video
+    depth: [express, standard, deep]
+    base: false
+    ask: "Should reduced motion stay on?"
+    why: "Reduced motion stays built in. This default is stored and not asked."
+    input: [text]
+    skip_default: "Reduced motion stays built in."
+    writes:
       - "SITE-BRIEF.md#motion"
 
-  - id: DP-6.3
-    topic: motion-structure
-    module: pan-galactic
-    depth: [express, standard, deep]
-    ask: "Do you want the whole site to be one continuous film you scroll through, or a branching story where visitors pick paths?"
-    why: "Either shape costs build length, weight, a phone fallback, and a crawlable text layer. The words stay in the page so a crawler can read them."
-    input: [choice, text, voice]
-    skip_default: "Neither. Ordinary pages, not a film and not a branching story."
-    suggest: "A scroll film, a branching story, both, or neither."
-    writes:
-      - "MOTION.md#narrative"
-      - "SITE-BRIEF.md#motion-shape"
-
-  - id: DP-6.4
-    topic: 3d
-    module: pan-galactic
-    depth: [express, standard, deep]
-    ask: "Do you have 3D models, or should we make or find some? none is fine. Other paths are pre-rendered, CC0, Tripo, Meshy, an upload, or a human."
-    why: "None stays flat. Pre-rendered keeps the picture and drops the runtime. CC0 models are license-checked and credited. Tripo or Meshy means generated geometry plus cleanup. An upload is your file. A human brief is the slow careful path."
-    input: [choice, upload, text, voice]
-    skip_default: "None."
-    suggest: "None, pre-rendered stills or video, a CC0 library, Tripo, Meshy, upload, or a brief for a human."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "ASSETS.md#3d"
-      - "MOTION.md#3d-source"
-
-  - id: DP-6.5
+  - id: D-phone-motion
     topic: phone-motion
     surface: default
-    module: pan-galactic
+    module: motion-and-video
     depth: [express, standard, deep]
-    ask: "For phone visitors, should heavy motion run lighter, or stay calm?"
-    why: "A heavy effect needs a phone path. Calm is the default so the small screen does not carry the desktop scene."
-    input: [choice, text, voice]
+    base: false
+    ask: "How should motion run on a phone?"
+    why: "Phone motion stays calm. This default is stored and not asked."
+    input: [text]
     skip_default: "Calm."
-    suggest: "Lighter keeps the idea and sheds weight. Calm swaps the effect for a still."
     writes:
       - "MOTION.md#phone"
 
-  - id: DP-6.6
-    topic: motion-sensitivity
-    module: pan-galactic
-    depth: [express, standard, deep]
-    ask: "Is anyone in the audience sensitive to motion?"
-    why: "Reduced motion is always implemented. This only tunes intensity for everyone else."
-    input: [choice, text, voice]
-    skip_default: "Reduced motion stays on. Intensity left as designed."
-    suggest: "Say yes if large shifts, flashing, or autoplay would be a problem. Reduced motion is implemented either way."
-    writes:
-      - "MOTION.md#sensitivity"
-
-  - id: DP-7.1
-    topic: image-budget
-    module: bistromathics
-    depth: [express, standard, deep]
-    ask: "How much are you OK spending on AI-made stills and videos? $0, a little, a fair amount, or you name it."
-    why: "Name a ceiling, including zero. The cost meter shows what that ceiling can buy."
-    guidance: "Show the model and the resolution on every line. Do not promise 1080p inside a small cap. Prices live on the cost meter, not in this question. Stop at the cap."
-    input: [choice, text, voice]
-    skip_default: "$0 DIY. Prompts only."
-    suggest: "DIY with prompts you run yourself, a small cap, a middle cap, a large cap, or a custom cap. The meter recomputes when the model or the resolution changes."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#imagine-spend"
-
-  - id: DP-7.2
-    topic: 3d-budget
-    module: bistromathics
-    depth: [standard, deep]
-    ask: "What is the budget for custom 3D generation, if you chose Tripo or Meshy?"
-    why: "Only when generated 3D was chosen. A shorter visit stores the default. Credits and cleanup still apply."
-    input: [text, voice]
-    skip_default: "No custom 3D generation budget."
-    suggest: "A credit cap, or none."
-    writes:
-      - "SITE-BRIEF.md#3d-budget"
-
-  - id: DP-7.3
-    topic: photos
-    module: bistromathics
-    depth: [express, standard, deep]
-    ask: "Where should the photography come from: your own, stock, AI-made, or a mix?"
-    why: "Stock, pictures you own, or AI. A real person, product, or place is never swapped for a generated stand-in."
-    input: [choice, text, voice]
-    skip_default: "Own and AI. No stock."
-    suggest: "Stock, your own, AI, or a mix you name."
-    writes:
-      - "ASSETS.md#picture-source"
-
-  - id: DP-8.1
-    topic: copy
-    module: content
-    depth: [express, standard, deep]
-    ask: "Do you have the words for the site, or should the Guide write them for you to approve?"
-    why: "Drafts come from the voice file. You approve or reject them. Unseen copy does not ship."
-    input: [choice, text, voice]
-    skip_default: "Write it in the voice file. Approve or reject."
-    suggest: "You bring the copy, or the Guide drafts it for an approve or reject pass."
-    writes:
-      - "VOICE.md#copy"
-      - "SITE-BRIEF.md#copy"
-
-  - id: DP-8.2
-    topic: proof
-    module: content
-    depth: [express, standard, deep]
-    ask: "What real proof can the site show: testimonials, reviews, numbers, client names, or press?"
-    why: "Real proof only. A placeholder is marked TODO and is never invented."
-    input: [text, voice, upload]
-    skip_default: "No proof yet. Placeholders stay TODO and are never invented."
-    suggest: "Only facts you can point at. Leave out anything that is not real."
-    pushback_if:
-      - "make some up"
-      - "placeholder testimonial"
-    writes:
-      - "SITE-BRIEF.md#proof"
-
-  - id: DP-8.3
-    topic: blog
-    module: content
-    depth: [express, standard, deep]
-    ask: "If there is a blog, what cadence and which topics?"
-    why: "Cadence and topics are yours. A keyword list needs your approval."
-    guidance: "Do not invent search volumes."
-    input: [text, voice]
-    skip_default: "No blog cadence."
-    suggest: "A rhythm and a short topic list, or none."
-    writes:
-      - "SITE-BRIEF.md#blog-cadence"
-
-  - id: DP-8.4
-    topic: legal
-    module: content
-    depth: [express, standard, deep]
-    ask: "Do you need privacy or terms pages? Is there anything you are not allowed to say?"
-    why: "Privacy, terms, and cookies are named here. Health, finance, real estate, and any other regulated claim stay inside what you can say."
-    input: [text, voice]
-    skip_default: "Privacy and terms. No extra claims named."
-    suggest: "Privacy, terms, cookies, and any sentence the business is not allowed to publish."
-    writes:
-      - "SITE-BRIEF.md#legal"
-
-  - id: DP-9.1
-    topic: deadline
-    module: limits
-    depth: [express, standard, deep]
-    ask: "When do you need the site live?"
-    why: "The date is checked against motion appetite. A short date and a world-sized site get pushback."
-    input: [text, voice]
-    skip_default: "No deadline named."
-    suggest: "A date, a season, or none."
-    writes:
-      - "SITE-BRIEF.md#deadline"
-      - "PROJECT.md#deadline"
-
-  - id: DP-9.2
-    topic: hosting
-    module: limits
-    depth: [express, standard, deep]
-    ask: "Do you own a web address (like yourbakery.com)? Hostinger is recommended. Vercel, Netlify, and Cloudflare are equal choices. No idea is fine."
-    why: "Vercel, Netlify, and Cloudflare are equal choices. No idea is a complete answer."
-    guidance: "Hostinger is the recommended word, not a forced value."
-    input: [choice, text, voice]
-    skip_default: "no idea"
-    suggest: "Hostinger, Vercel, Netlify, Cloudflare, or no idea. Add domain and email if you know them."
-    levels:
-      beginner: explain
-      pro: terse
-    writes:
-      - "SITE-BRIEF.md#hosting"
-      - "PROJECT.md#hosting"
-
-  - id: DP-9.3
+  - id: D-maintainer
     topic: maintenance
-    module: limits
+    surface: default
+    module: practical
     depth: [express, standard, deep]
-    ask: "Who will look after the site once it is live?"
-    why: "Someone publishes, renews the name, and answers the form. Name that person."
-    input: [text, voice]
-    skip_default: "The owner maintains it."
-    suggest: "You, a named teammate, or a handoff with no one else assumed."
+    base: false
+    ask: "Who looks after the site?"
+    why: "The owner looks after the site unless they name someone else."
+    input: [text]
+    skip_default: "The owner looks after the site."
     writes:
       - "SITE-BRIEF.md#maintainer"
 
-  - id: DP-9.4
-    topic: accessibility
-    module: limits
+  - id: D-hosting
+    topic: hosting
+    surface: default
+    module: practical
     depth: [express, standard, deep]
-    ask: "Anything beyond WCAG 2.2 AA?"
-    why: "WCAG 2.2 AA is the floor. Extra needs, such as captions or a higher contrast target, are written here."
-    input: [text, voice]
-    skip_default: "WCAG 2.2 AA. Nothing beyond that named."
-    suggest: "Name the extra requirement, or say AA is enough."
+    base: false
+    ask: "Where should the site be hosted?"
+    why: "Hosting can wait. This default is stored and not asked."
+    input: [text]
+    skip_default: "Decide later."
     writes:
-      - "SITE-BRIEF.md#accessibility"
-
-  - id: DP-9.5
-    topic: notes
-    tip: "Accessibility stays at a solid baseline you can change. Say so if someone needs more."
-    module: limits
-    depth: [express, standard, deep]
-    ask: "Anything else the Guide should know?"
-    why: "A last open field for a constraint that did not fit another question."
-    input: [text, voice]
-    skip_default: "Nothing else."
-    suggest: "A constraint, a fear, or a fact that would change the brief."
-    writes:
-      - "SITE-BRIEF.md#notes"
+      - "SITE-BRIEF.md#hosting"

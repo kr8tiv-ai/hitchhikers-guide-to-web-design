@@ -9,7 +9,7 @@ import type { Question } from "../src/index.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 
 const TOWEL = [
   "DP-0.1",

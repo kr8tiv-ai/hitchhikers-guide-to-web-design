@@ -83,7 +83,7 @@ const EMPTY_CARD_TITLE = "No question yet.";
  */
 export function replaceEmptyCard(html: string, questionId: string | null): string {
   if (!html.includes(EMPTY_CARD_TITLE)) return html;
-  const id = questionId !== null && /^[A-Za-z0-9._-]{1,64}$/.test(questionId) ? questionId : "DP-0.1";
+  const id = questionId !== null && /^[A-Za-z0-9._-]{1,64}$/.test(questionId) ? questionId : "Q-01";
   const href = escapeHtml(`/?question=${encodeURIComponent(id)}`);
   return `<article class="hh-qcard"><p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="${href}">${START_INTERVIEW_LABEL}</a></p></article>`;
 }
@@ -197,7 +197,7 @@ export function isLogoQuestion(question: {
   writes?: readonly string[];
 }): boolean {
   if (question.writes?.some((write) => LOGO_WRITES.has(write)) === true) return true;
-  return question.id === "DP-0.4" && question.input?.includes("upload") === true;
+  return (question.id === "DP-0.4" || question.id === "Q-04") && question.input?.includes("upload") === true;
 }
 
 /** Summary control. The restatement is not in the card until this opens. */
@@ -1227,6 +1227,12 @@ export function mountDesk(env: DeskEnv): () => void {
     if (fontSample !== null) {
       event.preventDefault();
       applyFontSample(fontSample);
+      return;
+    }
+    const treeButton = readMarked(event.target, "data-tree-button");
+    if (treeButton !== null) {
+      event.preventDefault();
+      applyTreeButton(treeButton);
       return;
     }
     const choiceId = readMarked(event.target, "data-choice-id");
@@ -3446,6 +3452,50 @@ export function mountDesk(env: DeskEnv): () => void {
     syncAnswerLock();
     announceChoices("Write your own answer.");
     focusField();
+  }
+
+  /** Fills the draft from a tree button. Multi questions keep every pressed label. */
+  function applyTreeButton(label: string): void {
+    const group = region()?.querySelector("[data-tree-buttons]");
+    const multi = group?.getAttribute("data-tree-multi") === "true";
+    ownWords = true;
+    selectedChoiceLabel = null;
+    offerOnFocus = null;
+    if (!multi) {
+      draft = label;
+    } else {
+      const current = draft
+        .split(/,| and /i)
+        .map((part) => part.trim())
+        .filter((part) => part !== "");
+      const lower = label.toLowerCase();
+      const exclusive = /^(none of these|nothing yet|i am starting from nothing)$/i.test(label);
+      let next = exclusive ? [label] : current.filter((part) => !/^(none of these|nothing yet|i am starting from nothing)$/i.test(part));
+      const at = next.findIndex((part) => part.toLowerCase() === lower);
+      if (!exclusive) {
+        if (at >= 0) next.splice(at, 1);
+        else next.push(label);
+      }
+      draft = next.join(", ");
+    }
+    const field = region()?.querySelector("#hh-card-draft");
+    if (field !== null && field !== undefined) field.value = draft;
+    const host = group as (DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> }) | null;
+    const buttons = host?.querySelectorAll?.("[data-tree-button]") ?? [];
+    const chosen = new Set(
+      draft
+        .split(/,| and /i)
+        .map((part) => part.trim().toLowerCase())
+        .filter((part) => part !== ""),
+    );
+    for (let index = 0; index < buttons.length; index += 1) {
+      const node = buttons[index];
+      if (node === undefined) continue;
+      const value = node.getAttribute("data-tree-button") ?? "";
+      node.setAttribute("aria-pressed", chosen.has(value.toLowerCase()) ? "true" : "false");
+    }
+    rememberDraft(true);
+    syncAnswerLock();
   }
 
   /** Fills the draft with a font pairing. Nothing is sent until Answer. */

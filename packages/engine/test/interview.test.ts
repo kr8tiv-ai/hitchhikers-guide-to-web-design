@@ -21,10 +21,11 @@ import {
   type AnswerRecord,
   type InterviewSession,
 } from "../src/index.ts";
+import { installLegacyTree } from "./legacy-tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 const interviewSource = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -35,7 +36,9 @@ const SUGGEST_FALLBACK = "No suggestion is written for this question yet.";
 const REQUIRED_BESIDES_MOTION = ["DP-2.1", "DP-2.6", "DP-2.2", "DP-5.3", "DP-9.2"] as const;
 
 function tempDir(prefix: string): string {
-  return mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  installLegacyTree(dir);
+  return dir;
 }
 
 function answersPath(projectDir: string): string {

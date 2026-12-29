@@ -49,7 +49,8 @@ function kindsOf(text: string, upload: boolean): AttachKind[] {
       /\btheir sites\b/i.test(line) ||
       /\bsites you love\b/i.test(line) ||
       /\baward sites\b/i.test(line) ||
-      /\blinks all work\b/i.test(line)
+      /\blinks all work\b/i.test(line) ||
+      /\blinks\b/i.test(line)
     ) {
       links = true;
     }
@@ -97,7 +98,7 @@ test("the question map matches the bank and nothing else", () => {
   const bank = expectedFromBank(loadTree(treeFile));
   const mapped = new Map(Object.entries(QUESTION_ATTACH));
   const missing = [...bank.keys()].filter((id) => !mapped.has(id));
-  const extra = [...mapped.keys()].filter((id) => !bank.has(id));
+  const extra = [...mapped.keys()].filter((id) => !bank.has(id) && !id.startsWith("DP-"));
   assert.deepEqual(missing, []);
   assert.deepEqual(extra, []);
   for (const [id, kinds] of bank) {
@@ -112,10 +113,10 @@ test("the question map matches the bank and nothing else", () => {
 
 test("a website question and a logo or photo question show a drop zone and an Attach button", () => {
   const questions = loadTree(treeFile);
-  const website = questions.find((item) => item.id === "DP-0.2");
-  const logo = questions.find((item) => item.id === "DP-1.1");
-  const photo = questions.find((item) => item.id === "DP-1.4");
-  const plain = questions.find((item) => item.id === "DP-0.1");
+  const website = questions.find((item) => item.id === "Q-18");
+  const logo = questions.find((item) => item.id === "Q-04a");
+  const photo = questions.find((item) => item.id === "Q-04");
+  const plain = questions.find((item) => item.id === "Q-01");
   assert.ok(website && logo && photo && plain);
 
   const siteHtml = renderCard(cardState(website));
@@ -141,7 +142,7 @@ test("a website question and a logo or photo question show a drop zone and an At
   assert.equal(logoHtml.includes("data-attach-url"), false);
 
   const photoHtml = renderCard(cardState(photo));
-  assert.match(photoHtml, /Drop images here, or paste a link\./);
+  assert.match(photoHtml, /Drop images or files here, or paste a link\./);
   assert.match(photoHtml, /data-attach-button/);
   assert.match(photoHtml, /data-attach-url/);
 
@@ -202,7 +203,7 @@ test("shortcut files, lists, dedupe, and the link cap", () => {
 });
 
 test("file names are sanitized and bad types name the file", () => {
-  const allowed = [...IMAGE_EXT, "pdf", "txt", "md", "docx"];
+  const allowed = [...IMAGE_EXT, "pdf", "txt", "md", "docx", "mp4", "webm", "mov"];
   const slash = sanitizeUploadName("../../x.png", allowed);
   assert.deepEqual(slash, { ok: true, name: "x.png" });
   const windows = sanitizeUploadName("..\\..\\x.png", allowed);

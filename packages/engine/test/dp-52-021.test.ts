@@ -16,7 +16,7 @@ import {
 import { loadTree, type Question } from "../src/tree.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const treeFile = path.join(repoRoot, "interview", "tree.yaml");
+const treeFile = path.join(repoRoot, "interview", "legacy-tree.yaml");
 const FALLBACK = "No favorites yet? Let's look at a few sites together. Say love, meh, or hate.";
 const FOUR =
   "Patagonia: big quiet photography and plain type. Aesop: restraint, lots of empty space, small calm type. Kinfolk: slow editorial scroll and soft color. Airbnb Luxe: clean listing cards and gallery.";

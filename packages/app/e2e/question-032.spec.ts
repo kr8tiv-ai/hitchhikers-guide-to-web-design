@@ -11,7 +11,7 @@ import { loadTree, saveState } from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const treeFile = path.resolve(here, "../../../interview/tree.yaml");
+const treeFile = path.resolve(here, "../../../interview/legacy-tree.yaml");
 const MESSAGE =
   "Once paradisefound.farm is live, someone still changes a price, a photo, a sold-out week, a harvest note, or the winter hours on the stall page, and that edit has to land without calling a studio back. Who will look after the site once it is live?";
 

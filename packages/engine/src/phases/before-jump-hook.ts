@@ -16,9 +16,10 @@ import path from "node:path";
 import { think, type JsonSchema, type ThinkRequest } from "../ai/index.ts";
 import { BRAND_SECTIONS } from "../brand/approve.ts";
 import type { AnswerRecord } from "../required.ts";
+import { idsFor } from "../guide/answer-ids.ts";
 import { bindPacket } from "../context/index.ts";
 import { isLive, loadDecisions } from "../context/disk.ts";
-import { interviewTreeFile } from "../packaged-dir.ts";
+import { interviewTreeFileFor } from "../packaged-dir.ts";
 import { beforeWeJump } from "../spec/before-jump.ts";
 import { loadTree, type Question } from "../tree.ts";
 import {
@@ -497,15 +498,14 @@ function readBrand(file: string): string {
 }
 
 function resolveTree(projectDir: string): string {
-  const local = path.join(projectDir, "interview", "tree.yaml");
-  if (existsSync(local)) return local;
-  return interviewTreeFile();
+  return interviewTreeFileFor(projectDir);
 }
 
 function latest(answers: readonly AnswerRecord[], id: string): AnswerRecord | undefined {
+  const wanted = new Set(idsFor(id));
   let found: AnswerRecord | undefined;
   for (const answer of answers) {
-    if (answer.id === id) found = answer;
+    if (wanted.has(answer.id)) found = answer;
   }
   return found;
 }

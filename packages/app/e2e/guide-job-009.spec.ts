@@ -34,7 +34,7 @@ test("reload reattaches to the running Guide job and the answer is stored once",
     const url = await readUrl(child);
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     const posted = page.waitForResponse(
       (response) => response.request().method() === "POST" && response.url().includes("/api/answer"),
     );
@@ -47,15 +47,15 @@ test("reload reattaches to the running Guide job and the answer is stored once",
     expect(accepted.status).toBe("running");
     await page.reload();
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await expect(page.locator("[data-question-id='DP-0.1']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     await expect(page.locator("[aria-busy='true']")).toBeVisible();
     expect(answers).toBe(1);
     await writeFile(hold, "go\n", "utf8");
-    await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
     expect(answers).toBe(1);
     const interview = await readFile(path.join(projectDir, ".hitchhiker", "interview.json"), "utf8");
     const saved = JSON.parse(interview) as { answers: Array<{ id: string; value: string }> };
-    const mine = saved.answers.filter((item) => item.id === "DP-0.1" && item.value === "For myself.");
+    const mine = saved.answers.filter((item) => item.id === "Q-01" && item.value === "For myself.");
     expect(mine).toHaveLength(1);
   } finally {
     await writeFile(hold, "go\n", "utf8").catch(() => undefined);

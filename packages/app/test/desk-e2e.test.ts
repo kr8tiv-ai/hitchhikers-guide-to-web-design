@@ -17,6 +17,7 @@ import {
   missingRequired,
   openInterview,
   questionsForDepth,
+  idsFor,
   requiredIds,
   STATE_LOCK_NAME,
   type AnswerRecord,
@@ -122,12 +123,13 @@ function cardFor(question: CardState["question"]): CardState {
 test("the desk renders the question card and Don't Panic from a saved session", async () => {
   const express = questionsForDepth(loadTree(treeFile), "express");
   const first = express[0];
-  const second = express[1];
+  const second = express.find((question) => question.id === "Q-02");
   assert.ok(first);
   assert.ok(second);
-  assert.equal(first.id, "DP-0.1");
+  assert.equal(first.id, "Q-01");
   for (const id of requiredIds()) {
-    if (!express.some((question) => question.id === id)) {
+    const aliases = idsFor(id);
+    if (!express.some((question) => aliases.includes(question.id))) {
       assert.fail(id);
     }
   }
@@ -162,11 +164,10 @@ test("the desk renders the question card and Don't Panic from a saved session", 
     assert.equal(existsSync(path.join(projectDir, ".hitchhiker", STATE_LOCK_NAME)), false);
 
     const stored = readAnswers(projectDir);
-    assert.equal(stored.length, 1);
-    assert.equal(stored[0]?.id, first.id);
-    assert.equal(stored[0]?.status, "SKIPPED");
-    assert.equal(stored[0]?.value, first.skipDefault);
-    assert.notEqual(stored[0]?.value, "");
+    const skipped = stored.find((answer) => answer.id === first.id);
+    assert.equal(skipped?.status, "SKIPPED");
+    assert.equal(skipped?.value, first.skipDefault);
+    assert.notEqual(skipped?.value, "");
     assert.deepEqual(missingRequired(stored), [...requiredIds()]);
 
     // Drop the session. The next openInterview must read the saved cursor.

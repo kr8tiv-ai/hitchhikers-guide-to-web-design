@@ -26,7 +26,7 @@ import {
 import { loadTree, type Question } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
-const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "tree.yaml");
+const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
 const FALLBACK = "No favorites yet? Let's look at a few sites together. Say love, meh, or hate.";
 const LOVED =
   "Tartine.com for the warm photography; Aesop.com for the calm layout and type; Patagonia.com for honest storytelling; Mailchimp.com for the friendly illustrations.";

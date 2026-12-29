@@ -69,13 +69,14 @@ test("the Run 6 vibe answer is a whole sentence", () => {
 test("the coverage count uses the questions the desk asks, not the stored default", () => {
   const tree = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
   const asked = questionsToAsk(loadTree(tree), "deep");
-  assert.equal(asked.length, 61);
-  assert.equal(asked.some((question) => question.id === "DP-6.5"), false);
+  assert.equal(asked.length, 33);
+  assert.equal(asked.some((question) => question.id === "D-deadline"), false);
   const answers = [
     ...asked.map((question) => ({ id: question.id, value: "Yes.", status: "ANSWERED" })),
-    { id: "DP-6.5", value: "A stored default.", status: "ANSWERED" },
+    { id: "D-deadline", value: "A stored default.", status: "ANSWERED" },
   ];
   const brief = deterministicBrief({ answers, uploads: [], crawlNotes: [] }, "en");
-  assert.match(brief.coverage, /Covered 61 of 61/);
-  assert.equal(brief.coverage.includes("62 of 62"), false);
+  assert.match(brief.coverage, /Covered: Q-01/);
+  assert.equal(brief.coverage.includes("D-deadline"), false);
+  assert.equal(brief.coverage.includes("34 of 34"), false);
 });
