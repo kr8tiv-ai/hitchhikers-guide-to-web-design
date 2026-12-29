@@ -1,7 +1,7 @@
 /**
  * BUG-070: a closing recap that still asks a question keeps an answerable card.
  * Answer, Suggest for me, and Skip are the three controls. Answering it
- * stores the motion fact and then shows Guide Entry is next.
+ * stores the motion fact and then shows the project summary.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -43,7 +43,7 @@ function tokenFrom(html: string): string {
   return matched[1];
 }
 
-test("the recap question has Answer, Suggest for me, and Skip, then Guide Entry is next", async () => {
+test("the recap question has Answer, Suggest, and Skip, then the project summary", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-recap-card-"));
   mkdirSync(path.join(dir, "interview"), { recursive: true });
   mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
@@ -85,7 +85,7 @@ test("the recap question has Answer, Suggest for me, and Skip, then Guide Entry 
     assert.match(html, /data-action="suggest"/);
     assert.match(html, /data-action="skip"/);
     assert.match(html, /Should I treat the film/);
-    assert.equal(html.includes("Guide Entry is next."), false);
+    assert.equal(html.includes("Here is what I understood. Change anything before I design."), false);
     const posted = await settleResponse(
       await fetch(new URL("/api/answer", handle.url), {
         method: "POST",
@@ -97,7 +97,7 @@ test("the recap question has Answer, Suggest for me, and Skip, then Guide Entry 
     assert.equal(posted.status, 200, body.error ?? posted.text);
     assert.equal(body.done, true);
     const again = await (await fetch(handle.url)).text();
-    assert.match(again, /Guide Entry is next\./);
+    assert.match(again, /Here is what I understood\. Change anything before I design\./);
     assert.equal(again.includes('id="hh-card-draft"'), false);
     const saved = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8")) as {
       answers: Array<{ id: string; value: string }>;

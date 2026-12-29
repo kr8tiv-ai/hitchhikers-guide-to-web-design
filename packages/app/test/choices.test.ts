@@ -32,7 +32,7 @@ test("the card renders the radiogroup inside the article and not as a transcript
   assert.match(html, /data-choice-id="A"/);
   assert.match(html, /data-choice-id="D"/);
   assert.match(html, /data-suggest-option="upload:tins.jpg"/);
-  assert.match(html, /Other: I&#39;ll write my own/);
+  assert.match(html, /Other: I will write my own/);
   assert.equal(html.includes('class="hh-turn"'), false);
   assert.equal(html.includes('role="alert"'), false);
   assert.equal(html.includes("hh-error"), false);

@@ -94,11 +94,11 @@ test("auth, session-id, and effort notes appear only when that probe failed", ()
     warnings: [],
   });
   assert.deepEqual(signedOut.map((note) => note.id), ["auth", "session-id", "effort"]);
-  assert.match(signedOut[0]?.fix ?? "", /grok login/);
+  assert.match(signedOut[0]?.fix ?? "", /Reconnect/);
   const noFlag = explainRuntime("auth", {}, "no-flag");
   assert.match(noFlag.means, /no non-interactive status flag/);
   const unknown = explainRuntime("auth", {}, "unknown");
-  assert.match(unknown.fix, /grok login/);
+  assert.match(unknown.fix, /Sign in to Grok/);
   const healthy = explainDoctor({
     nodeOk: true,
     gitOk: true,

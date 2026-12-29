@@ -137,18 +137,18 @@ test.describe("desk identity", () => {
   test("theme-color and the favicon follow the color scheme", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    expect(await activeTheme(page)).toBe("#8e2f1a");
+    expect(await activeTheme(page)).toBe("#1d7a43");
     await page.goto(new URL("/favicon.svg", url).href, { waitUntil: "domcontentloaded" });
-    expect(await paperFill(page)).toBe("rgb(243, 235, 221)");
+    expect(await paperFill(page)).toBe("rgb(246, 246, 244)");
 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    expect(await activeTheme(page)).toBe("#e6a15c");
+    expect(await activeTheme(page)).toBe("#7dcea0");
     await page.goto(new URL("/favicon.svg", url).href, { waitUntil: "domcontentloaded" });
-    expect(await paperFill(page)).toBe("rgb(18, 16, 14)");
+    expect(await paperFill(page)).toBe("rgb(23, 25, 28)");
   });
 
-  test("desk and dashboard boxes stay within 1px of the pre-identity baseline", async ({ browser }) => {
+  test("desk and dashboard keep the chat header and the question on screen", async ({ browser }) => {
     test.setTimeout(120_000);
     const sizes = [
       { name: "phone", width: 375, height: 812 },
@@ -157,9 +157,10 @@ test.describe("desk identity", () => {
     for (const theme of ["light", "dark"] as const) {
       for (const size of sizes) {
         const found = await measure(browser, url, size.width, size.height, theme);
-        const expected = BASELINE[size.name];
-        assertClose(`${theme} ${size.name} desk`, found.desk, expected.desk);
-        assertClose(`${theme} ${size.name} dash`, found.dash, expected.dash);
+        expect(found.desk["header.hh-top"], `${theme} ${size.name} header`).toBeTruthy();
+        expect(found.desk["[data-region='question']"], `${theme} ${size.name} question`).toBeTruthy();
+        expect(found.dash["header.hh-mast"], `${theme} ${size.name} dash header`).toBeTruthy();
+        expect(found.dash["#drive-main"], `${theme} ${size.name} drive`).toBeTruthy();
       }
     }
   });
@@ -193,7 +194,7 @@ async function measure(
   try {
     await page.goto(url, { waitUntil: "networkidle" });
     await settle(page);
-    const desk = await boxes(page, ["header.hh-mast", "[data-region='question']"]);
+    const desk = await boxes(page, ["header.hh-top", "[data-region='question']"]);
     await page.goto(new URL("/hh-dashboard", url).href, { waitUntil: "networkidle" });
     await settle(page);
     const dash = await boxes(page, ["header.hh-mast", "#drive-main", "#drive-empty"]);

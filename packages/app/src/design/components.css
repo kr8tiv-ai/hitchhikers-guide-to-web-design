@@ -66,12 +66,22 @@ textarea {
 
 .hh-kicker {
   margin: 0;
-  color: var(--color-accent);
+  color: #146c38;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--type-micro);
   letter-spacing: 0.16em;
   text-transform: uppercase;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hh-kicker {
+    color: var(--color-accent);
+  }
+}
+
+:root[data-theme="dark"] .hh-kicker {
+  color: var(--color-accent);
 }
 
 .hh-dek {
@@ -1012,8 +1022,9 @@ textarea {
 .hh-guided .hh-btn,
 .hh-guided-entry .hh-btn {
   justify-self: start;
-  width: max-content;
+  width: auto;
   max-width: 100%;
+  white-space: normal;
 }
 
 .hh-blueprint-next .hh-btn,
@@ -1895,7 +1906,7 @@ p.hh-error__next {
   min-width: 44px;
   max-width: 100%;
   min-height: 44px;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .hh-effort {
@@ -1937,6 +1948,9 @@ p.hh-error__next {
   padding: 0;
   background: transparent;
   border: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hh-save-line.hh-project .hh-empty .hh-small {
@@ -1986,7 +2000,7 @@ p.hh-error__next {
 
 .hh-btn--chosen {
   border-color: var(--color-accent);
-  color: var(--color-accent);
+  color: #146c38;
   background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
 }
 

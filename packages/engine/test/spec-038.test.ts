@@ -291,11 +291,11 @@ test("a signed-out brief draft says so and Retry keeps that reason", async () =>
     };
     const first = await draftSiteBrief(dir, think as never);
     assert.match(first.error, /Grok is not signed in/);
-    assert.match(first.error, /grok login/);
+    assert.match(first.error, /Reconnect/);
     assert.equal(first.status, "pending");
     const second = await draftSiteBrief(dir, think as never);
     assert.match(second.error, /Grok is not signed in/);
-    assert.match(second.error, /grok login/);
+    assert.match(second.error, /Reconnect/);
     assert.equal(second.error.includes("drafting"), false);
   } finally {
     removeTempDir(dir);

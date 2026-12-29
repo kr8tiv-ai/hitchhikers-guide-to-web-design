@@ -61,14 +61,15 @@ function csrfToken(): string {
   return hidden instanceof HTMLInputElement ? hidden.value : "";
 }
 
-function saveForm(): HTMLFormElement | null {
-  const form = document.querySelector('form[action="/api/project/save"]');
-  return form instanceof HTMLFormElement ? form : null;
+function bindSave(): void {
+  const forms = document.querySelectorAll('form[action="/api/project/save"]');
+  for (const form of forms) {
+    if (!(form instanceof HTMLFormElement)) continue;
+    bindSaveForm(form);
+  }
 }
 
-function bindSave(): void {
-  const form = saveForm();
-  if (form === null) return;
+function bindSaveForm(form: HTMLFormElement): void {
   form.addEventListener("submit", (event) => {
     if (typeof fetch !== "function") return;
     event.preventDefault();

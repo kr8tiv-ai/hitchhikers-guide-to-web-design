@@ -34,34 +34,38 @@ test("the first screen is finished at 375 and 1440, and the tour and sample work
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(url);
-    const skip = page.getByRole("link", { name: "Skip to the app" });
+    const skip = page.getByRole("link", { name: "Skip to the question" });
     await skip.evaluate((link) => {
       if (link instanceof HTMLAnchorElement) link.focus();
     });
     await page.keyboard.press("Enter");
-    await expect(page.locator("#desk-heading")).toBeFocused();
-    await expect(page.locator("[data-tour]")).toBeVisible();
-    await expect(page.getByRole("img", { name: "Don't Panic" }).first()).toBeVisible();
+    await expect(page.locator("#hh-card-ask")).toBeFocused();
+    await expect(page.locator("[data-tour]")).toHaveCount(0);
+    await expect(page.locator(".hh-mark").first()).toBeVisible();
+    await openProjectFold(page);
     await expect(page.getByRole("button", { name: "Open the sample" })).toBeVisible();
     expect(await overflows(page)).toBe(false);
     const phone = await colors(page);
-    expect(phone.cream).toBe(true);
-    expect(phone.rust).toBe(true);
+    expect(phone.neutral).toBe(true);
+    expect(phone.serif).toBe(false);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     expect(await overflows(page)).toBe(false);
+    await page.goto(new URL("/?tour=1", url).href);
+    await expect(page.locator("[data-tour]")).toBeVisible();
     await page.locator("[data-tour]").focus();
     await page.keyboard.press("ArrowRight");
     await expect(page.locator("[data-tour]")).toHaveAttribute("data-step", "1");
     await expect(page.getByRole("heading", { name: "The sample" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-tour]")).toHaveCount(0);
-    await page.locator(".hh-desk-menu > summary").click();
-    await page.getByRole("button", { name: "Replay tour" }).click();
+    await page.locator("[data-settings-menu] > summary").click();
+    await page.getByRole("link", { name: "Replay tour" }).click();
     await expect(page.locator("[data-tour]")).toBeVisible();
     await page.getByRole("button", { name: "Skip tour" }).click();
     await expect(page.locator("[data-tour]")).toHaveCount(0);
 
+    await openProjectFold(page);
     await page.getByRole("button", { name: "Open the sample" }).click();
     await expect(page.locator("[data-answer-text]")).toHaveText("For a client who sells towels.");
     await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
@@ -69,6 +73,7 @@ test("the first screen is finished at 375 and 1440, and the tour and sample work
 
     const bad = path.join(projectDir, "bad.hhproject");
     await writeFile(bad, "{\n  \"schemaVersion\": 1,\n    at explode (bad.ts:2:1)\n}\n");
+    await openProjectFold(page);
     await page.locator("#hh-open-file").fill(bad);
     await page.getByRole("button", { name: "Open project folder" }).click();
     await expect(page.getByRole("heading", { name: "That file could not be opened" })).toBeVisible();
@@ -90,15 +95,14 @@ async function overflows(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
 }
 
-async function colors(page: Page): Promise<{ cream: boolean; rust: boolean }> {
+async function colors(page: Page): Promise<{ neutral: boolean; serif: boolean }> {
   return page.evaluate(() => {
-    const pageColor = getComputedStyle(document.documentElement).backgroundColor;
     const bodyColor = getComputedStyle(document.body).backgroundColor;
-    const cream = pageColor === "rgb(243, 235, 221)" && bodyColor === "rgb(243, 235, 221)";
-    const rule = document.querySelector(".hh-tour");
-    const rustBorder = rule !== null && getComputedStyle(rule).borderLeftColor === "rgb(142, 47, 26)";
-    const rustSpine = getComputedStyle(document.body).boxShadow.includes("rgb(142, 47, 26)");
-    return { cream, rust: rustBorder && rustSpine };
+    const font = getComputedStyle(document.body).fontFamily.toLowerCase();
+    return {
+      neutral: bodyColor === "rgb(246, 246, 244)",
+      serif: /literata|georgia|times/.test(font),
+    };
   });
 }
 
@@ -137,6 +141,13 @@ function readUrl(child: ChildProcess): Promise<string> {
       reject(new Error(`desk exited ${code ?? "null"}\n${stderr}\n${stdout}`));
     });
   });
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 async function stopChild(child: ChildProcess): Promise<void> {

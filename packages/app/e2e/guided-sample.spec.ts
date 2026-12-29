@@ -30,6 +30,7 @@ test("the guided sample walks Mostly Towels from welcome to a live preview at $0
     const root = url.replace(/\/$/, "");
     await page.goto(url);
     await skipTour(page);
+    await openProjectFold(page);
     await expect(page.getByRole("button", { name: "Try the Guided Sample (Mostly Towels)" })).toBeVisible();
     await page.getByRole("button", { name: "Try the Guided Sample (Mostly Towels)" }).click();
     await expect(page.locator("[data-guided-sample-mode]")).toHaveText("Guided Sample Mode ($0, no credentials required)");
@@ -157,6 +158,13 @@ function childSource(): string {
     process.stdout.write(handle.url + "\\n");
     await new Promise(() => {});
   `;
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 async function skipTour(page: Page): Promise<void> {
