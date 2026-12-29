@@ -381,16 +381,17 @@ test(
       assert.match(previewBody, /Still water at the lake/);
       log.push("opened the local preview");
 
-      const reports = readdirSync(path.join(project, ".hitchhiker", "qa")).filter((name) =>
-        /^blueprint-compare-.+\.json$/.test(name),
-      );
+      const reports = readdirSync(path.join(project, ".hitchhiker", "qa"))
+        .filter((name) => /^blueprint-compare-.+\.json$/.test(name))
+        .sort();
       assert.ok(reports.length > 0, "blueprint visual comparison wrote no report");
+      const unclean: string[] = [];
       for (const name of reports) {
-        const report = JSON.parse(readFileSync(path.join(project, ".hitchhiker", "qa", name), "utf8")) as {
-          clean?: unknown;
-        };
-        assert.equal(report.clean, true, `${name} was not clean`);
+        const raw = readFileSync(path.join(project, ".hitchhiker", "qa", name), "utf8");
+        const report = JSON.parse(raw) as { clean?: unknown };
+        if (report.clean !== true) unclean.push(`${name}\n${raw}`);
       }
+      assert.equal(unclean.length, 0, `blueprint visual comparison was not clean\n${unclean.join("\n")}\n${compareDiagnostics(project, built)}`);
       const comparePage = await fetch(`${previewUrl}approve`, {
         redirect: "manual",
         signal: AbortSignal.timeout(20_000),
@@ -855,6 +856,19 @@ function assertCleanRun(label: string, result: RunResult): void {
   assert.equal(/Cannot find package|ERR_MODULE_NOT_FOUND/.test(text), false, `${label} missed a shipped file\n${text}`);
 }
 
+function compareDiagnostics(project: string, built: RunResult): string {
+  const lines = [`build stdout:\n${built.stdout}`, `build stderr:\n${built.stderr}`];
+  const logDir = path.join(project, ".hitchhiker", "logs");
+  if (existsSync(logDir)) {
+    for (const name of readdirSync(logDir).sort()) {
+      if (!name.endsWith(".log")) continue;
+      const body = readFileSync(path.join(logDir, name), "utf8");
+      lines.push(`${name}:\n${body.slice(-4000)}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 function tokenFrom(html: string): string {
   const matched = /<meta name="hh-csrf" content="([0-9a-f]{64})"/.exec(html) ?? /name="csrf" value="([^"]+)"/.exec(html);
   assert.ok(matched?.[1], "csrf token");
@@ -1136,30 +1150,45 @@ async function writeStandaloneStills(prefix: string, projectDir: string, stillDi
   writeFileSync(path.join(dist, "site.css"), standaloneCss(), "utf8");
   writeFileSync(path.join(dist, "site.js"), standaloneJs(), "utf8");
   const preview = await serveFolder(dist);
-  const playwrightEntry = existsSync(path.join(prefix, "node_modules", "playwright", "index.mjs"))
-    ? path.join(prefix, "node_modules", "playwright", "index.mjs")
-    : path.join(prefix, "node_modules", "playwright", "index.js");
-  const playwright = (await import(pathToFileURL(playwrightEntry).href)) as {
-    chromium: {
-      launch: (opts: { args: string[] }) => Promise<{
-        newPage: (opts: { viewport: { width: number; height: number } }) => Promise<{
-          goto: (url: string, opts: { waitUntil: "load" }) => Promise<unknown>;
-          locator: (sel: string) => { screenshot: (opts: { type: "png"; animations: "disabled" }) => Promise<Buffer> };
-        }>;
-        close: () => Promise<void>;
-      }>;
-    };
-  };
-  const browser = await playwright.chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+  let compare: {
+    beginCompareRun: () => Promise<void>;
+    endCompareRun: () => Promise<void>;
+    shootBuiltView: (req: {
+      url: string;
+      viewport: { width: number; height: number };
+      fullPage: boolean;
+      out: string;
+      timeoutMs: number;
+      sectionId?: string;
+    }) => Promise<{ width: number; height: number; file: string }>;
+  } | null = null;
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(preview.url, { waitUntil: "load" });
+    const compareFile = path.join(
+      prefix,
+      "node_modules",
+      "hitchhikers-guide",
+      "dist",
+      "shipped",
+      "packages",
+      "qa",
+      "src",
+      "comp-compare.js",
+    );
+    assert.equal(existsSync(compareFile), true, `installed package is missing ${compareFile}`);
+    compare = (await import(pathToFileURL(compareFile).href)) as NonNullable<typeof compare>;
+    await compare.beginCompareRun();
     for (const section of STANDALONE_SECTIONS) {
-      const shot = await page.locator(`#${section.id}`).screenshot({ type: "png", animations: "disabled" });
-      writeFileSync(path.join(stillDir, `${section.id}.png`), shot);
+      await compare.shootBuiltView({
+        url: preview.url,
+        viewport: { width: 1440, height: 900 },
+        fullPage: false,
+        out: path.join(stillDir, `${section.id}.png`),
+        timeoutMs: 20_000,
+        sectionId: section.id,
+      });
     }
   } finally {
-    await browser.close();
+    if (compare !== null) await compare.endCompareRun();
     await preview.close();
     removeTempDir(dist);
   }
@@ -1169,7 +1198,8 @@ function serveFolder(dir: string): Promise<{ url: string; close: () => Promise<v
   const server = createHttpServer((req, res) => {
     const raw = req.url === undefined || req.url === "/" ? "/index.html" : (req.url.split("?")[0] ?? "/index.html");
     const file = path.resolve(dir, raw.replace(/^\/+/, ""));
-    if (!file.startsWith(dir)) {
+    const rel = path.relative(dir, file);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
       res.writeHead(403);
       res.end();
       return;
