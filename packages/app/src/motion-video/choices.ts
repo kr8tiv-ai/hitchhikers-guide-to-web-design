@@ -49,6 +49,8 @@ export function renderMotionVideoChoices(input: {
     video !== "" && video !== "Photos only, no video"
       ? `<label class="hh-opening">${OPENING_ASK}<input name="opening" type="text" data-opening-video /></label>`
       : "";
+  const uploadOn = video === "I will upload my own videos";
+  const hidden = uploadOn ? "" : " hidden";
   return [
     `<section class="hh-motion-video" data-motion-video>`,
     `<h2>${MOTION_ASK}</h2>`,
@@ -57,8 +59,8 @@ export function renderMotionVideoChoices(input: {
     `<h2>${VIDEO_ASK}</h2>`,
     `<div class="hh-video-chips">${chips}</div>`,
     opening,
-    `<ul class="hh-added-list" data-added-list>${added}</ul>`,
-    `<label class="hh-upload">Upload videos or images<input type="file" data-motion-upload accept="image/*,video/mp4,video/webm,video/quicktime" /></label>`,
+    `<ul class="hh-added-list" data-added-list${hidden}>${added}</ul>`,
+    `<label class="hh-upload"${hidden}>Upload videos or images<input type="file" data-motion-upload accept="image/*,video/mp4,video/webm,video/quicktime" /></label>`,
     `</section>`,
   ].join("");
 }

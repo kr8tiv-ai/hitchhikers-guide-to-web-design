@@ -65,7 +65,7 @@ export const CHOICE_DESTINATIONS: Readonly<Record<string, readonly string[]>> = 
   "Q-10": ["SITE-BRIEF.md#features", "accounts and listings plan", "backend connection"],
 };
 
-const VIDEO_EXT = new Set([".mp4", ".webm"]);
+const VIDEO_EXT = new Set([".mp4", ".webm", ".mov"]);
 
 function rows(answers: readonly MotionVideoAnswer[]): Array<{ id: string; value?: string; text?: string; status?: string }> {
   return answers.flatMap((answer) => (answer.id === undefined ? [] : [{ ...answer, id: answer.id }]));
@@ -190,6 +190,7 @@ export function resolveMedia(plan: MediaPlan, uploadFile: string | null = null):
 
 export function findOwnerVideo(projectDir: string): string | null {
   const roots = [
+    path.join(projectDir, ".hitchhiker", "uploads", "Q-22"),
     path.join(projectDir, ".hitchhiker", "uploads"),
     path.join(projectDir, "public"),
     path.join(projectDir, "src", "assets"),
