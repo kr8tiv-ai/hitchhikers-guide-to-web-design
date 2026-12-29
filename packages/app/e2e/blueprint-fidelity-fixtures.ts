@@ -17,6 +17,7 @@ import {
   defaultConfig,
   generateBriefPlan,
   renderSiteBrief,
+  readBlueprintCompareReport,
   writeDesignLock,
   writeDesignMd,
   writeSectionLineup,
@@ -903,31 +904,45 @@ export function readQueue(projectDir: string): { pause?: { reason?: string }; it
   };
 }
 
-export function repairRounds(projectDir: string): number {
+export function comparePromptIds(projectDir: string): string[] {
   const dir = path.join(projectDir, ".hitchhiker", "qa");
-  if (!existsSync(dir)) return 0;
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => /^blueprint-compare-.+\.json$/.test(name))
+    .map((name) => name.slice("blueprint-compare-".length, -".json".length))
+    .sort();
+}
+
+export function repairRounds(projectDir: string): number {
   let total = 0;
-  for (const name of readdirSync(dir)) {
-    if (!/^blueprint-compare-.+\.json$/.test(name)) continue;
-    const report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as { repairRounds?: number };
-    total += report.repairRounds ?? 0;
+  for (const promptId of comparePromptIds(projectDir)) {
+    total += readBlueprintCompareReport(projectDir, promptId)?.repairRounds ?? 0;
   }
   return total;
 }
 
 export function evidenceDigest(projectDir: string): string {
-  const dir = path.join(projectDir, ".hitchhiker", "qa");
   const hash = createHash("sha256");
-  if (!existsSync(dir)) return hash.digest("hex");
-  for (const name of readdirSync(dir).sort()) {
-    if (!/^blueprint-compare-.+\.json$/.test(name)) continue;
-    const report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as {
-      clean?: boolean;
-      repairRounds?: number;
-      dimensions?: Record<string, string>;
-    };
-    hash.update(name);
-    hash.update(JSON.stringify({ clean: report.clean, repairRounds: report.repairRounds, dimensions: report.dimensions }));
+  for (const promptId of comparePromptIds(projectDir)) {
+    const report = readBlueprintCompareReport(projectDir, promptId);
+    if (report === null) continue;
+    hash.update(promptId);
+    hash.update(
+      JSON.stringify({
+        clean: report.clean,
+        ready: report.ready,
+        repairRounds: report.repairRounds,
+        revision: report.revision,
+        outputDigest: report.outputDigest,
+        dimensions: report.dimensions,
+        checks: (report.checks ?? []).map((check) => ({
+          dimension: check.dimension,
+          status: check.status,
+          revision: check.revision,
+          outputDigest: check.outputDigest,
+        })),
+      }),
+    );
   }
   return hash.digest("hex");
 }

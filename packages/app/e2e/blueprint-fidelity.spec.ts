@@ -8,12 +8,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { packagedModule } from "@hitchhiker/engine";
+import {
+  approvedRevisionDigest,
+  compareEvidenceHolds,
+  outputDigest,
+  packagedModule,
+  readBlueprintCompareReport,
+  readSectionRepairLatest,
+  type BlueprintCompareReport,
+} from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 import { FIDELITY_COPY } from "./blueprint-fidelity-site.ts";
 import {
   assertFixtureDigests,
   assertNoPaidSpend,
+  comparePromptIds,
   consumeExportAndBuild,
   decodeClipFrames,
   evidenceDigest,
@@ -104,7 +113,7 @@ test("a persistent defect pauses at the configured repair limit", async ({ page 
   seedFidelityProject(projectDir);
   const child = startFidelityDesk(projectDir, "persistent");
   try {
-    await approveThroughDesk(page, child, projectDir);
+    const url = await approveThroughDesk(page, child, projectDir);
     await expect.poll(() => queuePaused(projectDir) || queueFailed(projectDir), { timeout: 180_000 }).toBe(true);
     if (queueFailed(projectDir)) {
       throw new Error(`The fidelity build failed: ${failedDetail(projectDir)}`);
@@ -113,6 +122,7 @@ test("a persistent defect pauses at the configured repair limit", async ({ page 
     expect(queue.pause?.reason).toBe("comp-mismatch");
     expect(repairRounds(projectDir)).toBeGreaterThan(0);
     expect(repairRounds(projectDir)).toBeLessThanOrEqual(2 * Math.max(1, compareReports(projectDir).length));
+    await repairHeroFromDesk(page, url, projectDir);
     assertNoPaidSpend(projectDir);
   } finally {
     await stopChild(child);
@@ -157,6 +167,8 @@ test("approving hero B rebuilds the page with revision B", async ({ page }) => {
     expect(html).toContain(FIDELITY_COPY.heroB.heading);
     expect(html).not.toContain(FIDELITY_COPY.heroA.heading);
     await assertBuiltSite(page, projectDir, "B");
+    assertCompareRan(projectDir);
+    assertEvidenceHolds(projectDir);
     assertNoPaidSpend(projectDir);
   } finally {
     await stopChild(child);
@@ -208,6 +220,7 @@ async function runGoodCase(
     }
     await assertBuiltSite(page, projectDir, "A");
     assertCompareRan(projectDir);
+    assertEvidenceHolds(projectDir);
     assertNoPaidSpend(projectDir);
     const html = readFileSync(path.join(projectDir, "dist", "index.html"), "utf8");
     return {
@@ -386,9 +399,12 @@ async function assertBuiltSite(page: Page, projectDir: string, hero: "A" | "B"):
 
   const qa = (await import(pathToFileURL(packagedModule("qa", "src/index.ts")).href)) as {
     inspectReducedMotionHtml: (html: string) => Promise<{ ok: boolean; problems: readonly string[] }>;
+    designGatesHold: (checks: Array<{ status: string; level: string; required: boolean }>) => boolean;
+    siteDesignGatesPath: (root: string) => string;
     runSiteDesignGates: (request: {
       html: string;
       root: string;
+      designMd?: string;
       assets?: Readonly<Record<string, Buffer | string>>;
       outputDir?: string;
     }) => Promise<{ hold: boolean; checks: Array<{ status: string; level: string; required: boolean; reason: string }> }>;
@@ -401,11 +417,21 @@ async function assertBuiltSite(page: Page, projectDir: string, hero: "A" | "B"):
   for (const name of readdirSync(dist)) {
     assets[`/${name}`] = readFileSync(path.join(dist, name));
   }
-  const gates = await qa.runSiteDesignGates({ html, root: projectDir, assets, outputDir: dist });
+  const designMdPath = path.join(projectDir, "DESIGN.md");
+  const gates = await qa.runSiteDesignGates({
+    html,
+    root: projectDir,
+    assets,
+    outputDir: dist,
+    ...(existsSync(designMdPath) ? { designMd: readFileSync(designMdPath, "utf8") } : {}),
+  });
   const held = gates.checks.filter(
     (check) => check.level !== "warn" && check.required && check.status !== "pass" && check.status !== "not-applicable",
   );
+  expect(qa.designGatesHold(gates.checks), held.map((check) => check.reason).join(" ")).toBe(true);
   expect(gates.hold, held.map((check) => check.reason).join(" ")).toBe(true);
+  const written = JSON.parse(readFileSync(qa.siteDesignGatesPath(projectDir), "utf8")) as { hold?: boolean };
+  expect(written.hold).toBe(true);
 }
 
 async function openDesk(page: Page, root: string): Promise<void> {
@@ -422,34 +448,52 @@ async function drawBatch(page: Page, label: string): Promise<void> {
   await form.getByRole("button", { name: label }).click();
 }
 
-function compareReports(projectDir: string): Array<{
-  clean?: boolean;
-  faults: Array<{ fault: string }>;
-  repairRounds: number;
-  dimensions?: Record<string, string>;
-}> {
-  const dir = path.join(projectDir, ".hitchhiker", "qa");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => /^blueprint-compare-.+\.json$/.test(name))
-    .map(
-      (name) =>
-        JSON.parse(readFileSync(path.join(dir, name), "utf8")) as {
-          clean?: boolean;
-          faults: Array<{ fault: string }>;
-          repairRounds: number;
-          dimensions?: Record<string, string>;
-        },
-    );
+function compareReports(projectDir: string): BlueprintCompareReport[] {
+  return comparePromptIds(projectDir)
+    .map((promptId) => readBlueprintCompareReport(projectDir, promptId))
+    .filter((report): report is BlueprintCompareReport => report !== null);
 }
 
 function assertCompareRan(projectDir: string): void {
   const reports = compareReports(projectDir);
   expect(reports.length).toBeGreaterThan(0);
   expect(reports.some((report) => report.clean === true)).toBe(true);
+  expect(reports.some((report) => (report.checks ?? []).length > 0)).toBe(true);
   if (ffmpegAvailable()) {
     expect(reports.some((report) => report.dimensions?.motion === "pass")).toBe(true);
   }
+}
+
+function assertEvidenceHolds(projectDir: string): void {
+  const revision = approvedRevisionDigest(projectDir);
+  const digest = outputDigest(projectDir);
+  expect(compareEvidenceHolds(projectDir, revision, digest)).toBe(true);
+  const current = compareReports(projectDir).filter((report) => report.revision === revision);
+  expect(current.length).toBeGreaterThan(0);
+  for (const report of current) {
+    expect(report.outputDigest).toBe(digest);
+    expect((report.checks ?? []).length).toBeGreaterThan(0);
+    expect(report.ready).toBe(true);
+  }
+}
+
+async function repairHeroFromDesk(page: Page, url: string, projectDir: string): Promise<void> {
+  await openDesk(page, url);
+  const hero = page.locator('[data-compare-section="hero"]');
+  await expect(hero.getByRole("button", { name: "Repair this section" })).toBeVisible();
+  await hero.locator('select[name="dimension"]').selectOption("composition");
+  await hero.getByLabel("Targeted correction").fill("Restore the approved lake field and landmark colours.");
+  await hero.getByRole("button", { name: "Repair this section" }).click();
+  await expect
+    .poll(() => readSectionRepairLatest(projectDir)?.status ?? "", { timeout: 180_000 })
+    .toMatch(/repaired|failed/);
+  const repair = readSectionRepairLatest(projectDir);
+  expect(repair?.sectionId).toBe("hero");
+  expect(repair?.status).toBe("repaired");
+  expect(repair?.before?.desktopShot ?? "").not.toBe("");
+  expect(repair?.after?.desktopShot ?? "").not.toBe("");
+  const html = readFileSync(path.join(projectDir, "dist", "index.html"), "utf8");
+  expect(html).toContain("#ff00aa");
 }
 
 function approvedHashes(projectDir: string): Record<string, string> {
