@@ -3358,7 +3358,10 @@ export function mountDesk(env: DeskEnv): () => void {
     }
     const transcript = env.document.querySelector('[data-region="transcript"]');
     if (transcript !== null) transcript.innerHTML = session.transcriptHtml;
-    if (mountChoices(session, questionId)) focusChoiceGroup();
+    if (mountChoices(session, questionId)) {
+      focusChoiceGroup();
+      revealChoices();
+    }
     clearSuggestNotice();
     if (!pending) setBusy(false);
   }
@@ -3388,6 +3391,21 @@ export function mountDesk(env: DeskEnv): () => void {
   function focusChoiceGroup(): void {
     const first = choiceNodeByTab() ?? region()?.querySelector("[data-choice-id]");
     if (first !== null && first !== undefined && typeof first.focus === "function") first.focus();
+  }
+
+  function revealChoices(): void {
+    if (env.document.querySelector("[data-tour]") !== null) return;
+    const group = region()?.querySelector("[data-choices]");
+    if (group === null || group === undefined) return;
+    const host = group as DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> };
+    const choices = host.querySelectorAll?.("[data-choice-id]");
+    const last = choices !== undefined && choices.length > 0 ? choices[choices.length - 1] : group;
+    if (last === null || last === undefined || typeof last.getBoundingClientRect !== "function") return;
+    const box = last.getBoundingClientRect();
+    const height = env.document.defaultView?.innerHeight;
+    if (typeof box.bottom !== "number" || typeof height !== "number") return;
+    if (box.bottom <= height - 1) return;
+    if (typeof last.scrollIntoView === "function") last.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   function focusField(): void {
