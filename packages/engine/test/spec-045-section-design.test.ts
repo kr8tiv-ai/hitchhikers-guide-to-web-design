@@ -14,6 +14,7 @@ import {
   startSectionChoice,
   toggleSection,
 } from "../src/index.ts";
+import { failSectionImagine, retrySectionImagine } from "../src/spec/section-design-flow.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const ANSWERS = [
@@ -56,6 +57,44 @@ test("each section stores the picked option and each seam stores a transition", 
     assert.equal(state.picks[0]?.optionId, option.id);
     assert.equal(state.seams[0]?.transition, "gentle-fade");
     assert.match(clickToEditHint(), /Click any part/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+const BAKERY = [
+  { id: "Q-01", value: "Sunrise Bakery" },
+  { id: "Q-02", value: "Sourdough bread for offices" },
+  { id: "Q-06", value: "Order a loaf" },
+  { id: "Q-07", value: "A visitor reads the menu and orders" },
+  { id: "Q-09", value: "Home, Menu, Contact" },
+  { id: "Q-10", value: "A menu and online orders" },
+  { id: "Q-11", value: "No accounts." },
+];
+
+test("a first-time bakery seed keeps Menu and Contact without Listings or Accounts", () => {
+  const seeded = seedSectionsFromAnswers(BAKERY, "Sunrise Bakery");
+  const text = seeded.map((section) => `${section.title} ${section.purpose}`).join(" ");
+  assert.equal(seeded.some((section) => section.title === "Menu"), true);
+  assert.equal(seeded.some((section) => section.title === "Contact"), true);
+  assert.equal(seeded.some((section) => section.id === "listings"), false);
+  assert.equal(seeded.some((section) => section.id === "accounts"), false);
+  assert.equal(/land|seller/i.test(text), false);
+});
+
+test("retrySectionImagine restores failed section options to loading", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-section-045-retry-"));
+  try {
+    startSectionChoice(dir, BAKERY, "Sunrise Bakery");
+    const designed = beginSectionDesign(dir, "Sunrise Bakery");
+    const prompts = designed.options.map((option) => option.prompt);
+    failSectionImagine(dir, "Imagine failed");
+    const retried = retrySectionImagine(dir);
+    assert.equal(retried.options.every((option) => option.status === "loading"), true);
+    assert.deepEqual(
+      retried.options.map((option) => option.prompt),
+      prompts,
+    );
   } finally {
     removeTempDir(dir);
   }

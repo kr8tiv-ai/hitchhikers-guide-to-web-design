@@ -145,10 +145,19 @@ export function seedSectionsFromAnswers(answers: readonly SectionAnswer[], proje
   if (/\b(?:search|filter)\b/.test(`${text} ${features}`)) {
     add("search", "Search and filters", `Help a visitor find what ${business} offers`);
   }
-  if (/\b(?:listing|listings|catalog|catalogue|menu|products|shop)\b/.test(`${text} ${features}`)) {
+  const namedMenu = sections.some((section) => section.id === "menu" || /^menus?$/i.test(section.title));
+  const listingWords = namedMenu
+    ? /\b(?:listing|listings|catalog|catalogue|products|shop)\b/
+    : /\b(?:listing|listings|catalog|catalogue|menu|products|shop)\b/;
+  if (listingWords.test(`${text} ${features}`)) {
     add("listings", "Listings", `Show what ${business} offers`);
   }
-  if (/\b(?:account|accounts|sign in|login)\b/.test(`${text} ${features} ${answerText(answers, "Q-11")}`)) {
+  const accountsAnswer = answerText(answers, "Q-11");
+  if (
+    /\b(?:account|accounts|sign in|login)\b/.test(`${text} ${features} ${accountsAnswer}`) &&
+    !refusesAccounts(accountsAnswer) &&
+    !refusesAccounts(text)
+  ) {
     add("accounts", "Accounts", "Sign in and manage an account");
   }
   if (/\b(?:book|booking|appointment|reserve)\b/.test(text)) {
@@ -169,6 +178,13 @@ export function seedSectionsFromAnswers(answers: readonly SectionAnswer[], proje
 function answerText(answers: readonly SectionAnswer[], id: string): string {
   const found = answers.find((answer) => answer.id === id);
   return `${found?.value ?? ""} ${found?.text ?? ""}`.trim();
+}
+
+function refusesAccounts(value: string): boolean {
+  const text = value.trim().toLowerCase();
+  if (text === "") return false;
+  if (/\bno(?:\s+\w+){0,3}\s+(?:accounts?|sign[\s-]?in|login)\b/.test(text)) return true;
+  return /^(?:no|nope|none)\b/.test(text) && /\b(?:accounts?|sign[\s-]?in|login)\b/.test(text);
 }
 
 export function startSectionChoice(projectDir: string, answers: readonly SectionAnswer[], projectName: string): SectionFlowState {
@@ -388,6 +404,14 @@ export function failSectionImagine(projectDir: string, message: string): Section
   const state = readSectionFlow(projectDir);
   const options = state.options.map((option) => (option.status === "ready" ? option : { ...option, status: "failed" as const }));
   return writeSectionFlow(projectDir, { ...state, options, imagineError: message });
+}
+
+export function retrySectionImagine(projectDir: string): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  const options = state.options.map((option) =>
+    option.status === "failed" ? { ...option, status: "loading" as const } : option,
+  );
+  return writeSectionFlow(projectDir, { ...state, options, imagineError: "" });
 }
 
 export function sectionDesignPending(state: SectionFlowState): boolean {
