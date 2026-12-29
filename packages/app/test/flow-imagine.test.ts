@@ -125,3 +125,70 @@ test("section suggestions follow the business and Imagine draws each choice", as
     removeTempDir(dir);
   }
 });
+
+test("Imagine video transitions use both section pictures after the next pick", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-imagine-transition-"));
+  const videos: Array<{ prompt: string; image?: string; lastFrame?: string }> = [];
+  const answers = [
+    ...ANSWERS,
+    { id: "Q-21", value: "Slow drift" },
+    { id: "Q-22", value: "Make videos with Grok Imagine" },
+  ];
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      `${JSON.stringify({ version: 1, answers: answers.map((answer) => ({ ...answer, status: "ANSWERED" })), cursor: answers.length, pushedIds: [] }, null, 2)}\n`,
+    );
+    setFlowImagineProvider(dir, {
+      async generateImage(req) {
+        return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
+      },
+      async startVideo(req) {
+        videos.push({ prompt: req.prompt, image: req.image, lastFrame: req.lastFrame });
+        return { id: "clip" };
+      },
+      async pollVideo() {
+        return { status: "done", bytes: Buffer.from("clip-bytes") };
+      },
+    });
+    const { chooseTransition, pickSectionOption } = await import("@hitchhiker/engine");
+    startSectionChoice(dir, answers, "Northwind Bakery");
+    const opening = beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", {
+      brandName: "Northwind Bakery",
+      business: "Sourdough bread for offices",
+      taste: "Warm and plain",
+      logo: "logo.png",
+      photos: "Bread on a wooden board",
+      earlier: "",
+      changeNote: "",
+    });
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    pickSectionOption(dir, opening.options[0]?.id ?? "");
+    chooseTransition(dir, "slide-up", true);
+    beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", {
+      brandName: "Northwind Bakery",
+      business: "Sourdough bread for offices",
+      taste: "Warm and plain",
+      logo: "logo.png",
+      photos: "Bread on a wooden board",
+      earlier: "Opening",
+      changeNote: "",
+    });
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
+    videos.length = 0;
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    assert.equal(readSectionFlow(dir).seams.every((seam) => seam.transition === "slide-up"), true);
+    assert.equal(
+      videos.some((video) => video.image !== undefined && video.lastFrame !== undefined && video.prompt.includes("slide-up")),
+      true,
+    );
+  } finally {
+    setFlowImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});

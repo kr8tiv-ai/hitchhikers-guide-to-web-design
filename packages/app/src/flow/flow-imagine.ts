@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -19,14 +19,12 @@ import {
   recordImagineLogo,
   recordSectionImage,
   sectionDesignPending,
-  tasteSummary,
-  readTaste,
-  transitionClipRel,
   videoWanted,
   type SpawnLike,
 } from "@hitchhiker/engine";
 import { deskImagineDeps } from "../server/desk-imagine.ts";
 import { freeCliSpawn } from "../server/section-stills-hook.ts";
+import { drawTransitionClips } from "./transition-clips.ts";
 
 export interface FlowImagineProvider {
   generateImage(req: { model: string; prompt: string; aspect: string; n: number }): Promise<Array<{ b64: string }>>;
@@ -117,7 +115,9 @@ async function runFlowImagine(projectDir: string): Promise<void> {
     await drawLogos(projectDir, provider);
     await drawSections(projectDir, provider);
     try {
-      await drawTransitions(projectDir, provider);
+      await drawTransitionClips(projectDir, provider, (prompt) => {
+        calls.push({ projectDir: path.resolve(projectDir), kind: "transition", prompt });
+      });
     } catch {
       // The animated preview still runs when a clip cannot be drawn.
     }
@@ -196,121 +196,6 @@ async function drawSections(projectDir: string, provider: FlowImagineProvider): 
     if (b64 === "") throw new Error("Grok Imagine returned no section picture.");
     recordSectionImage(projectDir, option.id, Buffer.from(b64, "base64"), "png");
   }
-}
-
-async function drawTransitions(projectDir: string, provider: FlowImagineProvider): Promise<void> {
-  const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
-  if (!videoWanted(answers)) return;
-  if (provider.startVideo === undefined || provider.pollVideo === undefined) return;
-  const state = readSectionFlow(projectDir);
-  const included = state.sections.filter((section) => section.included);
-  const seams = [
-    ...(state.awaitingTransition ? [{ from: included[state.index], to: included[state.index + 1] }] : []),
-    ...state.seams.map((seam) => ({
-      from: included.find((section) => section.id === seam.from),
-      to: included.find((section) => section.id === seam.to),
-    })),
-  ];
-  const taste = tasteSummary(readTaste(projectDir));
-  const motion = [answers.find((answer) => answer.id === "Q-21")?.value ?? "", state.transitionNote].filter((part) => part.trim() !== "").join(". ");
-  const photos = answers.find((answer) => answer.id === "Q-13")?.value ?? "";
-  for (const seam of seams) {
-    const from = seam.from;
-    const to = seam.to;
-    if (from === undefined || to === undefined) continue;
-    const fromPick = state.picks.find((pick) => pick.sectionId === from.id);
-    const toPick = state.picks.find((pick) => pick.sectionId === to.id);
-    const fromImage = imageRel(projectDir, fromPick?.optionId ?? "");
-    const toImage = imageRel(projectDir, toPick?.optionId ?? "");
-    for (const transition of ["gentle-fade", "slide-up", "slow-zoom", "none"]) {
-      const rel = transitionClipRel(from.id, to.id, transition);
-      const file = path.join(projectDir, rel);
-      if (existsSync(file) && clipHasLastFrame(file, toImage)) continue;
-      const prompt = [
-        `Short transition clip from the ${from.title} section to the ${to.title} section.`,
-        `Motion: ${transition}.`,
-        motion === "" ? "" : `The owner asked for this motion: ${motion}.`,
-        `Taste: ${taste}.`,
-        `Previous design: ${fromPick?.title ?? from.title}.`,
-        `Next section: ${toPick?.title ?? to.purpose}.`,
-        photos === "" ? "" : `Photos: ${photos}.`,
-        "No text overlay.",
-      ]
-        .filter((part) => part !== "")
-        .join(" ");
-      calls.push({ projectDir: path.resolve(projectDir), kind: "transition", prompt });
-      const started = await startTransitionVideo(provider, {
-        model: "grok-imagine-video-1.5",
-        prompt,
-        aspect: "16:9",
-        seconds: 4,
-        resolution: "480p",
-        generateAudio: false,
-        ...(fromImage === "" ? {} : { image: fromImage }),
-        ...(toImage === "" ? {} : { lastFrame: toImage }),
-      });
-      const polled = await provider.pollVideo(started.id);
-      const bytes = await videoBytes(polled);
-      if (bytes === null) continue;
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, bytes);
-      writeFileSync(`${file}.json`, `${JSON.stringify({ image: fromImage, lastFrame: toImage })}\n`, "utf8");
-    }
-  }
-}
-
-function clipHasLastFrame(file: string, toImage: string): boolean {
-  if (toImage === "") return true;
-  const meta = `${file}.json`;
-  if (!existsSync(meta)) return false;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(meta, "utf8"));
-    return typeof parsed === "object" && parsed !== null && (parsed as { lastFrame?: unknown }).lastFrame === toImage;
-  } catch {
-    return false;
-  }
-}
-
-function imageRel(projectDir: string, optionId: string): string {
-  if (optionId === "") return "";
-  for (const ext of ["png", "jpg", "webp"]) {
-    const rel = `.hitchhiker/section-design/${optionId}.${ext}`;
-    if (existsSync(path.join(projectDir, rel))) return rel;
-  }
-  return "";
-}
-
-async function startTransitionVideo(
-  provider: FlowImagineProvider,
-  req: {
-    model: string;
-    prompt: string;
-    aspect: string;
-    seconds: number;
-    resolution: "480p";
-    generateAudio: false;
-    image?: string;
-    lastFrame?: string;
-  },
-): Promise<{ id: string }> {
-  if (provider.startVideo === undefined) throw new Error("Grok Imagine cannot draw this transition.");
-  try {
-    return await provider.startVideo(req);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "";
-    if (req.lastFrame === undefined || !/last frame/i.test(message)) throw error;
-    const { lastFrame: _lastFrame, ...rest } = req;
-    return provider.startVideo(rest);
-  }
-}
-
-async function videoBytes(polled: { bytes?: Uint8Array; url?: string }): Promise<Buffer | null> {
-  if (polled.bytes !== undefined && polled.bytes.length > 0) return Buffer.from(polled.bytes);
-  if (polled.url === undefined || polled.url.trim() === "") return null;
-  const response = await fetch(polled.url);
-  if (!response.ok) return null;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  return bytes.length === 0 ? null : bytes;
 }
 
 function stubProvider(_projectDir: string): FlowImagineProvider {
