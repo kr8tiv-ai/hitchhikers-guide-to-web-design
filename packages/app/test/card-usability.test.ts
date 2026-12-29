@@ -291,7 +291,7 @@ test("rendered card shows the ask once, the counts, one filled Answer, and the a
   assert.match(html, /placeholder="A sample answer\."/);
   assert.match(html, /data-skip-confirm/);
   assert.match(html, new RegExp(escapeHtml(SKIP_CONFIRM)));
-  assert.match(html, /class="hh-qcard__why"[^>]*>Why this question\.<\/p>\n  <div class="hh-qcard__composer">/);
+  assert.match(html, /class="hh-qcard__why"[^>]*>Why this question\.<\/p>\n  <div class="hh-qcard__composer" data-chat-composer>/);
   assert.equal(html.includes("!"), false);
 
   const ready = renderCard(state({ draft: "For a client.", enterHint: true, counts: counts(4) }));
@@ -347,10 +347,10 @@ test("the desk page shows one ask, Deep, the open count, and a full mast", async
     assert.match(card, new RegExp(`>${escapeHtml(SUGGEST_LABEL)}</button>`));
     assert.match(card, new RegExp(`>${escapeHtml(SKIP_LABEL)}</button>`));
     assert.equal(card.includes("data-assumed"), false);
-    assert.match(html, /class="hh-wordmark"/);
-    assert.match(html, /<div data-mast-full>/);
-    assert.match(html, /data-mast-line hidden>/);
-    assert.equal(html.includes('data-mast="line"'), false);
+    assert.match(html, /data-chat-shell/);
+    assert.match(html, /data-step-bar/);
+    assert.match(html, /class="hh-mark"/);
+    assert.equal(html.includes("Babel Fish"), false);
     assert.equal(card.includes("!"), false);
 
     const session = await raw(handle.port, "GET", "/api/session");
@@ -411,10 +411,9 @@ test("skip marks the assumption on the next card and shrinks the mast", async ()
     const phase = escapeHtml("Don't Panic");
     assert.match(html, new RegExp(`data-card-kicker>Q-02 · ${nextIndex} of ${questions.length} · ${phase}<`));
     assert.match(html, new RegExp(`data-open-required>${open} required still open<`));
-    assert.match(html, /data-mast="line"/);
-    assert.match(html, /<div data-mast-full hidden>/);
-    assert.match(html, new RegExp(`data-mast-line>${phase} · Q-02<`));
-    assert.match(html, /class="hh-wordmark"/);
+    assert.match(html, /data-chat-shell/);
+    assert.match(html, /data-step-bar/);
+    assert.match(html, /class="hh-mark"/);
     assert.equal(region(html, "question").includes("data-skip-confirm"), false);
   });
 });
@@ -425,8 +424,8 @@ test("Express and Standard name the mode without treating seeds as the first ans
     assert.match(page.body, /data-interview-mode="express"/);
     assert.match(page.body, /Short interview\. Skipped questions get a sensible default you can change later\./);
     assert.equal(page.body.includes("data-assumed"), false);
-    assert.equal(page.body.includes('data-mast="line"'), false);
-    assert.match(page.body, /<div data-mast-full>/);
+    assert.match(page.body, /data-chat-shell/);
+    assert.match(page.body, /data-step-bar/);
   });
   await withDesk("standard", async (handle) => {
     const page = await raw(handle.port, "GET", "/");

@@ -39,8 +39,8 @@ test("the DP-5.2 card links to the gallery for both wordings", () => {
   const css = readFileSync(path.resolve(here, "../src/card.css"), "utf8");
   assert.match(css, /\.hh-qcard__gallery:focus-visible/);
   for (const ask of [
-    "No favorites yet? Let's look at a few sites together. Say love, meh, or hate.",
-    "You named Patagonia, Aesop, Kinfolk and Airbnb Luxe. Let's look at a few more sites together. Say love, meh, or hate.",
+    "No favorites yet? Let us look at a few sites together. Say love, meh, or hate.",
+    "You named Patagonia, Aesop, Kinfolk and Airbnb Luxe. Let us look at a few more sites together. Say love, meh, or hate.",
   ]) {
     const html = renderCard(card(ask));
     assert.match(html, /href="\/gallery"/);

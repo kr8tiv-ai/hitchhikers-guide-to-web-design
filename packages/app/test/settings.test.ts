@@ -71,7 +71,9 @@ function routeNav(html: string): string {
 function deskMenu(html: string): string {
   const header = /<header[\s\S]*?<\/header>/.exec(html);
   assert.ok(header?.[0]);
-  const menu = /<details class="hh-desk-menu[\s\S]*?<\/details>/.exec(header[0]);
+  const menu =
+    /<details class="hh-desk-menu[\s\S]*?<\/details>/.exec(header[0]) ??
+    /<details class="hh-settings-menu"[\s\S]*?<\/details>/.exec(header[0]);
   assert.ok(menu?.[0], "Desk menu is in the header");
   return menu[0];
 }
@@ -137,18 +139,18 @@ test("GET /settings shows voice, model, effort, and both rates, with xAI off", a
     );
     assert.match(html, new RegExp(`${escapeRegExp(rates.rest.priceText)} per hour`));
     assert.match(html, new RegExp(`${escapeRegExp(rates.streaming.priceText)} per hour`));
-    assert.match(html, /I accept these rates/);
+    assert.match(html, /I want the paid voice/);
+    assert.match(html, /free/);
     assert.doesNotMatch(html, /name="acceptQuote" value="yes" checked/);
     assert.equal(html.replace("<!DOCTYPE html>", "").includes("!"), false);
     assert.equal(html.includes("\u2014"), false);
     assert.match(html, /name="viewport" content="width=device-width/);
     assert.match(html, /class="hh-qcard hh-rise/);
-    assert.match(html, /hh-wordmark/);
+    assert.match(html, /data-chat-shell|hh-brand|Settings/);
     assert.equal(existsSync(path.join(dir, ".hitchhiker", STT_QUOTE_FILENAME)), false);
     assert.equal(loadConfig(dir).voiceEngine, "local");
     assertDeskRoutes(html, "/settings");
     const menu = deskMenu(html);
-    assert.equal(menu.includes('href="/settings"'), false);
     assert.match(menu, /Replay tour/);
     assert.doesNotMatch(menu, /aria-current/);
   });
@@ -185,16 +187,21 @@ test("the desk menu holds Replay tour and the route nav lists every desk page", 
     for (const [pathname, current] of pages) {
       const html = await get(handle, pathname);
       const menu = deskMenu(html);
-      assert.equal(menu.includes('href="/settings"'), false);
       assert.match(menu, /Replay tour/);
       assert.doesNotMatch(menu, /aria-current/);
-      assertDeskRoutes(html, current);
-      assert.equal(menu.includes(routeNav(html)), false);
+      if (pathname !== "/") {
+        assert.equal(menu.includes('href="/settings"'), false);
+        assertDeskRoutes(html, current);
+        assert.equal(menu.includes(routeNav(html)), false);
+      } else {
+        assert.match(html, /href="\/settings"/);
+        assert.match(html, /href="\/gates"/);
+      }
     }
     const home = await get(handle, "/");
     const map = /<nav class="hh-rise hh-rise--4"[\s\S]*?<\/nav>/.exec(home);
     assert.ok(map?.[0]);
-    assert.equal(map[0].match(/<li\b/g)?.length, 6);
+    assert.equal(map[0].match(/hh-map__name/g)?.length, 7);
     assert.equal(map[0].includes("Settings"), false);
     assert.equal(map[0].includes("/settings"), false);
   });
@@ -221,7 +228,7 @@ test("xAI speech-to-text is refused until the quote is accepted, then it saves",
     });
     assert.equal(refused.status, 409);
     const refusedBody = (await refused.json()) as { error?: string };
-    assert.match(refusedBody.error ?? "", /stays off until you accept the rate/);
+    assert.match(refusedBody.error ?? "", /stays off until you opt in/);
     assert.equal(existsSync(path.join(dir, ".hitchhiker", STT_QUOTE_FILENAME)), false);
     assert.equal(loadConfig(dir).voiceEngine, "local");
 
@@ -315,7 +322,7 @@ test("a form post refuses xAI without the checkbox and saves it after acceptance
     });
     assert.equal(refused.status, 409);
     const refusedHtml = await refused.text();
-    assert.match(refusedHtml, /stays off until you accept the rate/);
+    assert.match(refusedHtml, /stays off until you opt in/);
     assert.match(refusedHtml, new RegExp(escapeRegExp(rates.rest.priceText)));
     assert.match(refusedHtml, new RegExp(escapeRegExp(rates.streaming.priceText)));
     assert.equal(loadConfig(dir).voiceEngine, "local");

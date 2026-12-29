@@ -235,7 +235,7 @@ test("answering the last question returns an explicit null id and the brief step
 
     const homePage = await raw(handle.port, "GET", "/");
     assert.equal(homePage.status, 200);
-    assert.match(homePage.body, /Guide Entry is next/);
+    assert.match(homePage.body, /Here is what I understood\. Change anything before I design/);
     const open = doneCard(homePage.body);
     const qid = questionIdAttr(open);
     assert.equal(typeof qid, "string");

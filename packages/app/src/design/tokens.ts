@@ -10,15 +10,15 @@ export const color: Record<
   | "focus",
   { light: string; dark: string }
 > = {
-  surface: { light: "#f3ebdd", dark: "#12100e" },
-  ink: { light: "#1c1612", dark: "#f4ede3" },
-  muted: { light: "#564a40", dark: "#b0a090" },
-  accent: { light: "#8e2f1a", dark: "#e6a15c" },
-  accentInk: { light: "#fbf6ee", dark: "#1a120c" },
+  surface: { light: "#f6f6f4", dark: "#17191c" },
+  ink: { light: "#17191c", dark: "#f6f6f4" },
+  muted: { light: "#4a5058", dark: "#b7bcc3" },
+  accent: { light: "#1d7a43", dark: "#7dcea0" },
+  accentInk: { light: "#ffffff", dark: "#102016" },
   success: { light: "#1b5c3a", dark: "#9dceb6" },
   warning: { light: "#7a4208", dark: "#f0c98a" },
   danger: { light: "#8e2430", dark: "#f0b0a6" },
-  focus: { light: "#1c1612", dark: "#f4ede3" },
+  focus: { light: "#17191c", dark: "#f6f6f4" },
 };
 
 export const space: readonly number[] = [0, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128];

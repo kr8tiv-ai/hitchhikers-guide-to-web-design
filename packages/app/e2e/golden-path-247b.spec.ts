@@ -45,26 +45,14 @@ test.describe("golden path on the desk", () => {
         await page.setViewportSize({ width, height: width === 375 ? 700 : 900 });
         await page.goto(url, { waitUntil: "domcontentloaded" });
         await dismissTour(page);
-        await expect(page.locator("[data-card-progress]")).toContainText(/Question \d+ of \d+/);
-        await expect(page.locator("[data-card-progress]")).toBeVisible();
+        await expect(page.locator("[data-step-bar]")).toBeVisible();
+        await expect(page.locator("[data-question-id]")).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(1);
-        if (width === 375) {
-          const summary = page.locator(".hh-map-fold > summary");
-          await expect(summary).toBeVisible();
-          const summaryBox = await summary.boundingBox();
-          expect(summaryBox).not.toBeNull();
-          expect(summaryBox?.right ?? 0).toBeLessThanOrEqual(width + 1);
-          await summary.click();
-        }
-        const phase = page.locator(".hh-map__name", { hasText: "So Long and Thanks for All the Fish" });
-        await expect(phase).toBeVisible();
-        const box = await phase.boundingBox();
+        const current = page.locator("[data-step-bar] .hh-step.now");
+        await expect(current).toBeVisible();
+        const box = await current.boundingBox();
         expect(box).not.toBeNull();
         expect(box?.right ?? 0).toBeLessThanOrEqual(width + 1);
-        const note = page.locator(".hh-map__note").first();
-        await expect(note).toBeVisible();
-        const noteBox = await note.boundingBox();
-        expect(noteBox?.right ?? 0).toBeLessThanOrEqual(width + 1);
       }
     } finally {
       await stopChild(child);

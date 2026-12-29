@@ -45,7 +45,7 @@ export const START_INTERVIEW_LABEL = "Start the interview";
 export const APPROVE_EMPTY_ACTION = "Answer the open question";
 
 const GROK_MISSING = "Grok is not on PATH.";
-const GROK_SIGNED_OUT = "Grok is not signed in. Run grok login in a terminal, then try again.";
+const GROK_SIGNED_OUT = "Grok is not signed in. Use Reconnect, then try again.";
 
 export function openQuestionHref(questionId: string | null): string {
   if (questionId === null || !/^[A-Za-z0-9._-]{1,64}$/.test(questionId)) return "/";
@@ -122,7 +122,7 @@ export function renderPreflight(preflight: DeskPreflight): string {
       : (probe?.detail ?? (name === "grok" ? "grok: not on PATH" : `${name}: not installed`));
     const state = grokOut ? "Signed out" : ok ? "Present" : "Missing";
     const action = grokOut
-      ? `<p data-grok-login>Run grok login in a terminal, then try again.</p>`
+      ? `<p data-grok-login><button class="hh-btn hh-btn--primary" type="button" data-grok-reconnect>Reconnect</button></p>`
       : ok
         ? ""
         : `<button class="hh-btn hh-btn--secondary" type="button" data-install="${escapeHtml(name)}" data-tip="Writes an install plan for ${escapeHtml(name)}, then runs it after you confirm.">Install ${escapeHtml(name)}</button>`;

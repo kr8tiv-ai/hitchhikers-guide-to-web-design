@@ -24,10 +24,10 @@ const STEP_633 =
 const STEP_617 =
   "The wide caps in paradise-found-logo.png still need a letter style. : Do you have fonts you use? If not, pick a style from these examples.";
 const STEP_643 =
-  "Here is what I heard. Private counting tallies visits. We'll count visitors privately. Change?";
+  "Here is what I heard. Private counting tallies visits. We will count visitors privately. Change?";
 const OFFER = "What do you sell or give away, and why should anyone care?";
 const FONTS = "Do you have fonts you use? If not, pick a style from these examples.";
-const ANALYTICS = "We'll count visitors privately. Change?";
+const ANALYTICS = "We will count visitors privately. Change?";
 
 function question(partial: Partial<Question> & Pick<Question, "id" | "ask" | "why">): Question {
   return {

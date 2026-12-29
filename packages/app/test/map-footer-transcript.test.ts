@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { loadTree, questionsToAsk, type AnswerRecord } from "@hitchhiker/engine";
 import { escapeHtml } from "../src/card.ts";
 import { mountDesk, type DeskEnv } from "../src/client/desk.ts";
-import { compactMapLabel, savedFooterLine } from "../src/server/card.ts";
+import { savedFooterLine } from "../src/server/card.ts";
 import { startServer, type ServerHandle } from "../src/server/server.ts";
 import { settleResponse } from "./settle-guide-job.ts";
 import { removeTempDir } from "./remove-temp.ts";
@@ -25,12 +25,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const treeFile = path.resolve(here, "..", "..", "..", "interview", "tree.yaml");
 
 const PHASE_LINKS = [
-  ["/", "Don't Panic"],
-  ["/brand", "Babel Fish"],
-  ["/approve", "Deep Thought"],
-  ["/hh-dashboard", "Improbability Drive"],
-  ["/hh-dashboard", "Mostly Harmless"],
-  ["/hh-dashboard", "So Long and Thanks for All the Fish"],
+  ["/", "Connect"],
+  ["/", "Your project"],
+  ["/", "Taste"],
+  ["/brand", "Brand and look"],
+  ["/approve", "Sections"],
+  ["/hh-dashboard", "Build"],
+  ["/approve", "Publish"],
 ] as const;
 
 function deepQuestions() {
@@ -82,7 +83,6 @@ function answer(id: string, value: string): AnswerRecord {
 }
 
 test("map phases link to desks and exactly one is the current step", async () => {
-  const questions = deepQuestions();
   await withDesk(
     () => undefined,
     async (handle) => {
@@ -95,7 +95,7 @@ test("map phases link to desks and exactly one is the current step", async () =>
       const map = region(html, "map");
       assert.equal(map.match(/<a class="hh-map__name"/g)?.length, PHASE_LINKS.length);
       for (const [href, name] of PHASE_LINKS) {
-        const current = name === "Don't Panic" ? ' aria-current="step"' : "";
+        const current = name === "Your project" ? ' aria-current="step"' : "";
         assert.match(map, new RegExp(`<a class="hh-map__name" href="${href}"${current}>${name}</a>`));
       }
       assert.equal(map.match(/aria-current="step"/g)?.length, 1);
@@ -103,7 +103,7 @@ test("map phases link to desks and exactly one is the current step", async () =>
       assert.match(map, /<details class="hh-map-fold">/);
       assert.match(
         map,
-        new RegExp(`<summary>${escapeHtml(compactMapLabel("Don't Panic", 1, questions.length))}</summary>`),
+        /<summary>Project steps<\/summary>/,
       );
       assert.match(html, /@media \(max-width: 719px\)/);
       assert.match(html, /\.hh-map-fold:not\(\[open\]\) > \.hh-map \{ display: none; \}/);
@@ -139,12 +139,13 @@ test("the footer is the next action once an answer is saved", async () => {
       assert.match(status, new RegExp(`<span>${escapeHtml(line)}</span>`));
       assert.equal(status.includes("Guide is quiet"), false);
       assert.equal(status.includes("Ready."), false);
-      assert.match(region(html, "map"), new RegExp(escapeHtml(compactMapLabel("Don't Panic", questions.findIndex((question) => question.id === "Q-02") + 1, questions.length))));
+      assert.match(region(html, "map"), /<summary>Project steps<\/summary>/);
+      assert.match(region(html, "map"), /aria-current="step">Your project</);
     },
   );
 });
 
-test("five turns show the last three and Edit on every previous answer", async () => {
+test("five turns show every earlier answer and Edit on each one", async () => {
   const questions = deepQuestions();
   assert.ok(questions.length >= 6);
   const stored = questions.slice(0, 5).map((question, index) => answer(question.id, `Answer ${index + 1}.`));
@@ -157,20 +158,14 @@ test("five turns show the last three and Edit on every previous answer", async (
     async (handle) => {
       const html = await (await fetch(handle.url)).text();
       const transcript = region(html, "transcript");
-      const earlier = /<details\b[^>]*data-earlier[\s\S]*?<\/details>/.exec(transcript);
-      assert.ok(earlier);
-      assert.match(earlier[0], /<summary>Earlier<\/summary>/);
-      assert.equal(earlier[0].match(/data-answer-id="/g)?.length, 2);
-      assert.match(earlier[0], new RegExp(`data-answer-id="${stored[0]?.id}"`));
-      assert.match(earlier[0], new RegExp(`data-answer-id="${stored[1]?.id}"`));
-      const rest = transcript.replace(earlier[0], "");
-      assert.equal(rest.match(/data-answer-id="/g)?.length, 3);
-      assert.equal(rest.includes(`data-answer-id="${stored[0]?.id}"`), false);
-      assert.match(rest, new RegExp(`data-answer-id="${stored[2]?.id}"`));
-      assert.match(rest, new RegExp(`data-answer-id="${stored[4]?.id}"`));
+      assert.equal(transcript.includes("data-earlier"), false);
+      assert.equal(transcript.match(/data-answer-id="/g)?.length, 5);
+      for (const item of stored) {
+        assert.match(transcript, new RegExp(`data-answer-id="${item.id}"`));
+      }
       assert.equal(transcript.match(/>Edit<\/button>/g)?.length, 5);
-      assert.equal(earlier[0].match(/>Edit<\/button>/g)?.length, 2);
-      assert.equal(rest.match(/>Edit<\/button>/g)?.length, 3);
+      assert.match(html, /data-answers-list/);
+      assert.equal((html.match(/data-edit="/g) ?? []).length >= 5, true);
       assert.equal(transcript.includes("Answers land here after you send one."), false);
       assert.equal(occurrences(region(html, "question"), current.ask), 1);
       assert.equal(occurrences(transcript, current.ask), 0);

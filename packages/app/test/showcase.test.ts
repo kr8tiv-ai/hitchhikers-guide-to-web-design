@@ -110,9 +110,12 @@ test("the empty desk offers the sample and the tour, and both round-trip", async
     assert.match(home.body, new RegExp(SAMPLE_LABEL));
     assert.match(home.body, /data-open-sample/);
     assert.match(home.body, /name="prefer" value="file"/);
-    assert.match(home.body, /First five minutes/);
-    assert.match(home.body, /Don't Panic/);
-    const token = tokenFrom(home.body);
+    assert.equal(home.body.includes("First five minutes"), false);
+    assert.match(home.body, /data-chat-shell/);
+    assert.match(home.body, /Try a sample project|Open the sample/);
+    const asked = await request(handle.port, "GET", "/?tour=1");
+    assert.match(asked.body, /First five minutes/);
+    const token = tokenFrom(asked.body);
     const seen = await request(
       handle.port,
       "POST",
@@ -133,7 +136,7 @@ test("the empty desk offers the sample and the tour, and both round-trip", async
       "application/x-www-form-urlencoded",
     );
     assert.equal(replay.status, 303);
-    const back = await request(handle.port, "GET", "/");
+    const back = await request(handle.port, "GET", "/?tour=1");
     assert.match(back.body, /First five minutes/);
     const openToken = tokenFrom(back.body);
     const opened = await request(
