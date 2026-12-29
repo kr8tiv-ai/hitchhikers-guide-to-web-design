@@ -157,6 +157,13 @@ import {
   acceptSectionRepair,
   revertSectionRepair,
   designLockMatches,
+  acceptElementEdit,
+  readElementEdit,
+  readPendingElementEdit,
+  recordElementEdit,
+  revertElementEdit,
+  runElementEdit,
+  type ElementEditRequest,
 } from "@hitchhiker/engine";
 import {
   ANSWER_HINT,
@@ -171,6 +178,7 @@ import {
 import { attachQuestionId, formatBytes } from "../client/attach.ts";
 import { settleQuestionText } from "../question-parts.ts";
 import { forgetGuideJobs, guideJobsFor } from "./guide-jobs.ts";
+import { injectPreviewInspector, withLivePreviewPanel } from "./preview-desk.ts";
 import { CONTEXT_LABEL, guideTurnText, isLogoQuestion, reshapeDeskCard, withInterviewExtras } from "../client/desk.ts";
 import { contextAssetFile, renderContextMain } from "./context-desk.ts";
 import { transcriptCopy, transcriptKind } from "./transcript-entry.ts";
@@ -1286,6 +1294,14 @@ async function handlePost(
     await handleTools(req, res, pathname);
     return;
   }
+  if (
+    pathname === "/api/preview/element-edit" ||
+    pathname === "/api/preview/element-edit/accept" ||
+    pathname === "/api/preview/element-edit/revert"
+  ) {
+    await handleElementEditPost(req, res, pathname, projectDir);
+    return;
+  }
   sendJson(req, res, 404, { error: "That route is not on the desk." });
 }
 
@@ -1331,7 +1347,8 @@ function sendSitePreview(
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
     return;
   }
-  sendBytes(req, res, 200, file.type, file.body, {
+  const html = file.type.startsWith("text/html") ? Buffer.from(injectPreviewInspector(file.body.toString("utf8")), "utf8") : file.body;
+  sendBytes(req, res, 200, file.type, html, {
     "content-security-policy":
       "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
@@ -3405,6 +3422,10 @@ async function handleGet(
     await deliverHtml(req, res, 200, renderPickDesk(token, notice, projectDir), projectDir, token, false);
     return;
   }
+  if (pathname === "/api/preview/element-edit") {
+    sendJson(req, res, 200, readPendingElementEdit(projectDir) ?? {});
+    return;
+  }
   if (pathname === "/approve") {
     const brief = readBriefDesk(projectDir);
     if (brief.planApproved || brief.buildStarted) {
@@ -3415,7 +3436,7 @@ async function handleGet(
       brief.status === "idle" && !brief.buildStarted
         ? renderApprove(token, notice, view().question?.id ?? null, projectDir)
         : renderApproveBrief(token, notice, brief, "", projectDir);
-    await deliverHtml(req, res, 200, html, projectDir, token, false);
+    await deliverHtml(req, res, 200, withLivePreviewPanel(html, projectDir), projectDir, token, false);
     return;
   }
   if (pathname === "/tools") {
@@ -3655,6 +3676,35 @@ async function handleGet(
   }
   if (pathname === "/client/tile.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(TILE_SOURCE)));
+    return;
+  }
+  if (pathname === "/client/preview-edit.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "preview-edit.ts"))),
+    );
+    return;
+  }
+  if (pathname === "/client/preview-inspector.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "preview-inspector.ts"))),
+    );
+    return;
+  }
+  if (pathname === "/client/preview-inspector.css") {
+    const css = await readInside(SRC_ROOT, "client/preview-inspector.css");
+    if (css === null) {
+      sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview stylesheet is not on the desk.\n"));
+      return;
+    }
+    sendBytes(req, res, 200, "text/css; charset=utf-8", css);
     return;
   }
   if (pathname === "/site-preview" || pathname.startsWith("/site-preview/")) {
@@ -6390,6 +6440,86 @@ function turnError(error: unknown): { status: number; message: string } {
   if (error instanceof LockHeld) return { status: 409, message: LOCK_MESSAGE };
   if (isWriteFailure(error)) return { status: 500, message: NOT_SAVED_MESSAGE };
   return { status: 500, message: guideFailureMessage(error) };
+}
+
+async function handleElementEditPost(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  projectDir: string,
+): Promise<void> {
+  if (contentLengthExceeds(req.headers["content-length"], JSON_LIMIT)) {
+    sendJson(req, res, 413, { error: "That request is too large." });
+    dropRequest(req);
+    return;
+  }
+  const capped = await readCapped(req, JSON_LIMIT);
+  if (!capped.ok) {
+    sendJson(req, res, 413, { error: "That request is too large." });
+    dropRequest(req);
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(capped.body.toString("utf8")) as unknown;
+  } catch {
+    sendJson(req, res, 400, { error: "The edit request was not JSON." });
+    return;
+  }
+  if (!isRecord(parsed)) {
+    sendJson(req, res, 400, { error: "The edit request was not JSON." });
+    return;
+  }
+  try {
+    if (pathname === "/api/preview/element-edit") {
+      const retryId = typeof parsed.id === "string" ? parsed.id.trim() : "";
+      if (retryId !== "") {
+        const current = readElementEdit(projectDir, retryId);
+        if (current === null) throw new Error("That element edit is not on file.");
+        if (current.status !== "failed" && current.status !== "requested") {
+          throw new Error("Retry an edit after it fails.");
+        }
+        const ran = await runElementEdit(projectDir, current.id);
+        sendJson(req, res, 200, ran);
+        return;
+      }
+      const request = elementEditFromBody(parsed);
+      const recorded = recordElementEdit(projectDir, request);
+      const ran = await runElementEdit(projectDir, recorded.id);
+      sendJson(req, res, 200, ran);
+      return;
+    }
+    const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+    if (id === "") throw new Error("Name the element edit.");
+    if (pathname === "/api/preview/element-edit/accept") {
+      sendJson(req, res, 200, await acceptElementEdit(projectDir, id));
+      return;
+    }
+    sendJson(req, res, 200, await revertElementEdit(projectDir, id));
+  } catch (error: unknown) {
+    const message = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The element edit did not finish.";
+    const busy = /already running|wait/i.test(message);
+    sendJson(req, res, busy ? 409 : 400, { error: message });
+  }
+}
+
+function elementEditFromBody(body: Record<string, unknown>): ElementEditRequest {
+  const box = isRecord(body.boundingBox) ? body.boundingBox : {};
+  return {
+    route: typeof body.route === "string" ? body.route : "/",
+    selector: typeof body.selector === "string" ? body.selector : "",
+    tagName: typeof body.tagName === "string" ? body.tagName : "",
+    textSnippet: typeof body.textSnippet === "string" ? body.textSnippet : "",
+    outerHtmlSnippet: typeof body.outerHtmlSnippet === "string" ? body.outerHtmlSnippet : "",
+    sectionId: typeof body.sectionId === "string" ? body.sectionId : "",
+    boundingBox: {
+      x: typeof box.x === "number" ? box.x : 0,
+      y: typeof box.y === "number" ? box.y : 0,
+      width: typeof box.width === "number" ? box.width : 0,
+      height: typeof box.height === "number" ? box.height : 0,
+    },
+    instruction: typeof body.instruction === "string" ? body.instruction : "",
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,0 +1,67 @@
+/**
+ * Desk live-preview panel for Spec 035 click-to-edit.
+ * The inspector script is injected only when the desk serves /site-preview/.
+ */
+import { siteOutputReady, readSiteBuildView } from "@hitchhiker/engine";
+import { escapeHtml } from "../card.ts";
+
+export const PREVIEW_INSPECTOR_MARK = "data-hh-preview-inspector";
+export const PREVIEW_INSPECTOR_SRC = "/client/preview-inspector.js";
+
+export function renderLivePreviewPanel(projectDir: string): string {
+  if (!siteOutputReady(projectDir)) return "";
+  const view = readSiteBuildView(projectDir);
+  const older = view.olderRevision
+    ? `<p data-older-revision>${escapeHtml(view.previewLabel === "" ? "Showing an older revision until the new build finishes." : view.previewLabel)}</p>`
+    : view.previewLabel === ""
+      ? ""
+      : `<p data-preview-revision>${escapeHtml(view.previewLabel)}</p>`;
+  return `<section class="hh-live-preview" data-live-preview-panel>
+      ${older}
+      <div class="hh-live-preview__toolbar" data-preview-toolbar>
+        <button type="button" class="hh-btn hh-btn--secondary" data-preview-select aria-pressed="false">Select element</button>
+        <a class="hh-btn hh-btn--primary" href="/site-preview/" target="_blank" rel="noopener">Open live preview</a>
+      </div>
+      <div class="hh-live-preview__stage">
+        <iframe class="hh-live-preview__frame" data-live-preview title="Live website preview" src="/site-preview/"></iframe>
+        <aside class="hh-live-preview__panel" data-preview-edit-panel hidden>
+          <p data-preview-edit-state>Select an element in the preview.</p>
+          <p><strong data-preview-target-label></strong></p>
+          <p data-preview-target-selector></p>
+          <p data-preview-target-snippet></p>
+          <div class="hh-live-preview__compare" data-preview-compare hidden>
+            <p>Before: <span data-preview-before></span></p>
+            <p>After: <span data-preview-after></span></p>
+          </div>
+          <label>What should change here?
+            <textarea data-preview-instruction rows="3" maxlength="2000"></textarea>
+          </label>
+          <p class="hh-live-preview__actions">
+            <button type="button" class="hh-btn hh-btn--primary" data-preview-apply>Apply change</button>
+            <button type="button" class="hh-btn hh-btn--secondary" data-preview-cancel>Cancel</button>
+            <button type="button" class="hh-btn hh-btn--primary" data-preview-accept hidden>Accept</button>
+            <button type="button" class="hh-btn hh-btn--secondary" data-preview-revert hidden>Revert</button>
+            <button type="button" class="hh-btn hh-btn--secondary" data-preview-retry hidden>Retry</button>
+          </p>
+          <p data-preview-edit-error hidden></p>
+        </aside>
+      </div>
+      <script type="module" src="/client/preview-edit.js"></script>
+    </section>`;
+}
+
+export function injectPreviewInspector(html: string): string {
+  if (html.includes(PREVIEW_INSPECTOR_MARK) || html.includes("preview-inspector")) return html;
+  const tag = `<script src="${PREVIEW_INSPECTOR_SRC}" defer ${PREVIEW_INSPECTOR_MARK}="1"></script>`;
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${tag}</body>`);
+  return `${html}${tag}`;
+}
+
+export function withLivePreviewPanel(html: string, projectDir: string): string {
+  if (projectDir.trim() === "" || !siteOutputReady(projectDir)) return html;
+  if (html.includes("data-live-preview-panel")) return html;
+  const panel = renderLivePreviewPanel(projectDir);
+  if (panel === "") return html;
+  if (html.includes("</main>")) return html.replace("</main>", `${panel}\n        </main>`);
+  return `${html}${panel}`;
+}
