@@ -4,11 +4,9 @@
  * If Grok is unavailable, the curated pool supplies the four.
  */
 
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { think, type ThinkRequest, type ThinkResult } from "../ai/think.ts";
 import { packagedPackage } from "../packaged-dir.ts";
 import type { GalleryEntry } from "./schemas.ts";
@@ -178,7 +176,8 @@ export async function matchGalleryWithGrok(
     const result = await ask<{ ids?: string[]; sites?: SearchedSite[] }>(
       {
         task: "gallery-match",
-        effort: "xhigh",
+        effort: "high",
+        maxTurns: 8,
         input: JSON.stringify({
           answers,
           traits,
@@ -243,17 +242,19 @@ export async function matchGalleryWithGrok(
  * Starts a match and returns before it finishes.
  * A later answer while one match is running is kept and run once after.
  */
-export function scheduleGalleryMatch(projectDir: string): void {
+export function scheduleGalleryMatch(projectDir: string, reason: "answer" | "taste" | "correction" = "answer"): void {
   if (!backgroundMatchAllowed()) return;
   if (galleryStepClosed(projectDir)) return;
+  if (!businessDescribed(projectDir)) return;
   const key = path.resolve(projectDir);
   if (inflight.has(key)) {
-    again.add(key);
+    if (reason !== "answer") again.add(key);
     return;
   }
+  if (!claimGallerySearch(projectDir, reason)) return;
   const job = runScheduledMatch(key).finally(() => {
     inflight.delete(key);
-    if (again.delete(key)) scheduleGalleryMatch(key);
+    if (again.delete(key)) scheduleGalleryMatch(key, "taste");
   });
   inflight.set(key, job);
 }
@@ -328,6 +329,45 @@ function backgroundMatchAllowed(): boolean {
 function galleryStepClosed(projectDir: string): boolean {
   const state = readTailored(projectDir);
   return state.continued || state.skipped;
+}
+
+function businessDescribed(projectDir: string): boolean {
+  return answersFromProject(projectDir).some((answer) => answer.id === "Q-02" && (answer.value ?? answer.text ?? "").trim() !== "");
+}
+
+const GALLERY_SEARCH_REL = ".hitchhiker/gallery-search.json";
+
+function claimGallerySearch(projectDir: string, reason: "answer" | "taste" | "correction"): boolean {
+  const file = path.join(projectDir, GALLERY_SEARCH_REL);
+  let started = 0;
+  let rerun = false;
+  if (existsSync(file)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const row = parsed as { started?: unknown; rerun?: unknown };
+        started = typeof row.started === "number" ? row.started : 0;
+        rerun = row.rerun === true;
+      }
+    } catch {
+      started = 0;
+    }
+  }
+  if (started === 0) {
+    writeGallerySearch(projectDir, { started: 1, rerun: false });
+    return true;
+  }
+  const tasteDone = readTaste(projectDir).done;
+  if (!rerun && (reason === "correction" || reason === "taste" || tasteDone)) {
+    writeGallerySearch(projectDir, { started: started + 1, rerun: true });
+    return true;
+  }
+  return false;
+}
+
+function writeGallerySearch(projectDir: string, record: { started: number; rerun: boolean }): void {
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(projectDir, GALLERY_SEARCH_REL), `${JSON.stringify(record, null, 2)}\n`, "utf8");
 }
 
 function matchIsCurrent(projectDir: string): boolean {
@@ -476,7 +516,9 @@ async function adoptSearchedSites(
 ): Promise<GalleryEntry[]> {
   const adopted: GalleryEntry[] = [];
   const found = readFoundSites(projectDir);
+  let capturedCount = 0;
   for (const site of sites) {
+    if (capturedCount >= 4) break;
     if (typeof site.url !== "string" || !site.url.startsWith("https://")) continue;
     if (typeof site.name !== "string" || site.name.trim() === "") continue;
     const existing =
@@ -489,6 +531,7 @@ async function adoptSearchedSites(
     if (!previewReady(entry, projectDir)) {
       mkdirSync(path.dirname(dest), { recursive: true });
       const captured = await capturePreview(site.url, dest);
+      capturedCount += 1;
       if (!captured || !existsSync(dest)) continue;
     }
     if (!previewReady(entry, projectDir)) continue;
@@ -526,21 +569,52 @@ function foundEntry(site: SearchedSite | Record<string, unknown>): GalleryEntry 
   };
 }
 
+const CAPTURE_TIMEOUT_MS = 25_000;
+
 async function capturePreview(url: string, dest: string): Promise<boolean> {
   if (galleryCapture !== null) return galleryCapture(url, dest);
   if (!liveGalleryMatchAllowed()) return false;
+  const first = await withCaptureTimeout(captureWithPlaywright(url, dest, {}));
+  if (first) return true;
+  return withCaptureTimeout(captureWithPlaywright(url, dest, fallbackLaunch()));
+}
+
+async function withCaptureTimeout(work: Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await captureWithPlaywright(url, dest);
+    return await Promise.race([
+      work,
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), CAPTURE_TIMEOUT_MS);
+      }),
+    ]);
   } catch {
-    return captureWithChrome(url, dest);
+    return false;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-async function captureWithPlaywright(url: string, dest: string): Promise<boolean> {
-  const modulePath = path.join(packagedPackage("app"), "..", "node_modules", "@playwright", "test", "index.mjs");
-  if (!existsSync(modulePath)) return false;
-  const loaded = (await import(pathToFileURL(modulePath).href)) as {
-    chromium: { launch: (opts: { headless: boolean; channel?: string }) => Promise<{
+function fallbackLaunch(): { channel?: string; executablePath?: string } {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+        ]
+      : process.platform === "darwin"
+        ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
+        : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
+  const executablePath = candidates.find((file) => existsSync(file));
+  if (executablePath !== undefined) return { executablePath };
+  if (process.platform === "win32") return { channel: "msedge" };
+  return { channel: "chrome" };
+}
+
+interface PlaywrightChromium {
+  chromium: {
+    launch: (opts: { headless: boolean; channel?: string; executablePath?: string }) => Promise<{
       newContext: (opts: { viewport: { width: number; height: number } }) => Promise<{
         newPage: () => Promise<{
           goto: (url: string, opts: { waitUntil: string; timeout: number }) => Promise<unknown>;
@@ -550,41 +624,53 @@ async function captureWithPlaywright(url: string, dest: string): Promise<boolean
         }>;
       }>;
       close: () => Promise<void>;
-    }> };
+    }>;
   };
-  const browser = await loaded.chromium.launch({ headless: true, channel: "chrome" });
-  try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const page = await context.newPage();
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 });
-    await page.waitForTimeout(1200);
-    await page.screenshot({ path: dest, type: "jpeg", quality: 52, fullPage: false });
-    await page.close();
-    return existsSync(dest);
-  } finally {
-    await browser.close();
-  }
 }
 
-function captureWithChrome(url: string, dest: string): Promise<boolean> {
-  const png = dest.replace(/\.jpg$/i, ".png");
-  return new Promise((resolve) => {
-    const shot = spawn(
-      "google-chrome",
-      ["--headless", "--disable-gpu", "--window-size=1280,800", `--screenshot=${png}`, url],
-      { stdio: "ignore" },
-    );
-    shot.on("error", () => resolve(false));
-    shot.on("exit", (code) => {
-      if (code !== 0 || !existsSync(png)) {
-        resolve(false);
-        return;
-      }
-      const convert = spawn("ffmpeg", ["-y", "-i", png, dest], { stdio: "ignore" });
-      convert.on("error", () => resolve(false));
-      convert.on("exit", (converted) => resolve(converted === 0 && existsSync(dest)));
-    });
-  });
+async function loadPlaywright(): Promise<PlaywrightChromium | null> {
+  for (const specifier of ["playwright", "@playwright/test"]) {
+    try {
+      const loaded = (await import(specifier)) as { chromium?: unknown };
+      if (loaded.chromium !== undefined) return loaded as PlaywrightChromium;
+    } catch {
+      // Try the next installed Playwright entry.
+    }
+  }
+  return null;
+}
+
+async function captureWithPlaywright(
+  url: string,
+  dest: string,
+  launch: { channel?: string; executablePath?: string },
+): Promise<boolean> {
+  const loaded = await loadPlaywright();
+  if (loaded === null) return false;
+  const browser = await loaded.chromium.launch({ headless: true, ...launch });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const shot = (async () => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 });
+      await page.waitForTimeout(1200);
+      await page.screenshot({ path: dest, type: "jpeg", quality: 52, fullPage: false });
+      await page.close();
+      return existsSync(dest);
+    })();
+    return await Promise.race([
+      shot,
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), CAPTURE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return false;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    await browser.close().catch(() => undefined);
+  }
 }
 
 function previewId(entry: GalleryEntry): string {

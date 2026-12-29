@@ -4691,7 +4691,9 @@ export function mountDesk(env: DeskEnv): () => void {
         ? ""
         : view.flowHtml.replaceAll("{{csrf}}", token ?? "").replaceAll("{{from}}", "/");
       const html = `${withInterviewExtras(card, view.question, saved, logo)}${flow}`;
+      const parkedNotes = parkFlowNotes(question);
       if (!keepFlowUpload(question, html) && !refillSameCard(question, html)) question.innerHTML = html;
+      restoreFlowNotes(question, parkedNotes);
     } else if (question !== null && error !== null) {
       question.innerHTML = publicCardError(error);
     }
@@ -5497,6 +5499,41 @@ function tourControl(start: DeskElement | null): boolean {
     node = node.parentElement;
   }
   return false;
+}
+
+interface ParkedFlowNote {
+  action: string;
+  value: string;
+  text: string;
+}
+
+/** Keep words the owner typed into a flow form when the desk repaints. */
+function parkFlowNotes(region: DeskElement): ParkedFlowNote[] {
+  const host = region as DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> };
+  const inputs = host.querySelectorAll?.('form input[name="note"]') ?? [];
+  const parked: ParkedFlowNote[] = [];
+  for (const input of Array.from(inputs)) {
+    const text = typeof input.value === "string" ? input.value : "";
+    if (text.trim() === "") continue;
+    const form = input.parentElement?.parentElement ?? input.parentElement;
+    const action = form?.querySelector('input[name="action"]')?.getAttribute("value") ?? "";
+    const value = form?.querySelector('input[name="value"]')?.getAttribute("value") ?? "";
+    parked.push({ action, value, text });
+  }
+  return parked;
+}
+
+function restoreFlowNotes(region: DeskElement, parked: readonly ParkedFlowNote[]): void {
+  if (parked.length === 0) return;
+  const host = region as DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> };
+  const inputs = host.querySelectorAll?.('form input[name="note"]') ?? [];
+  for (const input of Array.from(inputs)) {
+    const form = input.parentElement?.parentElement ?? input.parentElement;
+    const action = form?.querySelector('input[name="action"]')?.getAttribute("value") ?? "";
+    const value = form?.querySelector('input[name="value"]')?.getAttribute("value") ?? "";
+    const match = parked.find((note) => note.action === action && note.value === value);
+    if (match !== undefined && typeof input.value === "string" && input.value.trim() === "") input.value = match.text;
+  }
 }
 
 /** A session poll must not replace a logo file the owner already chose. */

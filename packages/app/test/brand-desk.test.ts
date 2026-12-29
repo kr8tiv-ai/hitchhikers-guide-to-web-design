@@ -103,9 +103,10 @@ test("with no kit on disk /brand still shows the empty plate", async () => {
     const response = await fetch(new URL("/brand", handle.url));
     const html = await response.text();
     assert.equal(response.status, 200);
-    assert.match(html, /No kit on the desk/);
+    assert.match(html, /No brand kit yet/);
     assert.match(html, /Back to the chat/);
-    assert.match(html, /href="\/\?question=Q-01"/);
+    assert.equal(html.includes("Open question Q-01"), false);
+    assert.equal(html.includes("href=\"/?question=Q-01\""), false);
     assert.equal(html.includes("The kit is not printed yet"), false);
     assert.equal(html.includes("Draft. Not approved."), false);
     assert.equal(html.includes("/client/brand.js"), false);
@@ -138,7 +139,7 @@ test("a kit file on disk renders the brand kit and keeps /approve on its own pla
     assert.match(html, /name="hh-csrf" content="[0-9a-f]{64}"/);
     assert.match(html, /href="\/brand" aria-current="page"/);
     assert.equal(html.includes("HTML kit already on the desk."), false);
-    assert.equal(html.includes("No kit on the desk"), false);
+    assert.equal(html.includes("No brand kit yet"), false);
     assert.equal(html.replace("<!DOCTYPE html>", "").includes("!"), false);
     const policy = response.headers.get("content-security-policy") ?? "";
     assert.match(policy, /style-src 'self' 'unsafe-inline'/);
@@ -176,7 +177,7 @@ test("an html kit is served when the json model is absent", async () => {
     assert.equal(response.status, 200);
     assert.match(html, /HTML kit already on the desk\./);
     assert.match(html, /src="\/client\/brand\.js"/);
-    assert.equal(html.includes("No kit on the desk"), false);
+    assert.equal(html.includes("No brand kit yet"), false);
   });
 });
 

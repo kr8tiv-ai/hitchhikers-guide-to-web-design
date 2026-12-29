@@ -184,6 +184,10 @@ function reconcileDraft(projectDir: string, draft: SiteBrief): SiteBrief {
     const stale = superseded.some((row) => sourceIds.includes(row.questionId) || ids.has(row.questionId));
     if (!stale || live === "") continue;
     if (field === live) continue;
+    // A brief correction already replaced the old answer. Put the live answer back only
+    // while the draft still holds the superseded wording.
+    const holdsSuperseded = superseded.some((row) => row.text.trim() !== "" && field.includes(row.text.trim()));
+    if (!holdsSuperseded) continue;
     next[key] = live;
     changed = true;
   }

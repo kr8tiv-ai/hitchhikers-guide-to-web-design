@@ -3,7 +3,7 @@
  * The brief, plan, and design stages use the choices already saved in this flow.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
   advanceDesignStages,
@@ -50,15 +50,8 @@ export async function prepareFlowBuild(projectDir: string): Promise<void> {
 
 function copyFlowImages(projectDir: string): void {
   const dest = path.join(projectDir, "reference", "flow");
+  rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
-  for (const folder of ["section-design", "logo-ideas"]) {
-    const source = path.join(projectDir, ".hitchhiker", folder);
-    if (!existsSync(source)) continue;
-    for (const name of readdirSync(source)) {
-      if (!/\.(?:png|jpe?g|webp)$/i.test(name)) continue;
-      copyFileSync(path.join(source, name), path.join(dest, `${folder}-${name}`));
-    }
-  }
   const logo = savedLogoFile(projectDir);
   if (logo !== null) {
     copyFileSync(logo, path.join(dest, `brand-${path.basename(logo)}`));

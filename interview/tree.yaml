@@ -314,6 +314,7 @@ questions:
 
   - id: Q-14
     topic: taste
+    surface: default
     module: taste-and-brand
     part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]
@@ -329,6 +330,7 @@ questions:
 
   - id: Q-14a
     topic: taste
+    surface: default
     module: taste-and-brand
     part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]
@@ -390,6 +392,7 @@ questions:
 
   - id: Q-18
     topic: references
+    surface: default
     module: taste-and-brand
     part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]

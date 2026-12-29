@@ -119,6 +119,7 @@ test("prepareFlowBuild copies the saved logo and chosen section images into refe
     assert.equal(copied.includes("brand-logo.png"), true);
     assert.equal(copied.includes("chosen-opening-opening-1-a.png"), true);
     assert.equal(copied.includes("chosen-menu-menu-1-b.png"), true);
+    assert.equal(copied.some((name) => name.includes("opening-1-b")), false);
     assert.equal(existsSync(path.join(flowDir, "brand-logo.png")), true);
     assert.equal(existsSync(path.join(flowDir, "chosen-opening-opening-1-a.png")), true);
     assert.equal(existsSync(path.join(flowDir, "chosen-menu-menu-1-b.png")), true);

@@ -57,8 +57,9 @@ test("an unconnected backend is reported as not live", async () => {
     const html = readFileSync(path.join(dir, ".hitchhiker", "accounts", "site.html"), "utf8");
     const published = readFileSync(path.join(dir, "public", "listings.html"), "utf8");
     const runtime = readFileSync(path.join(dir, "public", "listings-runtime.js"), "utf8");
-    assert.match(html, /Sign-in is not live yet/);
-    assert.match(published, /Sign-in is not live yet/);
+    assert.match(html, /Sign-in is not connected yet/);
+    assert.match(published, /Sign-in is not connected yet/);
+    assert.equal(html.includes("The connected service is saved"), false);
     assert.match(runtime, /auth\/v1\/signup/);
     assert.match(runtime, /auth\/v1\/recover/);
     assert.equal(html.includes("service_role"), false);
@@ -166,7 +167,8 @@ test("listings join the designed site and a connection bakes live into that outp
     assert.match(designed, /<body data-site="farm">/);
     assert.match(designed, /"live":false/);
     assert.equal(designedCss.includes("background: #fff"), false);
-    assert.match(published, /Sign-in is not live yet/);
+    assert.equal(designed.includes("The connected service is saved"), false);
+    assert.match(published, /Sign-in is not connected yet/);
     writeBackendConnection(dir, "https://example.supabase.co", "public-anon-key");
     const liveDesigned = readFileSync(path.join(dir, "dist", "listings.html"), "utf8");
     const livePublic = readFileSync(path.join(dir, "public", "listings.html"), "utf8");

@@ -135,7 +135,7 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
     capabilities: compileAccountsSlot(facts.answers, brief),
     constraints: constraintsFrom(brief, facts.answers),
     references: chosenReferences(projectDir, brief),
-    changeNote: flow.changeNote,
+    changeNote: [flow.changeNote.trim(), flow.transitionNote.trim()].filter((note) => note !== "").join("\n"),
   };
 }
 
@@ -462,7 +462,7 @@ function constraintsFrom(brief: string, answers: ReadonlyArray<{ id: string; val
 
 function chosenReferences(projectDir: string, brief: string): string[] {
   const tailored = readTailored(projectDir);
-  if (tailored.continued) return [...tailored.picks];
+  if (tailored.continued && tailored.picks.length > 0) return [...tailored.picks];
   const refs = headingOf(brief, "References");
   return refs === "" ? [] : [refs];
 }

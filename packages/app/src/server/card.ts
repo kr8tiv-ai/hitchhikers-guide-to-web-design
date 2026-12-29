@@ -249,18 +249,16 @@ export function injectBrandLogo(html: string, intake: LogoIntake | null): string
  * A saved logo sits in that same column.
  */
 export function renderEmptyBrand(questionId: string | null, intake: LogoIntake | null = null): string {
-  const questionHref = escapeHtml(openQuestionHref(questionId));
-  const label = questionId === null ? "Open question" : `Open question ${questionId}`;
+  void questionId;
   const logo = logoIntakeMarkup(intake);
   const logoBlock = logo === "" ? "" : `\n        ${logo}`;
   return `<section class="hh-specimen hh-rise hh-rise--2" aria-labelledby="brand-title">
         <p class="hh-kicker" id="brand-title">Type</p>
-        <h1 class="hh-specimen__display">No kit on the desk</h1>
+        <h1 class="hh-specimen__display">No brand kit yet</h1>
         <p class="hh-specimen__text">Your brand kit appears here after the brand step.</p>${logoBlock}
       </section>
       <div class="hh-empty hh-rise hh-rise--3">
         <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="/" data-tip="Returns to the chat.">${EMPTY_BRAND_ACTION}</a></p>
-        <p><a class="hh-btn hh-btn--ghost" href="${questionHref}">${escapeHtml(label)}</a></p>
       </div>`;
 }
 

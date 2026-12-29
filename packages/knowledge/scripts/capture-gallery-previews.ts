@@ -5,7 +5,23 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "../../app/node_modules/@playwright/test/index.mjs";
+const playwrightSpecifier: string = "@playwright/test";
+const playwright = (await import(playwrightSpecifier)) as {
+  chromium: {
+    launch: (opts: { headless: boolean }) => Promise<{
+      newContext: (opts: { viewport: { width: number; height: number }; userAgent?: string }) => Promise<{
+        newPage: () => Promise<{
+          goto: (url: string, opts: { waitUntil: string; timeout: number }) => Promise<unknown>;
+          waitForTimeout: (ms: number) => Promise<void>;
+          screenshot: (opts: { path: string; type: string; quality: number; fullPage: boolean }) => Promise<unknown>;
+          close: () => Promise<void>;
+        }>;
+      }>;
+      close: () => Promise<void>;
+    }>;
+  };
+};
+const { chromium } = playwright;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packFile = path.resolve(here, "..", "galleries", "curated.json");

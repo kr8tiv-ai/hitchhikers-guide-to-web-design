@@ -24,13 +24,18 @@ test("opening the gallery uses the Grok match started by the interview", async (
   setGalleryMatchThink(async (req) => {
     calls += 1;
     assert.equal(req.task, "gallery-match");
-    assert.equal(req.effort, "xhigh");
+    assert.equal(req.effort, "high");
+    assert.equal(req.maxTurns, 8);
     return { value: { ids }, raw: JSON.stringify({ ids }), durationMs: 1, cassette: "live" };
   });
   const dir = mkdtempSync(path.join(tmpdir(), "hh-gallery-desk-"));
   try {
     const session = await openInterview(dir, "standard");
     await session.command({ type: "answer", text: "Finca Directa" });
+    await session.command({
+      type: "answer",
+      text: "A farmland listing marketplace for farmers and expats in Costa Rica.",
+    });
     await awaitGalleryMatch(dir);
     assert.ok(calls >= 1);
     const html = openTailoredGallery(dir);

@@ -5,9 +5,9 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { NOT_LIVE_LINE } from "./backend.ts";
 import { accountsScopeFromAnswers } from "../guide/accounts-scope.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
-import { NOT_LIVE_LINE } from "./backend.ts";
 import { backendConnected, readBackendConnection } from "./connect.ts";
 import { VIDEO_LIMIT_LINE } from "./limits.ts";
 import { listingsRuntimeJs } from "./runtime.ts";
@@ -83,7 +83,7 @@ function listingsCss(designed: boolean): string {
     "main.hh-listings form, main.hh-listings article, main.hh-listings ul { display: grid; gap: 8px; }",
     "main.hh-listings label { display: grid; gap: 4px; }",
     "main.hh-listings input, main.hh-listings textarea, main.hh-listings button { font: inherit; padding: 8px 10px; }",
-    "main.hh-listings button, [data-sign-out] { background: #111418; color: #fff; border: 0; border-radius: 8px; }",
+    "main.hh-listings button, [data-sign-out] { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid currentColor; background: transparent; color: inherit; }",
     "",
   ];
   if (!designed) {
@@ -93,9 +93,7 @@ function listingsCss(designed: boolean): string {
 }
 
 function siteHtml(live: boolean, url: string, anonKey: string, head: string, header: string, bodyAttrs: string): string {
-  const status = live
-    ? "The connected service is saved. Sign-in stays unavailable until the page runtime is ready."
-    : NOT_LIVE_LINE;
+  const status = live ? "" : "Sign-in is not connected yet.";
   const chromeHead = head === "" ? `<link rel="stylesheet" href="listings.css" />` : `${head}\n  <link rel="stylesheet" href="listings.css" />`;
   const chromeHeader = header === "" ? `<header><strong>Listings</strong></header>` : header;
   return `<!doctype html>

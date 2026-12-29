@@ -104,10 +104,7 @@ function refreshBakedConnection(projectDir: string, connection: BackendConnectio
     const html = readFileSync(file, "utf8");
     const next = html
       .replace(/<script type="application\/json" data-backend>[\s\S]*?<\/script>/, `<script type="application/json" data-backend>${baked}</script>`)
-      .replace(
-        /<p data-accounts-status>[\s\S]*?<\/p>/,
-        "<p data-accounts-status>The connected service is saved. Sign-in stays unavailable until the page runtime is ready.</p>",
-      );
+      .replace(/<p data-accounts-status>[\s\S]*?<\/p>/, "<p data-accounts-status></p>");
     writeFileSync(file, next, "utf8");
   }
 }

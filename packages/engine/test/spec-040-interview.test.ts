@@ -47,11 +47,9 @@ const BASE_ASKS = [
   "Do you want a blog or news section?",
   "Which languages should the site be in?",
   "What content do you already have: text, photos, videos, reviews, or listings?",
-  "Do you like this one or this one?",
   "If this brand were a person, how would it come across? Pick a few words.",
   "Should it feel dark and moody, bright and airy, or clean like paper?",
   "Are there colors you want, or should we suggest some?",
-  "Here are real sites close to what you described. Mark the ones you love.",
   "Do you have fonts you like, or should we pick? Here are sample pairings.",
   "What is the one moment on the site you want people to remember?",
   "How should the site move?",
@@ -83,11 +81,12 @@ function tempDir(): string {
   return mkdtempSync(path.join(tmpdir(), "hh-spec-040-"));
 }
 
-test("the standard tree asks the 24 INTERVIEW-24 base questions in order", () => {
+test("the standard tree asks the interview base questions in order", () => {
   const all = loadTree(treeFile);
   const asked = questionsToAsk(all, "standard");
   const base = asked.filter((question) => question.base !== false && /^Q-\d{2}$/.test(question.id));
-  assert.equal(base.length, 24);
+  assert.equal(base.length, 22);
+  assert.equal(asked.some((question) => question.id === "Q-14" || question.id === "Q-14a" || question.id === "Q-18"), false);
   assert.deepEqual(
     base.map((question) => question.ask),
     [...BASE_ASKS],
@@ -326,7 +325,7 @@ test("the interview name lands in PROJECT.md Who, and What stays the site descri
   }
 });
 
-test("suggested buttons follow earlier answers, and Neither twice opens the taste follow-up", () => {
+test("suggested buttons follow earlier answers, and taste questions stay out of the interview", () => {
   const all = loadTree(treeFile);
   const action = all.find((question) => question.id === "Q-06");
   const pages = all.find((question) => question.id === "Q-09");
@@ -338,32 +337,23 @@ test("suggested buttons follow earlier answers, and Neither twice opens the tast
   assert.deepEqual(suggestedButtons(visitors, answers), ["Farmers", "Expats", "Both groups"]);
   assert.ok(suggestedButtons(action, answers)?.includes("Browse listings"));
   assert.ok(suggestedButtons(pages, answers)?.includes("Listings"));
-  const once = adaptiveOffer(all, [{ id: "Q-14", status: "ANSWERED", value: "Neither" }]);
-  assert.equal(once.some((question) => question.id === "Q-14a"), false);
-  const twice = adaptiveOffer(all, [
-    { id: "Q-14", status: "ANSWERED", value: "Neither" },
-    { id: "Q-14", status: "ANSWERED", value: "Neither" },
-  ]);
-  assert.equal(twice.some((question) => question.id === "Q-14a"), true);
+  const offered = adaptiveOffer(all, [{ id: "Q-14", status: "ANSWERED", value: "Neither" }]);
+  assert.equal(offered.some((question) => question.id === "Q-14" || question.id === "Q-14a" || question.id === "Q-18"), false);
 });
 
-test("one Neither keeps the taste question open for a second pick", async () => {
+test("the interview does not ask the taste question", async () => {
   const dir = tempDir();
   try {
     const session = await openInterview(dir, "standard");
     for (let step = 0; step < 40; step += 1) {
       const question = session.next();
       if (question === null) break;
-      if (question.id === "Q-14") {
-        await session.command({ type: "answer", text: "Neither" });
-        assert.equal(session.next()?.id, "Q-14");
-        await session.command({ type: "answer", text: "Neither" });
-        assert.equal(session.next()?.id, "Q-14a");
-        return;
-      }
+      assert.notEqual(question.id, "Q-14");
+      assert.notEqual(question.id, "Q-14a");
+      assert.notEqual(question.id, "Q-18");
       await session.command({ type: "skip" });
     }
-    assert.fail("Q-14 was not asked");
+    assert.equal(session.next(), null);
   } finally {
     removeTempDir(dir);
   }

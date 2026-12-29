@@ -320,6 +320,9 @@ async function finishChatFlow(
   page: Page,
   opts: { uploadLogo: boolean; rejectGallery: boolean; skipBuild?: boolean },
 ): Promise<void> {
+  await expect(page.locator("#hh-taste, #hh-gallery, #hh-logo, #hh-sections, [data-built-site]").first()).toBeVisible({
+    timeout: 30_000,
+  });
   if ((await page.locator("#hh-taste").count()) > 0) {
     if ((await page.getByRole("button", { name: "I like this one" }).count()) > 0) {
       await page.getByRole("button", { name: "I like this one" }).first().click();
@@ -327,6 +330,7 @@ async function finishChatFlow(
     if ((await page.getByRole("button", { name: "Skip taste finding" }).count()) > 0) {
       await page.getByRole("button", { name: "Skip taste finding" }).click();
     }
+    await expect(page.locator("#hh-gallery, #hh-logo, #hh-sections").first()).toBeVisible({ timeout: 30_000 });
   }
   if ((await page.locator("#hh-gallery").count()) > 0) {
     if (opts.rejectGallery) {
@@ -344,6 +348,7 @@ async function finishChatFlow(
     } else if ((await page.getByRole("button", { name: "Continue with these" }).count()) > 0) {
       await page.getByRole("button", { name: "Continue with these" }).click();
     }
+    await expect(page.locator("#hh-logo, #hh-sections").first()).toBeVisible({ timeout: 30_000 });
   }
   if ((await page.locator("#hh-logo").count()) > 0) {
     if (opts.uploadLogo) {
@@ -356,36 +361,33 @@ async function finishChatFlow(
       await expect(page.getByRole("button", { name: "Use this logo" })).toBeVisible({ timeout: 15_000 });
       await page.getByRole("button", { name: "Use this logo" }).click();
     } else {
-      if ((await page.getByRole("button", { name: "Pick this" }).count()) > 0) {
-        await page.getByRole("button", { name: "Pick this" }).first().click();
-      }
-      if ((await page.getByRole("button", { name: "Save this logo" }).count()) > 0) {
-        await page.getByRole("button", { name: "Save this logo" }).click();
-      }
+      await expect(page.getByRole("button", { name: "Pick this" }).first()).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Pick this" }).first().click();
+      await expect(page.getByRole("button", { name: "Save this logo" })).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Save this logo" }).click();
     }
+    await expect(page.locator("#hh-sections")).toBeVisible({ timeout: 30_000 });
   }
   if ((await page.locator("#hh-sections").count()) > 0) {
     if ((await page.getByRole("button", { name: "Design the opening section" }).count()) > 0) {
       await page.getByRole("button", { name: "Design the opening section" }).click();
     }
-    if ((await page.getByRole("button", { name: "Use this transition everywhere" }).count()) > 0) {
-      await page.getByRole("button", { name: "Use this transition everywhere" }).click();
-    }
     for (let step = 0; step < 16; step += 1) {
       const phase = await page.locator("#hh-sections").getAttribute("data-phase");
       if (phase === "ready") break;
       if (phase === "transition") {
-        await page.getByRole("button", { name: "Use this transition everywhere" }).click();
+        await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
         continue;
       }
+      await expect(page.locator(".hh-design img").first()).toBeVisible({ timeout: 30_000 });
       await page.getByRole("button", { name: "Pick" }).first().click();
     }
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     if (opts.skipBuild === true) return;
     await page.getByRole("button", { name: "Build the site" }).click();
     await expect(
-      page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" })).or(page.getByRole("link", { name: "Edit this site" })),
-    ).toBeVisible({ timeout: 30_000 });
+      page.getByRole("button", { name: "Edit this site" }).or(page.getByRole("link", { name: "Edit this site" })),
+    ).toBeVisible({ timeout: 60_000 });
   }
 }
 

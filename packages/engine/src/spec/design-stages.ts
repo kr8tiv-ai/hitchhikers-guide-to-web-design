@@ -31,6 +31,7 @@ import { onDesignLocked } from "./page-renders.ts";
 import { runPrebuildChecks, type PrebuildReport } from "./prebuild-checks.ts";
 import { compsWaiting } from "./comps.ts";
 import { countGateReferenceImages } from "./reference-shots.ts";
+import { readSectionFlow, readyForBuild } from "./section-design-flow.ts";
 
 export const SITEMAP_REL = ".hitchhiker/sitemap.md";
 export const WIREFRAME_REL = ".hitchhiker/wireframe.md";
@@ -155,7 +156,7 @@ export function advanceDesignStages(projectDir: string, input: DesignStageReques
 export function designGateReason(projectDir: string, stage: GateStage): string {
   if (!hasValidPick(projectDir)) return PICK_REASON;
   const minimum = minReferenceImages(projectDir);
-  if (countGateReferenceImages(projectDir) < minimum) {
+  if (countGateReferenceImages(projectDir) < minimum && !chosenFlowReferencesReady(projectDir)) {
     return `Add at least ${minimum} reference images before the build.`;
   }
   const designReason = designFileReason(projectDir);
@@ -258,6 +259,17 @@ function clearLostPick(projectDir: string): void {
 
 function minReferenceImages(projectDir: string): number {
   return loadConfig(projectDir).design.minReferenceImages;
+}
+
+/** A finished section flow can build from the logo and section pictures the person chose. */
+function chosenFlowReferencesReady(projectDir: string): boolean {
+  const flow = readSectionFlow(projectDir);
+  if (!readyForBuild(flow) || flow.picks.length === 0) return false;
+  const dest = path.join(projectDir, "reference", "flow");
+  if (!existsSync(dest)) return false;
+  return flow.picks.every((pick) =>
+    ["png", "jpg", "jpeg", "webp"].some((ext) => existsSync(path.join(dest, `chosen-${pick.sectionId}-${pick.optionId}.${ext}`))),
+  );
 }
 
 function designFileReason(projectDir: string): string {

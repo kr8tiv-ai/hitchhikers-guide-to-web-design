@@ -153,7 +153,9 @@ export function skipTailored(state: TailoredState): TailoredState {
 
 export function continueTailored(state: TailoredState): TailoredState {
   const loved = state.reactions.filter((row) => row.reaction === "love").map((row) => row.url);
-  return { ...state, continued: true, picks: loved };
+  const rejected = new Set(state.reactions.filter((row) => row.reaction === "not-for-me").map((row) => row.url));
+  const kept = state.shown.filter((url) => url.trim() !== "" && !rejected.has(url));
+  return { ...state, continued: true, picks: loved.length > 0 ? loved : kept };
 }
 
 export function rejectedTailored(state: TailoredState): string[] {

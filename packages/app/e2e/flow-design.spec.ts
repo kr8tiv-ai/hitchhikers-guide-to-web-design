@@ -125,9 +125,15 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.getByRole("button", { name: "Build the site" }).click();
     await expect(
-      page.getByText("Building").first().or(page.getByRole("link", { name: "Open the built site" })).or(page.getByRole("link", { name: "Edit this site" })),
+      page
+        .getByText("Building")
+        .first()
+        .or(page.getByRole("link", { name: "Open the built site" }))
+        .or(page.getByRole("button", { name: "Edit this site" })),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open the built site" }).or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible({
+    await expect(
+      page.getByRole("link", { name: "Open the built site" }).or(page.getByRole("button", { name: "Edit this site" })),
+    ).toBeVisible({
       timeout: 60_000,
     });
     await page.goto(url.replace(/\/$/, "") + "/site-preview/");

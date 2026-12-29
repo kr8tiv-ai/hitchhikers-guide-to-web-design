@@ -79,6 +79,7 @@ import {
   startSiteBuild,
   sitePreviewFile,
   siteBuildSettled,
+  siteBuildInFlight,
   draftSiteBrief,
   planDraftInFlight,
   readBriefDesk,
@@ -177,6 +178,7 @@ import {
   acceptElementEdit,
   readElementEdit,
   readPendingElementEdit,
+  elementEditHoldsSite,
   recordElementEdit,
   revertElementEdit,
   runElementEdit,
@@ -1457,7 +1459,7 @@ async function sendSitePreview(
     return;
   }
   const rel = pathname === "/site-preview" ? "index.html" : pathname.slice("/site-preview/".length);
-  if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed) {
+  if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed && !elementEditHoldsSite(projectDir)) {
     if (rel === "index.html" || rel === "") await finishBuiltSiteWithFilm(projectDir);
     else finishBuiltSite(projectDir);
   }
@@ -4358,6 +4360,8 @@ function buildSession(
     delete card.brief;
     delete card.nextAction;
   }
+  const flowFooter = flowPanel === null ? "" : flowFooterLine(flowPanel);
+  if (flowFooter !== "") state.nextAction = flowFooter;
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)
@@ -4384,7 +4388,7 @@ function buildSession(
     mapHtml,
     guideHtml: renderGuideMap(answers, [...questions]),
     transcriptHtml: transcript,
-    statusHtml: statusSpans(footerText, notice, overlay.calm),
+    statusHtml: statusSpans(flowFooter !== "" ? flowFooter : footerText, notice, overlay.calm),
     routerLine: projectDir.trim() === "" ? "" : formatStatusLine(projectDir),
     cardHtml,
     // The held card can still be the question that was just suggested, after the
@@ -4686,12 +4690,24 @@ function renderDeskMap(mapHtml: string, phase: string, compactLabel: string): st
           </details>`;
 }
 
+/** One plain next step while taste, gallery, logo, or sections are open. */
+function flowFooterLine(panel: { part: string; html: string }): string {
+  if (panel.html.includes("Open the built site")) return "Open the built site";
+  if (panel.html.includes('data-phase="ready"')) return "Build the site";
+  if (panel.part.includes("taste")) return "Pick the look you like";
+  if (panel.part.includes("Four sites")) return "Look at the four sites";
+  if (panel.part.includes("Brand")) return "Choose a logo";
+  return "Choose the sections of your site";
+}
+
 /** The chat shows the built site only after the flow build job has finished cleanly. */
 function chatSiteBuilt(projectDir: string): boolean {
   if (projectDir.trim() === "" || !siteOutputReady(projectDir)) return false;
   const job = readFlowBuildJob(projectDir);
   if (job === null) return true;
-  return job.jobId.trim() === "" && job.error.trim() === "";
+  if (job.error.trim() !== "") return false;
+  if (job.jobId.trim() === "") return true;
+  return !siteBuildInFlight(projectDir);
 }
 
 function renderDesk(
@@ -4717,15 +4733,14 @@ function renderDesk(
     logo,
   );
   const siteReady = chatSiteBuilt(projectDir);
-  if (siteReady && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed) {
+  if (siteReady && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed && !elementEditHoldsSite(projectDir)) {
     void finishBuiltSiteWithFilm(projectDir);
   }
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
   const rebuild = siteReady && siteNeedsRebuild(projectDir).needed
     ? `<p data-site-rebuild>${escapeHtml(siteNeedsRebuild(projectDir).reason || "An earlier answer changed. Rebuild the site.")}</p>`
     : "";
-  const built = siteReady ? `${rebuild}${renderBuiltSiteActions(previewHref)}${withLivePreviewPanel("", projectDir)}` : "";
-  const flowHtml = session.flowHtml ?? "";
+  const built = siteReady ? `${rebuild}${withLivePreviewPanel(renderBuiltSiteActions(previewHref), projectDir)}` : "";
   const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), imagine: flowHtml.includes('data-imagine="pending"') || flowHtml.includes('data-build="running"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
   const motion =
@@ -6920,7 +6935,7 @@ async function editStoredAnswer(
     confirmOwnerReplace: true,
   });
   if (!saved.ok) return false;
-  scheduleGalleryMatch(projectDir);
+  scheduleGalleryMatch(projectDir, "correction");
   if (existsSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"))) {
     writeApprovedBuildInputs(projectDir);
     if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir)) {

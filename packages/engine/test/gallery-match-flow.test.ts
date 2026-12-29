@@ -50,10 +50,17 @@ test("interview answers start a Grok gallery match and the gallery opens on thos
     assert.equal(session.next()?.id, "Q-01");
     await session.command({ type: "answer", text: "Finca Directa" });
     await awaitGalleryMatch(dir);
+    assert.equal(calls.length, 0);
+    await session.command({
+      type: "answer",
+      text: "A farmland listing marketplace for farmers and expats in Costa Rica.",
+    });
+    await awaitGalleryMatch(dir);
     assert.ok(calls.length >= 1);
     const first = calls[0];
     assert.equal(first?.task, "gallery-match");
-    assert.equal(first?.effort, "xhigh");
+    assert.equal(first?.effort, "high");
+    assert.equal(first?.maxTurns, 8);
     const input = JSON.parse(first?.input ?? "{}") as {
       catalog?: { sourceName?: string; id?: string }[];
       galleries?: string[];
@@ -82,10 +89,10 @@ test("interview answers start a Grok gallery match and the gallery opens on thos
 
     nextIds = secondIds;
     const before = calls.length;
-    await session.command({
-      type: "answer",
-      text: "A farmland listing marketplace for farmers and expats in Costa Rica.",
-    });
+    await session.command({ type: "answer", text: "Use the name already given." });
+    await awaitGalleryMatch(dir);
+    assert.equal(calls.length, before);
+    scheduleGalleryMatch(dir, "taste");
     await awaitGalleryMatch(dir);
     assert.ok(calls.length > before);
     const refreshed = await ensureGalleryMatchReady(dir, pack);
@@ -146,7 +153,12 @@ test("gallery match falls back to the curated pool when Grok is unavailable", as
 
 test("opening the gallery returns the curated four before a slow Grok match finishes", async () => {
   const pack = loadGallery(packFile);
-  const curated = pickTailoredFour(pack, { answers: [{ id: "Q-01", value: "Finca Directa" }] });
+  const curated = pickTailoredFour(pack, {
+    answers: [
+      { id: "Q-01", value: "Finca Directa" },
+      { id: "Q-02", value: "A farmland listing marketplace for farmers and expats in Costa Rica." },
+    ],
+  });
   const grokIds = sourceGalleryPool(pack)
     .filter((entry) => !curated.some((card) => card.url === entry.url))
     .slice(0, 4)
@@ -163,6 +175,10 @@ test("opening the gallery returns the curated four before a slow Grok match fini
   try {
     const session = await openInterview(dir, "standard");
     await session.command({ type: "answer", text: "Finca Directa" });
+    await session.command({
+      type: "answer",
+      text: "A farmland listing marketplace for farmers and expats in Costa Rica.",
+    });
     const started = Date.now();
     const shown = showGalleryMatchNow(dir, pack);
     assert.ok(Date.now() - started < 500);

@@ -127,13 +127,8 @@ test.describe("spec 041 chat ui", () => {
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await expect(page.locator("[data-interview-summary], [data-project-summary]")).toBeVisible();
       await expect(page.locator("[data-chat-shell]")).toBeVisible();
-      await expect(
-        page
-          .getByRole("button", { name: "Choose the sections of your site" })
-          .or(page.getByRole("link", { name: "Review the Site Brief" }))
-          .or(page.getByRole("button", { name: /Site Brief|taste/i }))
-          .or(page.getByRole("heading", { name: "Do you like this one or this one?" })),
-      ).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Skip taste finding" })).toHaveCount(1);
       await expect(page.locator("[data-summary-edit]").first()).toBeVisible();
       await expect(page.locator("[data-project-summary]")).toContainText("Project");
       await shot(page, "summary-desktop");

@@ -1660,6 +1660,7 @@ export {
   ELEMENT_EDITS_REL,
   ELEMENT_EDIT_SNAPSHOT_DIR,
   acceptElementEdit,
+  elementEditHoldsSite,
   elementEditSettled,
   readElementEdit,
   readElementEditHistory,

@@ -61,12 +61,11 @@ import {
   startSectionChoice,
   finishBuiltSiteWithFilm,
   siteNeedsRebuild,
-  siteOutputReady,
-  readBuildRun,
   siteBuildSettled,
   ensureChatBrief,
   startChatSiteBuild,
   tasteSummary,
+  writeBriefHeading,
   toggleSection,
   useUploadedLogo,
   writeApprovedBuildInputs,
@@ -104,8 +103,6 @@ export function galleryPackEntries(): { entries: GalleryEntry[]; error: string |
 }
 
 export function chatFlowPanel(projectDir: string): { step: number; part: string; html: string; gallery: boolean; imagine: boolean } | null {
-  const brief = readBriefDesk(projectDir);
-  if (brief.status === "idle" || brief.status === "drafting" || brief.status === "revising") return null;
   ensureFlow(projectDir);
   const taste = readTaste(projectDir);
   const gallery = readTailored(projectDir);
@@ -173,7 +170,7 @@ export function openLogo(projectDir: string): string {
     ownerHasLogo(logoAnswer) || saved !== null,
     saved === null ? "" : "/saved-logo",
     chosenFontSample(projectDir),
-    takeFlowNotice(projectDir),
+    readFlowNotice(projectDir),
   );
 }
 
@@ -248,12 +245,17 @@ export async function handleFlowPost(
     sendText(res, 403, "The desk refused this request. Reload the page.");
     return;
   }
+  clearFlowNotice(projectDir);
   try {
     const next = await applyScope(projectDir, scope, form);
     res.writeHead(303, { location: form.from === "/" ? "/" : next });
     res.end();
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "That choice could not be saved.";
+    if (message === "Choose a logo file before uploading.") {
+      sendText(res, 400, "Choose a logo file before uploading.");
+      return;
+    }
     writeFlowNotice(projectDir, message);
     const back = form.from === "/" ? "/" : scope === "logo" ? "/logo-ideas" : scope === "sections" ? "/sections" : `/${scope}`;
     res.writeHead(303, { location: back });
@@ -303,9 +305,9 @@ async function applyScope(projectDir: string, scope: string, form: FormBody): Pr
 function applyTaste(projectDir: string, form: FormBody): string {
   const choice = form.action as TasteChoice;
   const next = writeTaste(projectDir, applyTasteChoice(readTaste(projectDir), choice, form.note));
-  scheduleGalleryMatch(projectDir);
   applyFlowChoice(projectDir, `taste-${choice}`, tasteSummary(next));
   if (next.done) {
+    scheduleGalleryMatch(projectDir, "taste");
     let flow = ensureFlow(projectDir);
     if (!flow.approved.includes("taste")) flow = approvePhase(flow, "taste");
     writeFlow(projectDir, flow);
@@ -458,11 +460,16 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
         writeFlowBuildJob(projectDir, { jobId: "", revision: "", preview: "", error: "" });
       } else {
         ensureChatBrief(projectDir);
+        applySavedFlowBrief(projectDir);
         writeApprovedBuildInputs(projectDir);
         await prepareFlowBuild(projectDir);
+        applySavedFlowBrief(projectDir);
+        writeApprovedBuildInputs(projectDir);
         writeFlowBuildJob(projectDir, { jobId: "started", revision: "", preview: "", error: "" });
         await startChatSiteBuild(projectDir);
-        void settleChatBuild(projectDir);
+        applySavedFlowBrief(projectDir);
+        writeApprovedBuildInputs(projectDir);
+        await settleChatBuild(projectDir);
       }
       approveNamed(projectDir, "sections");
       applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
@@ -503,6 +510,18 @@ async function settleChatBuild(projectDir: string): Promise<void> {
     const job = readFlowBuildJob(projectDir);
     writeFlowBuildJob(projectDir, { jobId: "", revision: job?.revision ?? "", preview: job?.preview ?? "", error: message });
   }
+}
+
+function applySavedFlowBrief(projectDir: string): void {
+  const taste = readTaste(projectDir);
+  if (taste.done) writeBriefHeading(projectDir, "Vibe", tasteSummary(taste));
+  const gallery = readTailored(projectDir);
+  if (gallery.continued || gallery.skipped) {
+    const loved = gallery.reactions.filter((row) => row.reaction === "love").map((row) => row.url);
+    const references = loved.length > 0 ? loved.join("\n") : gallery.skipped ? "Gallery skipped." : gallery.picks.join("\n");
+    if (references.trim() !== "") writeBriefHeading(projectDir, "References", references);
+  }
+  if (savedLogoFile(projectDir) !== null) writeBriefHeading(projectDir, "Logo", "The saved logo is in the branding kit.");
 }
 
 function designContext(projectDir: string, brandName: string) {
@@ -690,17 +709,21 @@ function writeFlowNotice(projectDir: string, message: string): void {
 }
 
 function withFlowNotice(projectDir: string, html: string): string {
-  const notice = takeFlowNotice(projectDir);
+  const notice = readFlowNotice(projectDir);
   if (notice === "") return html;
   return `<p class="hh-error">${escapeHtml(notice)}</p>${html}`;
 }
 
-function takeFlowNotice(projectDir: string): string {
+function readFlowNotice(projectDir: string): string {
   const file = path.join(projectDir, ".hitchhiker", "flow-notice.txt");
   if (!existsSync(file)) return "";
-  const text = readFileSync(file, "utf8").trim();
+  return readFileSync(file, "utf8").trim();
+}
+
+function clearFlowNotice(projectDir: string): void {
+  const file = path.join(projectDir, ".hitchhiker", "flow-notice.txt");
+  if (!existsSync(file)) return;
   writeFileSync(file, "", "utf8");
-  return text;
 }
 
 function sendText(res: ServerResponse, status: number, text: string): void {

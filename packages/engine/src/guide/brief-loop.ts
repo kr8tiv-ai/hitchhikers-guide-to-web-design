@@ -279,12 +279,12 @@ async function reviseOrFallback(
 ): Promise<{ brief: SiteBrief; failed: boolean }> {
   const recorded = deterministicBrief(facts, s.language);
   const first = await askRevise(s, facts, draft, correction, recorded, deps);
-  if (first !== null) return { brief: applyNamedEdits(first, correction, true), failed: false };
+  if (first !== null) return { brief: applyNamedEdits(first, correction, true, recorded), failed: false };
   const second = await askRevise(s, facts, draft, correction, recorded, deps);
-  if (second !== null) return { brief: applyNamedEdits(second, correction, true), failed: false };
+  if (second !== null) return { brief: applyNamedEdits(second, correction, true, recorded), failed: false };
   // A failed revise keeps the brief under correction. The recorded answers must not replace it.
   // A literal "Budget: 50 dollars" still writes. An instruction never does.
-  return { brief: applyNamedEdits(draft, correction, false), failed: true };
+  return { brief: applyNamedEdits(draft, correction, false, recorded), failed: true };
 }
 
 /**
@@ -326,13 +326,14 @@ function isLiteralBriefValue(text: string): boolean {
   return true;
 }
 
-function applyNamedEdits(draft: SiteBrief, correction: string, revised: boolean): SiteBrief {
+function applyNamedEdits(draft: SiteBrief, correction: string, revised: boolean, recorded?: SiteBrief): SiteBrief {
   const edits = namedBriefEdits(correction);
   const next = { ...draft };
   for (const key of BRIEF_KEYS) {
     const value = edits[key];
     if (value === undefined || !isLiteralBriefValue(value)) continue;
-    if (revised && next[key].toLowerCase().includes(value.trim().toLowerCase())) continue;
+    const restored = recorded !== undefined && next[key] === recorded[key];
+    if (revised && !restored && next[key].toLowerCase().includes(value.trim().toLowerCase())) continue;
     const capped = droppedFragment(value, shortenAtBoundary(value, briefFieldTarget(key)));
     if (capped.trim() !== "") next[key] = capped.trim();
   }

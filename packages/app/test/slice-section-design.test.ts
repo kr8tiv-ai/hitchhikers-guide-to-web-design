@@ -6,14 +6,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { seedSectionsFromAnswers } from "@hitchhiker/engine";
 import {
   beginSectionDesign,
   failSectionImagine,
   readSectionFlow,
   retrySectionImagine,
+  seedSectionsFromAnswers,
   startSectionChoice,
-} from "../../engine/src/spec/section-design-flow.ts";
+} from "@hitchhiker/engine";
 import { removeTempDir } from "./remove-temp.ts";
 
 const BAKERY = [

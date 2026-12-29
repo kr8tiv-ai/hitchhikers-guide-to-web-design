@@ -204,7 +204,7 @@ export function answerLabel(id: string, ask: string): string {
     "Q-02": "What it is",
     "Q-05": "Who visits",
     "Q-06": "Main action",
-    "Q-04": "References",
+    "Q-04": "Already have",
     "Q-15": "Taste",
     "Q-04a": "Logo",
     "Q-21": "Motion",
