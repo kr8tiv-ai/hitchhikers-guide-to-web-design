@@ -204,7 +204,11 @@ function findMediaFile(projectDir: string, src: string): string | null {
   for (const candidate of candidates) {
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   }
-  return findUnder(path.join(projectDir, ".hitchhiker", "uploads"), base) ?? findUnder(path.join(projectDir, ".hitchhiker", "assets", "generated"), base);
+  return (
+    findUnder(path.join(projectDir, ".hitchhiker", "uploads"), base) ??
+    findUnder(path.join(projectDir, ".hitchhiker", "assets", "generated"), base) ??
+    findUnder(path.join(projectDir, "src", "assets", "generated"), base)
+  );
 }
 
 function findUnder(dir: string, base: string): string | null {
