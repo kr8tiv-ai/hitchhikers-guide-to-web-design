@@ -511,6 +511,23 @@ function phaseOf(projectDir: string, given: string | undefined): string {
   return loadState(projectDir)?.phase ?? "";
 }
 
+function usablePublicName(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    trimmed !== "" &&
+    !/^name not given yet\.?$/i.test(trimmed) &&
+    !/^use the name already given\.?$/i.test(trimmed)
+  );
+}
+
+function liveBusinessName(projectDir: string): string {
+  const live = loadDecisions(projectDir).filter(
+    (record) => isLive(record) && record.questionId === "Q-01a" && ANSWER_SOURCES.has(record.source),
+  );
+  const text = live.at(-1)?.text.trim() ?? "";
+  return usablePublicName(text) ? text : "";
+}
+
 function withProjectName(projectDir: string, markdown: string): string {
   const name = readProjectDisplayName(projectDir)?.trim() ?? "";
   if (name === "") return markdown;
@@ -525,11 +542,12 @@ export async function recordFact(projectDir: string, input: FactInput): Promise<
   if (
     (input.questionId === "Q-01" || input.questionId === "Q-01a") &&
     ANSWER_SOURCES.has(input.source) &&
-    input.text.trim() !== "" &&
-    !/^name not given yet\.?$/i.test(input.text.trim()) &&
-    !/^use the name already given\.?$/i.test(input.text.trim())
+    usablePublicName(input.text)
   ) {
-    writeProjectDisplayName(projectDir, input.text);
+    // A business-name follow-up is the public name. Editing the personal name
+    // must not replace it while that follow-up is still the live answer.
+    const followUp = input.questionId === "Q-01" ? liveBusinessName(projectDir) : "";
+    writeProjectDisplayName(projectDir, followUp === "" ? input.text : followUp);
   }
   await mutate(projectDir, (memory) => {
     created = upsertDecision(memory.decisions, input, phase);

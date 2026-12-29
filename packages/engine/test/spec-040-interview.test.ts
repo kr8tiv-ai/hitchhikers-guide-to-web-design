@@ -15,6 +15,8 @@ import {
   loadTree,
   openInterview,
   questionsToAsk,
+  readProjectDisplayName,
+  syncAnswer,
 } from "../src/index.ts";
 import { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons } from "../src/guide/interview-adaptive.ts";
 import { derivedSiteName } from "../src/spec/design-outputs.ts";
@@ -381,6 +383,41 @@ test("a personal name waits for the business answer before the name follow-up is
     assert.equal(session.next()?.id, "Q-01a");
     await session.command({ type: "skip" });
     assert.notEqual(session.next()?.id, "Q-01a");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("editing the personal name keeps the business name as the public name", async () => {
+  const dir = tempDir();
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    await syncAnswer(dir, { questionId: "Q-01", text: "Jane Smith", source: "answer", summarize: false });
+    await syncAnswer(dir, { questionId: "Q-01a", text: "Hearth Bakery", source: "answer", summarize: false });
+    assert.equal(readProjectDisplayName(dir), "Hearth Bakery");
+    await syncAnswer(dir, { questionId: "Q-01", text: "Jane Doe", source: "answer", summarize: false });
+    assert.equal(readProjectDisplayName(dir), "Hearth Bakery");
+    const project = readFileSync(path.join(dir, ".hitchhiker", "PROJECT.md"), "utf8");
+    assert.match(project, /## Who\n\nHearth Bakery/);
+    assert.equal(project.includes("Jane Doe"), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("editing the name still updates the public name when the follow-up kept the name already given", async () => {
+  const dir = tempDir();
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    await syncAnswer(dir, { questionId: "Q-01", text: "Jane Smith", source: "answer", summarize: false });
+    await syncAnswer(dir, {
+      questionId: "Q-01a",
+      text: "Use the name already given.",
+      source: "skip",
+      summarize: false,
+    });
+    await syncAnswer(dir, { questionId: "Q-01", text: "Hearth Bakery", source: "answer", summarize: false });
+    assert.equal(readProjectDisplayName(dir), "Hearth Bakery");
   } finally {
     removeTempDir(dir);
   }
