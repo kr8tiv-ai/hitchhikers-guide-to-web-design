@@ -101,11 +101,13 @@ body.hh-connect {
 .hh-grok-status {
   display: inline-flex; align-items: center; gap: 8px;
   width: fit-content;
+  max-width: min(100%, 42rem);
   font-size: 14px; font-weight: 600;
   padding: 8px 14px; border-radius: 999px;
   background: #eaf6ee; color: #1d7a43; border: 1px solid #cfe9d8;
   white-space: nowrap;
   flex: none;
+  flex-wrap: wrap;
 }
 .hh-top .hh-grok-status,
 .hh-top .hh-grok-status--desk {
@@ -132,12 +134,25 @@ body.hh-connect {
   margin-left: 12px;
 }
 .hh-grok-status--off { background: #fdf1ec; color: #b4451f; border-color: #f3d3c6; }
+.hh-grok-status--checking { background: #f4f1e4; color: #6a5420; border-color: #e4d7a8; }
 .hh-grok-status__dot { width: 9px; height: 9px; border-radius: 50%; background: #2fa35a; }
 .hh-grok-status--off .hh-grok-status__dot { background: #d9603a; }
-.hh-grok-reconnect {
+.hh-grok-status--checking .hh-grok-status__dot { background: #c4a035; }
+.hh-grok-reconnect,
+.hh-grok-check {
   margin-left: 6px; border: 0; background: transparent; color: inherit;
   font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
 }
+.hh-grok-settings {
+  margin-top: 24px;
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  padding: 22px;
+}
+.hh-grok-settings h2 { margin: 0 0 12px; font-size: 22px; }
+.hh-grok-settings p { margin: 0 0 8px; font-size: 15px; color: #3b4047; line-height: 1.5; }
+.hh-grok-settings .hh-connect-btn { width: auto; }
 .hh-grok-banner { margin: 12px 0; }
 @media (max-width: 860px) {
   .hh-connect-grid { grid-template-columns: 1fr; }

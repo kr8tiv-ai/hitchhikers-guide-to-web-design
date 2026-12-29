@@ -37,6 +37,7 @@ test("the connection screen blocks the interview and offers official sign-in", a
     await expect(page.getByRole("heading", { name: "Connect your Grok account" })).toBeVisible();
     await expect(page.getByText("Grok not connected")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in to Grok" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check the Grok connection" }).first()).toBeVisible();
     await expect(page.getByText("Your password stays with Grok.")).toBeVisible();
     await expect(page.locator("[data-question-id='Q-01']")).toHaveCount(0);
     await page.getByRole("button", { name: "Sign in to Grok" }).click();

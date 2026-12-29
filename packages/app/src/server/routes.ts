@@ -299,7 +299,7 @@ import {
   renderConnectionStatus,
   withDeskConnectionStatus,
 } from "./grok-connection-desk.ts";
-import type { GrokConnectionRuntime, GrokConnectionSnapshot } from "./grok-connection-runtime.ts";
+import { looksLikeAuthFailure, type GrokConnectionRuntime, type GrokConnectionSnapshot } from "./grok-connection-runtime.ts";
 import {
   clearAllDrafts,
   clearQuestionDraft,
@@ -645,7 +645,7 @@ export async function createDeskApp(opts: {
   const grokConnection = opts.grokConnection ?? null;
   const connectionSnapshot = async (): Promise<GrokConnectionSnapshot | null> => {
     if (grokConnection === null) return null;
-    return grokConnection.snapshot();
+    return grokConnection.peek();
   };
   const view = (): DeskSession => {
     if (holding) return holdingView();
@@ -1329,7 +1329,7 @@ async function handlePost(
     return;
   }
   if (pathname === "/api/answer" || pathname === "/api/suggest" || pathname === "/api/skip") {
-    await handleTurn(req, res, pathname, turn, view, hub, projectDir);
+    await handleTurn(req, res, pathname, turn, view, hub, projectDir, grokConnection);
     return;
   }
   if (pathname === "/api/undo") {
@@ -1884,6 +1884,7 @@ async function runDeskTurn(
   assumed: boolean,
   baseRevision?: string,
   confirmOwnerReplace?: boolean,
+  grokConnection: GrokConnectionRuntime | null = null,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
   // A draft save holds the same lock for a file write. Wait it out, then answer.
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -1922,6 +1923,7 @@ async function runDeskTurn(
       }
       const mapped = turnError(error);
       if (mapped.status >= 500 || error instanceof LockHeld) logDeskError(error);
+      if (looksLikeAuthFailure(error)) grokConnection?.noteAuthFailure();
       return { httpStatus: mapped.status, body: { error: mapped.message } };
     }
   }
@@ -1936,6 +1938,7 @@ async function handleTurn(
   view: () => DeskSession,
   hub: SseHub,
   projectDir: string,
+  grokConnection: GrokConnectionRuntime | null = null,
 ): Promise<void> {
   const kind = pathname === "/api/answer" ? "answer" : pathname === "/api/suggest" ? "suggest" : "skip";
   if (contentLengthExceeds(req.headers["content-length"], JSON_LIMIT)) {
@@ -1983,6 +1986,7 @@ async function handleTurn(
       parsed.assumed === true,
       parsed.baseRevision,
       parsed.confirmOwnerReplace === true,
+      grokConnection,
     ),
   );
   sendJson(req, res, 200, { jobId: job.id, status: "running" });
@@ -3412,9 +3416,11 @@ async function handleGet(
   }
   if (pathname === "/api/grok/status" || pathname === "/api/grok/recheck-status") {
     const snap =
-      pathname === "/api/grok/recheck-status" && grokConnection !== null
-        ? await grokConnection.recheck()
-        : await connectionSnapshot();
+      grokConnection === null
+        ? null
+        : pathname === "/api/grok/recheck-status"
+          ? await grokConnection.recheck()
+          : await grokConnection.snapshot();
     const guidedSample = isGuidedSampleProject(liveProjectDir(req, projectDir));
     sendJson(
       req,

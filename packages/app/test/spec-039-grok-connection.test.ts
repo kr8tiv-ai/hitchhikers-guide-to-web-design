@@ -14,9 +14,16 @@ import {
   CONNECTED_LABEL,
   NOT_CONNECTED_LABEL,
   PASSWORD_LINE,
+  TINY_TIMEOUT_MS,
   createGrokConnectionRuntime,
+  findAuthStatusFlag,
+  tinyArgs,
   type GrokCliRunner,
 } from "../src/server/grok-connection-runtime.ts";
+import {
+  connectionPageAllowed,
+  connectionPostBlocked,
+} from "../src/server/grok-connection-desk.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -157,6 +164,7 @@ test("missing CLI is explained in one sentence and the interview stays blocked",
   assert.equal(snap.missingCliSentence, "The Grok tools are not installed on this computer.");
   assert.equal(fake.calls.includes("grok login"), false);
 
+  await runtime.snapshot();
   await withDesk(runtime, async (handle) => {
     const page = await fetch(handle.url);
     const html = await page.text();
@@ -192,6 +200,7 @@ test("signed out shows Sign in to Grok and does not claim connected", async () =
   assert.equal(fake.calls.some((call) => call.includes("--auth-status")), true);
   assert.equal(fake.calls.includes("grok login"), false);
 
+  await runtime.snapshot();
   await withDesk(runtime, async (handle) => {
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Sign in to Grok/);
@@ -211,10 +220,12 @@ test("signed in with a status flag is connected after the status check", async (
   assert.equal(fake.calls.some((call) => call.includes("--auth-status")), true);
   assert.equal(fake.calls.some((call) => call.includes(" -p") || call.includes("--print")), false);
 
+  await runtime.snapshot();
   await withDesk(runtime, async (handle) => {
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Grok connected/);
     assert.match(html, /data-question-id="Q-01"/);
+    assert.match(html, /Check the Grok connection/);
     const approvals = await (await fetch(new URL("/approve", handle.url))).text();
     assert.match(approvals, /Grok connected/);
     assert.match(approvals, /data-grok-status="on"/);
@@ -272,6 +283,7 @@ test("an expired session shows not connected and Reconnect starts grok login", a
   assert.equal(expired.label, NOT_CONNECTED_LABEL);
   assert.equal(expired.canInterview, false);
 
+  await runtime.recheck();
   await withDesk(runtime, async (handle) => {
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Grok not connected/);
@@ -304,6 +316,7 @@ test("Sign in to Grok starts the official grok login flow", async () => {
 test("the documented offline sample opens without a Grok connection", async () => {
   const fake = scripted("signed-out");
   const runtime = createGrokConnectionRuntime({ runner: fake.runner });
+  await runtime.snapshot();
   await withDesk(runtime, async (handle) => {
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Try the Guided Sample \(Mostly Towels\)/);
@@ -348,6 +361,7 @@ test("no password or token is written to project files or logs", async () => {
       grokConnection: runtime,
       turnHandler: async () => ({ next: null, events: [] }),
     });
+    await runtime.snapshot();
     const html = await (await fetch(handle.url)).text();
     const token = tokenFrom(html);
     await fetch(new URL("/api/grok/login", handle.url), {
@@ -413,8 +427,10 @@ test("the fake CLI fixture answers version, status, login, and a tiny request of
 test("UI copy on the connection screen uses no contractions", async () => {
   const fake = scripted("signed-out");
   const runtime = createGrokConnectionRuntime({ runner: fake.runner });
+  await runtime.snapshot();
   await withDesk(runtime, async (handle) => {
     const html = await (await fetch(handle.url)).text();
+    assert.match(html, /Check the Grok connection/);
     const text = html.replace(/<[^>]+>/g, " ");
     assert.equal(/\b(?:it's|don't|can't|won't|you're|we're|they're|isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|doesn't|didn't|couldn't|shouldn't|wouldn't|that's|there's|here's|let's)\b/i.test(text), false);
     assert.match(html, /Your password stays with Grok/);
@@ -431,4 +447,191 @@ test("the fake CLI fixture file is present", () => {
     // Windows does not need the executable bit for node to run the file.
   }
   mkdirSync(path.join(here, "fixtures"), { recursive: true });
+});
+
+const REAL_HELP = readFileSync(path.join(here, "fixtures", "grok-help-1.0.77.txt"), "utf8");
+
+test("Grok CLI 1.0.77 help has no status flag and the tiny test stays confined", async () => {
+  assert.equal(findAuthStatusFlag(REAL_HELP), null);
+  const planned = tinyArgs(REAL_HELP, "/tmp/hh-empty");
+  assert.ok(planned);
+  assert.equal(planned.includes("-p"), true);
+  assert.equal(planned.includes("--disable-web-search"), true);
+  assert.equal(planned.includes("--disallowed-tools"), true);
+  assert.equal(planned.includes("--cwd"), true);
+  assert.equal(planned.includes("--max-turns"), true);
+  assert.equal(planned.includes("login"), false);
+  assert.equal(TINY_TIMEOUT_MS < 120_000, true);
+  assert.equal(TINY_TIMEOUT_MS <= 45_000, true);
+
+  const calls: Array<{ args: string[]; cwd?: string; timeoutMs?: number }> = [];
+  let tinyCwd = "";
+  const runner: GrokCliRunner = {
+    run(_command, args, options) {
+      calls.push({ args: [...args], cwd: options?.cwd, timeoutMs: options?.timeoutMs });
+      if (args[0] === "--version") return { status: 0, stdout: "grok 1.0.77\n", stderr: "", errorCode: null };
+      if (args[0] === "--help") return { status: 0, stdout: REAL_HELP, stderr: "", errorCode: null };
+      if (args.includes("-p") || args.includes("--single")) {
+        tinyCwd = options?.cwd ?? "";
+        assert.equal(existsSync(tinyCwd), true);
+        assert.deepEqual(readdirSync(tinyCwd), []);
+        return { status: 0, stdout: "ready\n", stderr: "", errorCode: null };
+      }
+      return { status: 2, stdout: "", stderr: "unknown\n", errorCode: null };
+    },
+    startLogin() {
+      return Promise.resolve();
+    },
+  };
+  const runtime = createGrokConnectionRuntime({ runner });
+  const snap = await runtime.snapshot();
+  assert.equal(snap.label, CONNECTED_LABEL);
+  assert.equal(snap.canInterview, true);
+  const tiny = calls.find((call) => call.args.includes("-p"));
+  assert.ok(tiny);
+  assert.equal(tiny.args.includes("--disable-web-search"), true);
+  assert.equal(tiny.args.includes("--disallowed-tools"), true);
+  assert.equal(tiny.timeoutMs, TINY_TIMEOUT_MS);
+  assert.equal(tiny.cwd, tinyCwd);
+  assert.equal(tinyCwd.includes("hh-grok-tiny-"), true);
+});
+
+test("the tiny check times out instead of hanging for two minutes", async () => {
+  const runner: GrokCliRunner = {
+    run(_command, args) {
+      if (args[0] === "--version") return { status: 0, stdout: "grok 1.0.77\n", stderr: "", errorCode: null };
+      if (args[0] === "--help") return { status: 0, stdout: REAL_HELP, stderr: "", errorCode: null };
+      if (args.includes("-p")) {
+        return { status: null, stdout: "", stderr: "", errorCode: "ETIMEDOUT" };
+      }
+      return { status: 2, stdout: "", stderr: "unknown\n", errorCode: null };
+    },
+    startLogin() {
+      return Promise.resolve();
+    },
+  };
+  const runtime = createGrokConnectionRuntime({ runner, tinyTimeoutMs: 200 });
+  const snap = await runtime.snapshot();
+  assert.equal(snap.canInterview, false);
+  assert.equal(snap.check, "unconfirmed");
+  assert.match(snap.checkDetail, /did not answer in time/);
+  assert.match(snap.checkDetail, /Check the Grok connection again/);
+});
+
+test("the first page load shows a checking state without waiting for the CLI", async () => {
+  let release: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const runner: GrokCliRunner = {
+    async run(_command, args) {
+      await held;
+      if (args[0] === "--version") return { status: 0, stdout: "grok 1.0.77\n", stderr: "", errorCode: null };
+      if (args[0] === "--help") return { status: 0, stdout: REAL_HELP, stderr: "", errorCode: null };
+      return { status: 0, stdout: "ready\n", stderr: "", errorCode: null };
+    },
+    startLogin() {
+      return Promise.resolve();
+    },
+  };
+  const runtime = createGrokConnectionRuntime({ runner });
+  const started = Date.now();
+  await withDesk(runtime, async (handle) => {
+    const html = await (await fetch(handle.url)).text();
+    assert.equal(Date.now() - started < 3000, true);
+    assert.match(html, /Checking the Grok connection/);
+    assert.match(html, /Check the Grok connection/);
+    assert.equal(html.includes("Grok connected"), false);
+  });
+  release?.();
+  await runtime.snapshot();
+});
+
+test("status polling reuses the CLI probe and does not spend a new tiny test while idle", async () => {
+  const fakeCalls: string[] = [];
+  const runner: GrokCliRunner = {
+    run(_command, args) {
+      fakeCalls.push(args.join(" "));
+      if (args[0] === "--version") return { status: 0, stdout: "grok 1.0.77\n", stderr: "", errorCode: null };
+      if (args[0] === "--help") return { status: 0, stdout: REAL_HELP, stderr: "", errorCode: null };
+      if (args.includes("-p")) return { status: 0, stdout: "ready\n", stderr: "", errorCode: null };
+      return { status: 2, stdout: "", stderr: "unknown\n", errorCode: null };
+    },
+    startLogin() {
+      return Promise.resolve();
+    },
+  };
+  let clock = 1_000;
+  const runtime = createGrokConnectionRuntime({ runner, now: () => clock });
+  assert.equal((await runtime.snapshot()).canInterview, true);
+  const afterFirst = fakeCalls.length;
+  clock += 8_000;
+  assert.equal((await runtime.snapshot()).canInterview, true);
+  clock += 6 * 60 * 1000;
+  assert.equal((await runtime.snapshot()).canInterview, true);
+  assert.equal(fakeCalls.length, afterFirst);
+  assert.equal(fakeCalls.filter((line) => line.includes("-p")).length, 1);
+  runtime.noteAuthFailure();
+  await runtime.snapshot();
+  assert.equal(fakeCalls.filter((line) => line.includes("-p")).length, 2);
+});
+
+test("taste, logo, sections, and flow posts stay gated like the interview", async () => {
+  assert.equal(connectionPageAllowed("/taste"), false);
+  assert.equal(connectionPageAllowed("/logo-ideas"), false);
+  assert.equal(connectionPageAllowed("/sections"), false);
+  const blocked = {
+    state: "not-connected" as const,
+    label: NOT_CONNECTED_LABEL,
+    cli: "found" as const,
+    cliDetail: "Installed on this computer.",
+    signIn: "needed" as const,
+    check: "waiting" as const,
+    checkDetail: "Grok is not signed in.",
+    canInterview: false,
+    loginRunning: false,
+    missingCliSentence: null,
+    reconnect: false,
+    checking: false,
+  };
+  assert.equal(connectionPostBlocked("/flow/taste", blocked, false), true);
+  assert.equal(connectionPostBlocked("/flow/logo", blocked, false), true);
+  assert.equal(connectionPostBlocked("/flow/sections", blocked, false), true);
+
+  const fake = scripted("signed-out");
+  const runtime = createGrokConnectionRuntime({ runner: fake.runner });
+  await runtime.snapshot();
+  await withDesk(runtime, async (handle) => {
+    const html = await (await fetch(handle.url)).text();
+    const token = tokenFrom(html);
+    for (const route of ["/taste", "/logo-ideas", "/sections"]) {
+      const page = await fetch(new URL(route, handle.url), { redirect: "manual" });
+      assert.equal(page.status, 303);
+    }
+    const posted = await fetch(new URL("/flow/taste", handle.url), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `csrf=${token}&action=skip`,
+      redirect: "manual",
+    });
+    assert.equal(posted.status, 303);
+  });
+});
+
+test("Settings shows the connection check and the last result", async () => {
+  const fake = scripted("signed-in");
+  const runtime = createGrokConnectionRuntime({ runner: fake.runner });
+  await runtime.snapshot();
+  await withDesk(runtime, async (handle) => {
+    const html = await (await fetch(new URL("/settings", handle.url))).text();
+    assert.match(html, /Check the Grok connection/);
+    assert.match(html, /Grok tools: installed/);
+    assert.match(html, /Signed in: yes/);
+    assert.match(html, /Test answered: yes/);
+    const settingsAt = html.indexOf("data-grok-settings");
+    const menuAt = html.indexOf("data-settings-menu");
+    const mainEnd = html.indexOf("</main>");
+    assert.equal(settingsAt > 0 && settingsAt < mainEnd, true);
+    assert.equal(menuAt === -1 || settingsAt > html.indexOf("</details>"), true);
+  });
 });
