@@ -53,4 +53,13 @@ test("the DP-5.2 card links to the gallery for both wordings", () => {
     question: { ...question("Do you have a logo you love?"), id: "DP-1.1" },
   });
   assert.equal(other.includes('href="/gallery"'), false);
+  const references = renderCard({
+    ...card("Here are real sites close to what you described. Mark the ones you love."),
+    question: {
+      ...question("Here are real sites close to what you described. Mark the ones you love."),
+      id: "Q-18",
+    },
+  });
+  assert.match(references, /href="\/gallery"/);
+  assert.match(references, />Open the gallery</);
 });

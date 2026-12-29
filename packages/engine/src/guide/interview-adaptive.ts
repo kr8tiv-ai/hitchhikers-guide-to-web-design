@@ -310,6 +310,8 @@ export function coveredSkipRows(
     if (offered.has(question.id) || have.has(question.id)) continue;
     if (question.followUpOf !== undefined && question.followUpOf !== "") {
       if (question.id === "Q-14a" && tasteRoundStillOpen(answers)) continue;
+      // Q-01a depends on Q-02. Do not store a skip before that answer exists.
+      if (question.id === "Q-01a" && !filled(answers, "Q-02")) continue;
       if (filled(answers, question.followUpOf) && !followUpNeeded(question, answers)) {
         rows.push({ id: question.id, status: "SKIPPED", value: question.skipDefault });
       }

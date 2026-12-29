@@ -138,7 +138,7 @@ export async function writeBack(projectDir: string, answer: BeforeJumpAnswer): P
   }
   if (answer.target === "brief") {
     const field = answer.field.trim().toLowerCase();
-    if (field === "references" || answer.answerId === "DP-5.1" || answer.answerId === "DP-5.2") {
+    if (field === "references" || answer.answerId === "DP-5.1" || answer.answerId === "DP-5.2" || answer.answerId === "Q-18") {
       scheduleReferenceCapture(root);
     }
   }

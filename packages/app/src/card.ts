@@ -438,7 +438,7 @@ function whyLine(why: string): string {
 
 /** Same tab. The desk nav on /gallery is the way back to this question. */
 function galleryOpen(question: Question): string {
-  if (question.id !== "DP-5.2") return "";
+  if (question.id !== "DP-5.2" && question.id !== "Q-18") return "";
   return `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary hh-qcard__gallery" href="/gallery">Open the gallery</a></p>\n`;
 }
 

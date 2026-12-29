@@ -522,7 +522,24 @@ function isFilled(answers: readonly AnswerRecord[], id: string, all: readonly Qu
   if (id === "Q-14a" && latest.status === "SKIPPED" && question !== undefined && followUpNeeded(question, answers)) {
     return false;
   }
+  // A skip stored before Q-02 is not a finished answer once the business name is needed.
+  if (id === "Q-01a" && latest.status === "SKIPPED" && skippedBefore(answers, "Q-01a", "Q-02")) {
+    const followUp = question ?? all.find((item) => item.id === "Q-01a");
+    if (followUp !== undefined && followUpNeeded(followUp, answers)) return false;
+  }
   return true;
+}
+
+function skippedBefore(answers: readonly AnswerRecord[], id: string, dependencyId: string): boolean {
+  let skipAt = -1;
+  let dependencyAt = -1;
+  for (let index = 0; index < answers.length; index += 1) {
+    const answer = answers[index];
+    if (answer === undefined) continue;
+    if (answer.id === id && answer.status === "SKIPPED") skipAt = index;
+    if (answer.id === dependencyId && answer.value.trim() !== "") dependencyAt = index;
+  }
+  return skipAt >= 0 && dependencyAt > skipAt;
 }
 
 function resolveTreePath(projectDir: string): string {
