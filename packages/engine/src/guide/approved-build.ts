@@ -16,6 +16,7 @@ import {
   CHROMIUM_INSTALL,
   chromiumInstalled,
   chromiumProbeInjected,
+  compareEvidenceHolds,
   currentTaskHashes,
   exportFilesHold,
   invalidatedBuildTasks,
@@ -186,17 +187,19 @@ export async function finalizeApprovedBuild(projectDir: string, startedGeneratio
 
   const digest = approvedRevisionDigest(projectDir);
   const hashes = currentTaskHashes(projectDir);
+  const builtDigest = outputDigest(projectDir);
+  const evidenced = !isBlueprintProject(projectDir) || compareEvidenceHolds(projectDir, digest, builtDigest);
   writeBuildRevision(projectDir, {
     ...readBuildRevision(projectDir),
     built: digest,
-    verified: digest,
+    verified: evidenced ? digest : "",
     queued: digest,
-    outputDigest: outputDigest(projectDir),
+    outputDigest: builtDigest,
     outputDir: resolved.rel,
     builtTaskHashes: hashes,
     taskHashes: hashes,
   });
-  await writeVerifiedPreviewZip(projectDir, resolved.rel);
+  if (evidenced) await writeVerifiedPreviewZip(projectDir, resolved.rel);
   snapshotLastGood(projectDir);
 }
 

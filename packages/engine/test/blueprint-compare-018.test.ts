@@ -115,7 +115,7 @@ test("a locked scene that matches the blueprint and identity passes all 7 dimens
     assert.equal(report?.dimensions.typography, "pass");
     assert.equal(report?.dimensions.lighting, "pass");
     assert.equal(report?.dimensions.color, "pass");
-    assert.equal(report?.dimensions.motion, "pass");
+    assert.equal(report?.dimensions.motion, "not-applicable");
     assert.equal(report?.dimensions.responsiveness, "pass");
     assert.equal((await loadQueue(dir))?.pause, undefined);
   } finally {

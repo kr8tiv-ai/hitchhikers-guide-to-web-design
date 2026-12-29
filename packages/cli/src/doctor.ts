@@ -87,6 +87,8 @@ export interface DoctorReport {
    * The key itself is not stored.
    */
   apiKeyReady?: boolean;
+  /** True when ffmpeg answers `-version`. Motion compare needs it for locked clips. */
+  ffmpegOk?: boolean;
 }
 
 export interface DoctorOptions {
@@ -133,6 +135,7 @@ export function formatDoctor(report: DoctorReport, context?: HintContext): strin
   const lines = [
     `node: ${report.nodeVersion} ${report.nodeOk ? "ok" : "too old"}`,
     report.gitOk ? "git: ok" : "git: not on PATH",
+    report.ffmpegOk === true ? "ffmpeg: installed" : report.ffmpegOk === false ? "ffmpeg: not installed" : "",
     report.grokOnPath
       ? `grok: ${report.grokVersion ?? "on PATH"}`
       : "grok: not on PATH",
@@ -140,7 +143,7 @@ export function formatDoctor(report: DoctorReport, context?: HintContext): strin
     `session-id: ${report.sessionIdMode}`,
     `effort: ${report.effortFlag ? "present" : "absent"}`,
     formatCassetteLine(report.cassette),
-  ];
+  ].filter((line) => line !== "");
   for (const warning of report.warnings) {
     if (isToolLine(warning)) lines.push(warning);
     else lines.push(`warning: ${warning}`);
@@ -178,6 +181,9 @@ export async function doctor(
   const git = runner.run("git", ["--version"]);
   const gitOk = git.status === 0;
   if (!gitOk) warnings.push("git is not on PATH");
+
+  const ffmpeg = runner.run("ffmpeg", ["-version"]);
+  const ffmpegOk = ffmpeg.status === 0;
 
   const pathProbes = probePathTools(runner);
   const grokProbe = pathProbes.find((probe) => probe.name === "grok");
@@ -224,6 +230,7 @@ export async function doctor(
     gateBrowsers: resolveGateBrowsers(env, options.yes === true, runner, options.readGateBrowsers),
     compProvider: chooseCompProvider(readCompMedia(options.projectDir), apiKeyReady),
     apiKeyReady,
+    ffmpegOk,
   };
   return { report, exitCode: nodeOk ? 0 : 1 };
 }

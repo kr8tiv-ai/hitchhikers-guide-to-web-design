@@ -28,7 +28,12 @@ import { readBlueprints, sceneApprovalHolds, seamApprovalHolds } from "./scene-b
 import { visualTargetOf } from "./site-prompts.ts";
 import { readVisualIdentity, type VisualIdentity } from "./visual-identity.ts";
 import { resolveSiteOutputDir } from "./site-output.ts";
-import { chromiumInstalled } from "./build-revision.ts";
+import {
+  approvedRevisionDigest,
+  chromiumInstalled,
+  isBlueprintProject,
+  outputDigest,
+} from "./build-revision.ts";
 
 const DESK_PORT = 4175;
 const SHOOT_MS = 20_000;
@@ -58,6 +63,27 @@ export const COMP_DIMENSIONS = [
 ] as const;
 
 export type CompDimension = (typeof COMP_DIMENSIONS)[number];
+
+export const COMPARE_CHECK_STATUSES = ["pending", "pass", "fail", "skipped", "not-applicable"] as const;
+
+export type CompareCheckStatus = (typeof COMPARE_CHECK_STATUSES)[number];
+
+export type CompDimensionStatus = CompareCheckStatus | "skip";
+
+export interface CompareCheck {
+  required: boolean;
+  applicable: boolean;
+  revision: string;
+  outputDigest: string;
+  route: string;
+  sectionId?: string;
+  seam?: string;
+  viewport: string;
+  dimension: CompDimension;
+  status: CompareCheckStatus;
+  reason: string;
+  evidence: string;
+}
 
 const FAULT_SCHEMA: JsonSchema = {
   type: "object",
@@ -107,12 +133,17 @@ export interface CompFixTurn {
 export interface BlueprintCompareReport {
   promptId: string;
   clean: boolean;
+  ready?: boolean;
   repairRounds: number;
-  dimensions: Record<CompDimension, "pass" | "fail" | "skip">;
+  revision?: string;
+  outputDigest?: string;
+  dimensions: Record<CompDimension, CompDimensionStatus>;
+  checks?: CompareCheck[];
   faults: CompFault[];
   composites: string[];
   identity: VisualIdentity | null;
   ownerReview: string;
+  warnings?: string[];
 }
 
 export interface CompCompareResult {
@@ -731,7 +762,19 @@ interface LockedSeamTarget {
   kind: "video" | "handover";
 }
 
-function lockedScenes(projectDir: string, sectionId?: string): LockedSceneTarget[] {
+function normalizeCompareRoute(route: string | undefined): string {
+  const raw = (route ?? "").trim();
+  if (raw === "" || raw === "/") return "/";
+  const withSlash = raw.startsWith("/") ? raw : `/${raw}`;
+  return withSlash.length > 1 && withSlash.endsWith("/") ? withSlash.slice(0, -1) : withSlash;
+}
+
+function homeBlueprintRoute(route: string): boolean {
+  return normalizeCompareRoute(route) === "/";
+}
+
+function lockedScenes(projectDir: string, sectionId?: string, route = "/"): LockedSceneTarget[] {
+  if (!homeBlueprintRoute(route)) return [];
   const doc = readBlueprints(projectDir);
   const rows: LockedSceneTarget[] = [];
   for (const section of doc.sections) {
@@ -742,7 +785,8 @@ function lockedScenes(projectDir: string, sectionId?: string): LockedSceneTarget
   return rows;
 }
 
-function lockedSeams(projectDir: string, sectionId?: string): LockedSeamTarget[] {
+function lockedSeams(projectDir: string, sectionId?: string, route = "/"): LockedSeamTarget[] {
+  if (!homeBlueprintRoute(route)) return [];
   const doc = readBlueprints(projectDir);
   const rows: LockedSeamTarget[] = [];
   for (const seam of doc.seams) {
@@ -762,14 +806,17 @@ function mergeCompareTarget(
   pageTarget: { route?: string; sectionId?: string } | null,
   blueprintTarget: { route?: string; sectionId?: string; seam?: string } | null,
 ): { route?: string; sectionId?: string; seam?: string } | null {
-  if (blueprintTarget?.sectionId !== undefined && blueprintTarget.sectionId !== "") {
+  const route = normalizeCompareRoute(pageTarget?.route ?? blueprintTarget?.route ?? "/");
+  if (blueprintTarget?.sectionId !== undefined && blueprintTarget.sectionId !== "" && homeBlueprintRoute(route)) {
     return {
-      route: pageTarget?.route ?? blueprintTarget.route ?? "/",
+      route,
       sectionId: blueprintTarget.sectionId,
       ...(blueprintTarget.seam === undefined ? {} : { seam: blueprintTarget.seam }),
     };
   }
-  return pageTarget ?? blueprintTarget;
+  if (pageTarget !== null) return { ...pageTarget, route: normalizeCompareRoute(pageTarget.route ?? route) };
+  if (blueprintTarget !== null) return { ...blueprintTarget, route };
+  return null;
 }
 
 async function inspectSectionText(
@@ -778,6 +825,7 @@ async function inspectSectionText(
   sectionId: string,
   deps: CompGateDeps,
   browser: BrowserDeps,
+  route = "/",
 ): Promise<{ hasLiveText: boolean; bakedOnly: boolean }> {
   if (deps.inspectText !== undefined) return deps.inspectText({ url, sectionId });
   if (deps.shoot === undefined) {
@@ -787,7 +835,7 @@ async function inspectSectionText(
       "The live text check timed out.",
     );
   }
-  return liveHtmlText(projectDir, sectionId);
+  return liveHtmlText(projectDir, sectionId, route);
 }
 
 function blueprintPromptTarget(projectDir: string, promptId: string): { route?: string; sectionId?: string; seam?: string } | null {
@@ -817,26 +865,29 @@ function blueprintPromptTarget(projectDir: string, promptId: string): { route?: 
   return null;
 }
 
-function liveHtmlText(projectDir: string, sectionId: string): { hasLiveText: boolean; bakedOnly: boolean } {
+function routeHtmlFile(projectDir: string, route: string): string {
   const resolved = resolveSiteOutputDir(projectDir);
-  const candidates = [
-    resolved.entryAbs,
-    path.join(projectDir, "index.html"),
-    path.join(resolved.abs, "home", "index.html"),
-    path.join(projectDir, "dist", "index.html"),
-    path.join(projectDir, "out", "index.html"),
+  const normalized = normalizeCompareRoute(route);
+  if (normalized === "/") return resolved.entryAbs;
+  const slug = normalized.replace(/^\//, "");
+  const nested = path.join(resolved.abs, slug, "index.html");
+  if (existsSync(nested)) return nested;
+  const flat = path.join(resolved.abs, `${slug}.html`);
+  if (existsSync(flat)) return flat;
+  return nested;
+}
+
+function liveHtmlText(projectDir: string, sectionId: string, route = "/"): { hasLiveText: boolean; bakedOnly: boolean } {
+  const file = routeHtmlFile(projectDir, route);
+  if (!existsSync(file)) return { hasLiveText: false, bakedOnly: false };
+  const html = readFileSync(file, "utf8");
+  const matches = [
+    ...html.matchAll(
+      new RegExp(`<(?:section|div|main)[^>]*(?:id|data-section)=["']${sectionId}["'][^>]*>([\\s\\S]*?)</(?:section|div|main)>`, "gi"),
+    ),
   ];
-  let html = "";
-  for (const file of candidates) {
-    if (!existsSync(file)) continue;
-    html = readFileSync(file, "utf8");
-    break;
-  }
-  if (html === "") return { hasLiveText: true, bakedOnly: false };
-  const section =
-    new RegExp(`<(?:section|div|main)[^>]*(?:id|data-section)=["']${sectionId}["'][^>]*>([\\s\\S]*?)</(?:section|div|main)>`, "i").exec(
-      html,
-    )?.[1] ?? html;
+  if (matches.length !== 1) return { hasLiveText: false, bakedOnly: false };
+  const section = matches[0]?.[1] ?? "";
   const text = section
     .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
@@ -847,16 +898,119 @@ function liveHtmlText(projectDir: string, sectionId: string): { hasLiveText: boo
   return { hasLiveText: text.length >= 2, bakedOnly: baked };
 }
 
-function dimensionBoard(faults: readonly CompFault[]): Record<CompDimension, "pass" | "fail" | "skip"> {
+function currentRevision(projectDir: string): string {
+  return isBlueprintProject(projectDir) ? approvedRevisionDigest(projectDir) : "";
+}
+
+function currentOutputDigest(projectDir: string): string {
+  return outputDigest(projectDir);
+}
+
+function expectedBlueprintChecks(
+  projectDir: string,
+  route: string,
+  scenes: readonly LockedSceneTarget[],
+  seams: readonly LockedSeamTarget[],
+  floors: CompareConfig,
+): CompareCheck[] {
+  const revision = currentRevision(projectDir);
+  const digest = currentOutputDigest(projectDir);
+  const checks: CompareCheck[] = [];
+  const blank = {
+    revision,
+    outputDigest: digest,
+    route: normalizeCompareRoute(route),
+    status: "pending" as const,
+    reason: "",
+    evidence: "",
+  };
+  for (const scene of scenes) {
+    for (const dimension of ["composition", "spacing", "typography", "lighting", "color"] as const) {
+      checks.push({
+        ...blank,
+        required: true,
+        applicable: true,
+        sectionId: scene.sectionId,
+        viewport: "1440x900",
+        dimension,
+      });
+    }
+    checks.push({
+      ...blank,
+      required: true,
+      applicable: true,
+      sectionId: scene.sectionId,
+      viewport: "390x844",
+      dimension: "responsiveness",
+    });
+  }
+  const video = seams.filter((seam) => seam.kind === "video");
+  if (video.length === 0) {
+    checks.push({
+      ...blank,
+      required: false,
+      applicable: false,
+      viewport: "1280x720",
+      dimension: "motion",
+      status: "not-applicable",
+      reason: "No locked video clip. The clip comparison does not apply.",
+    });
+  } else {
+    for (const seam of video) {
+      checks.push({
+        ...blank,
+        required: floors.motionBlocking,
+        applicable: true,
+        sectionId: seam.from,
+        seam: `${seam.from}-${seam.to}`,
+        viewport: "1280x720",
+        dimension: "motion",
+      });
+    }
+  }
+  return checks;
+}
+
+function markChecks(
+  checks: CompareCheck[],
+  match: (check: CompareCheck) => boolean,
+  status: CompareCheckStatus,
+  reason: string,
+  evidence = "",
+): void {
+  for (const check of checks) {
+    if (!match(check)) continue;
+    check.status = status;
+    check.reason = reason;
+    if (evidence !== "") check.evidence = evidence;
+  }
+}
+
+function dimensionBoardFromChecks(
+  checks: readonly CompareCheck[],
+  faults: readonly CompFault[],
+): Record<CompDimension, CompDimensionStatus> {
   const board = {
-    composition: "pass",
-    spacing: "pass",
-    typography: "pass",
-    lighting: "pass",
-    color: "pass",
-    motion: "pass",
-    responsiveness: "pass",
-  } as Record<CompDimension, "pass" | "fail" | "skip">;
+    composition: "pending",
+    spacing: "pending",
+    typography: "pending",
+    lighting: "pending",
+    color: "pending",
+    motion: "pending",
+    responsiveness: "pending",
+  } as Record<CompDimension, CompDimensionStatus>;
+  for (const dimension of COMP_DIMENSIONS) {
+    const rows = checks.filter((check) => check.dimension === dimension);
+    if (rows.length === 0) {
+      board[dimension] = "pending";
+      continue;
+    }
+    if (rows.some((check) => check.status === "fail")) board[dimension] = "fail";
+    else if (rows.some((check) => check.status === "pending")) board[dimension] = "pending";
+    else if (rows.some((check) => check.status === "skipped")) board[dimension] = "skipped";
+    else if (rows.every((check) => check.status === "not-applicable")) board[dimension] = "not-applicable";
+    else board[dimension] = "pass";
+  }
   for (const fault of faults) {
     if (!fault.blocking) continue;
     const dimension = fault.dimension ?? inferDimension(fault.view, fault.area);
@@ -865,20 +1019,83 @@ function dimensionBoard(faults: readonly CompFault[]): Record<CompDimension, "pa
   return board;
 }
 
-function ownerReviewSummary(faults: readonly CompFault[], composites: readonly string[]): string {
+function checksReady(checks: readonly CompareCheck[]): boolean {
+  return checks.every((check) => {
+    if (!check.required) return check.status !== "fail" && check.status !== "pending";
+    if (!check.applicable) return check.status === "not-applicable" || check.status === "pass";
+    return check.status === "pass";
+  });
+}
+
+function ownerReviewSummary(
+  faults: readonly CompFault[],
+  composites: readonly string[],
+  checks: readonly CompareCheck[] = [],
+): string {
   const blocked = faults.filter((fault) => fault.blocking);
-  if (blocked.length === 0) return "The built sections match the locked blueprints.";
+  const skipped = checks.filter((check) => check.status === "skipped");
+  const pending = checks.filter((check) => check.status === "pending" || (check.required && check.status !== "pass" && check.status !== "not-applicable"));
+  if (blocked.length === 0 && skipped.length === 0 && pending.length === 0 && (checks.length === 0 || checksReady(checks))) {
+    return "The built sections match the locked blueprints.";
+  }
   const dimensions = [...new Set(blocked.map((fault) => fault.dimension ?? inferDimension(fault.view, fault.area)))];
   const sections = [...new Set(blocked.map((fault) => fault.sectionId).filter((id): id is string => id !== undefined && id !== ""))];
+  const skipReasons = [...new Set(skipped.map((check) => check.reason).filter((reason) => reason !== ""))];
   return [
-    "The built page does not match the locked blueprint.",
+    blocked.length === 0 ? "The visual checks are not complete." : "The built page does not match the locked blueprint.",
     sections.length === 0 ? "" : `Sections: ${sections.join(", ")}.`,
-    `Failing dimensions: ${dimensions.join(", ")}.`,
+    dimensions.length === 0 ? "" : `Failing dimensions: ${dimensions.join(", ")}.`,
+    skipReasons.join(" "),
+    blocked.map((fault) => fault.fault).join(" "),
+    checks
+      .filter((check) => check.status === "fail" && check.reason !== "")
+      .map((check) => check.reason)
+      .join(" "),
+    pending.length === 0 ? "" : "Required checks are still waiting.",
     composites.length === 0 ? "" : `Composites: ${composites.join(", ")}.`,
-    "Review the side-by-side pictures and send a targeted correction.",
+    blocked.length === 0 ? "" : "Review the side-by-side pictures and send a targeted correction.",
   ]
     .filter((line) => line !== "")
     .join(" ");
+}
+
+export function compareEvidenceHolds(projectDir: string, revision: string, digest: string): boolean {
+  const dir = path.join(projectDir, BLUEPRINT_REPORT_DIR);
+  if (!existsSync(dir)) return false;
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).filter((name) => /^blueprint-compare-.+\.json$/.test(name));
+  } catch {
+    return false;
+  }
+  if (names.length === 0) return false;
+  let current = 0;
+  for (const name of names) {
+    let report: BlueprintCompareReport;
+    try {
+      report = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as BlueprintCompareReport;
+    } catch {
+      return false;
+    }
+    if (!Array.isArray(report.checks) || report.checks.length === 0) return false;
+    const reportRevision = report.revision ?? "";
+    if (reportRevision !== "" && reportRevision !== revision) continue;
+    if (reportRevision !== revision) return false;
+    if (report.outputDigest !== undefined && report.outputDigest !== "" && digest !== "" && report.outputDigest !== digest) {
+      return false;
+    }
+    for (const check of report.checks) {
+      if (check.revision !== "" && check.revision !== revision) return false;
+      if (check.outputDigest !== "" && digest !== "" && check.outputDigest !== digest) return false;
+      if ((check.status as string) === "skip") continue;
+      if (check.required && check.applicable && check.status !== "pass") return false;
+      if (check.required && !check.applicable && check.status !== "not-applicable" && check.status !== "pass") return false;
+      if (check.status === "fail" || check.status === "pending") return false;
+    }
+    if (report.ready === false) return false;
+    current += 1;
+  }
+  return current > 0;
 }
 
 export function readBlueprintCompareReport(projectDir: string, promptId: string): BlueprintCompareReport | null {
@@ -899,16 +1116,31 @@ function writeBlueprintReport(
   faults: readonly CompFault[],
   composites: readonly string[],
   identity: VisualIdentity | null,
+  checks: readonly CompareCheck[] = [],
 ): BlueprintCompareReport {
+  const ready = clean && (checks.length === 0 || checksReady(checks));
+  const warnings = [
+    ...new Set(
+      checks
+        .filter((check) => check.status === "skipped" || check.status === "pending" || check.status === "not-applicable")
+        .map((check) => check.reason)
+        .filter((reason) => reason !== ""),
+    ),
+  ];
   const report: BlueprintCompareReport = {
     promptId,
-    clean,
+    clean: ready,
+    ready,
     repairRounds,
-    dimensions: dimensionBoard(faults),
+    revision: currentRevision(projectDir),
+    outputDigest: currentOutputDigest(projectDir),
+    dimensions: checks.length === 0 ? dimensionBoardFromChecks([], faults) : dimensionBoardFromChecks(checks, faults),
+    checks: [...checks],
     faults: [...faults],
     composites: [...composites],
     identity,
-    ownerReview: ownerReviewSummary(faults, composites),
+    ownerReview: ownerReviewSummary(faults, composites, checks),
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
   const dir = path.join(projectDir, BLUEPRINT_REPORT_DIR);
   mkdirSync(dir, { recursive: true });
@@ -1003,7 +1235,7 @@ async function shootBlueprintRound(
         faults.push({ ...fault, sectionId: scene.sectionId, dimension: fault.dimension ?? inferDimension(fault.view, fault.area) });
       }
     }
-    const live = await inspectSectionText(projectDir, url, scene.sectionId, deps, browser);
+    const live = await inspectSectionText(projectDir, url, scene.sectionId, deps, browser, route);
     if (!live.hasLiveText || live.bakedOnly) {
       faults.push({
         view: "desktop",
@@ -1020,6 +1252,10 @@ async function shootBlueprintRound(
   return { reports, faults, composites, compPaths };
 }
 
+function skipMotionChecks(checks: CompareCheck[], reason: string): void {
+  markChecks(checks, (check) => check.dimension === "motion" && check.applicable, "skipped", reason);
+}
+
 async function reviewBlueprintMotion(
   projectDir: string,
   promptId: string,
@@ -1030,18 +1266,31 @@ async function reviewBlueprintMotion(
   identity: VisualIdentity | null,
   deps: CompGateDeps,
   browser: BrowserDeps,
-): Promise<{ faults: CompFault[]; sheets: string[] }> {
-  const seams = lockedSeams(projectDir, sectionId).filter((seam) => seam.kind === "video");
-  if (seams.length === 0) return { faults: [], sheets: [] };
-  const record = deps.recordMotion ?? browser.recordMotion;
-  if (deps.recordMotion === undefined && deps.shoot !== undefined) {
-    note(deps, "Skipped the motion compare. Recording is not connected.");
-    return { faults: [], sheets: [] };
+  checks: CompareCheck[],
+): Promise<{ faults: CompFault[]; sheets: string[]; skipped: boolean; reason: string }> {
+  const seams = lockedSeams(projectDir, sectionId, route).filter((seam) => seam.kind === "video");
+  if (seams.length === 0) {
+    markChecks(
+      checks,
+      (check) => check.dimension === "motion",
+      "not-applicable",
+      "No locked video clip. The clip comparison does not apply.",
+    );
+    return { faults: [], sheets: [], skipped: false, reason: "" };
   }
   const ffmpeg = deps.ffmpeg ?? browser.ffmpeg;
   if (!(await ffmpeg())) {
+    const reason = "motion unverified: ffmpeg missing";
     note(deps, "Skipped the motion compare. ffmpeg is not on PATH.");
-    return { faults: [], sheets: [] };
+    skipMotionChecks(checks, reason);
+    return { faults: [], sheets: [], skipped: true, reason };
+  }
+  const record = deps.recordMotion ?? browser.recordMotion;
+  if (deps.recordMotion === undefined && deps.shoot !== undefined) {
+    const reason = "motion unverified: recording is not connected";
+    note(deps, "Skipped the motion compare. Recording is not connected.");
+    skipMotionChecks(checks, reason);
+    return { faults: [], sheets: [], skipped: true, reason };
   }
   const extract = deps.extractFrames ?? browser.extractFrames;
   const sheet = deps.contactSheet ?? browser.contactSheet;
@@ -1049,53 +1298,77 @@ async function reviewBlueprintMotion(
   const seconds = Math.min(10, loadConfig(projectDir).design.motionRefs.seconds);
   const faults: CompFault[] = [];
   const sheets: string[] = [];
+  let skipped = false;
+  let skipReason = "";
   for (const seam of seams) {
-    const outDir = path.join(projectDir, compareDir(promptId), `${seam.from}-${seam.to}`, "record");
+    const seamId = `${seam.from}-${seam.to}`;
+    const outDir = path.join(projectDir, compareDir(promptId), seamId, "record");
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });
-    const recorded = await withTimeout(
-      record({
-        url,
-        route,
-        sectionId: seam.from,
-        toSectionId: seam.to,
-        seconds,
-        longHeight: LONG_HEIGHT,
-        outDir,
-        timeoutMs: seconds * 1000 + 15_000,
-      }),
-      seconds * 1000 + 20_000,
-      "The motion recording timed out.",
-    );
-    const built = await extract(recorded.video, path.join(outDir, "built"), 12, false);
-    const sketched = await extract(path.join(projectDir, seam.file), path.join(outDir, "sketch"), 12, false);
-    const sheetRel = `${compareDir(promptId)}/${seam.from}-${seam.to}/motion.jpg`;
-    const sheetAbs = path.join(projectDir, sheetRel);
-    await sheet([...sketched, ...built], sheetAbs);
-    sheets.push(sheetRel);
-    const reviewed = await withTimeout(
-      review({
-        view: "motion",
-        comp: path.join(projectDir, seam.file),
-        shot: sheetAbs,
-        composite: sheetAbs,
-        identity,
-        sectionId: seam.from,
-      }),
-      COMPARE_MS,
-      "The compare review timed out.",
-    );
-    for (const fault of dropComplianceFaults(readFaults(reviewed))) {
-      faults.push({
-        ...fault,
-        view: "motion",
-        dimension: "motion",
-        sectionId: seam.from,
-        blocking: floors.motionBlocking && fault.blocking,
-      });
+    try {
+      const recorded = await withTimeout(
+        record({
+          url,
+          route,
+          sectionId: seam.from,
+          toSectionId: seam.to,
+          seconds,
+          longHeight: LONG_HEIGHT,
+          outDir,
+          timeoutMs: seconds * 1000 + 15_000,
+        }),
+        seconds * 1000 + 20_000,
+        "The motion recording timed out.",
+      );
+      const built = await extract(recorded.video, path.join(outDir, "built"), 12, false);
+      const sketched = await extract(path.join(projectDir, seam.file), path.join(outDir, "sketch"), 12, false);
+      if (built.length === 0 || sketched.length === 0) {
+        throw new Error("The motion frames could not be read.");
+      }
+      const sheetRel = `${compareDir(promptId)}/${seamId}/motion.jpg`;
+      const sheetAbs = path.join(projectDir, sheetRel);
+      await sheet([...sketched, ...built], sheetAbs);
+      sheets.push(sheetRel);
+      const reviewed = await withTimeout(
+        review({
+          view: "motion",
+          comp: path.join(projectDir, seam.file),
+          shot: sheetAbs,
+          composite: sheetAbs,
+          identity,
+          sectionId: seam.from,
+        }),
+        COMPARE_MS,
+        "The compare review timed out.",
+      );
+      const seamFaults: CompFault[] = [];
+      for (const fault of dropComplianceFaults(readFaults(reviewed))) {
+        seamFaults.push({
+          ...fault,
+          view: "motion",
+          dimension: "motion",
+          sectionId: seam.from,
+          blocking: floors.motionBlocking && fault.blocking,
+        });
+      }
+      faults.push(...seamFaults);
+      const failed = seamFaults.some((fault) => fault.blocking);
+      markChecks(
+        checks,
+        (check) => check.seam === seamId,
+        failed ? "fail" : "pass",
+        failed ? "The locked clip does not match the built motion." : "",
+        sheetRel,
+      );
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : "The clip could not be read.";
+      note(deps, reason);
+      markChecks(checks, (check) => check.seam === seamId, "skipped", `motion unverified: ${reason}`);
+      skipped = true;
+      skipReason = skipReason === "" ? `motion unverified: ${reason}` : skipReason;
     }
   }
-  return { faults, sheets };
+  return { faults, sheets, skipped, reason: skipReason };
 }
 
 async function reviewMotion(
@@ -1202,11 +1475,12 @@ export async function runCompGate(
     writeReports(projectDir, promptId, "", 0, false, SKIP_NO_PAGE, floors, [], []);
     return { status: "skipped", reason: SKIP_NO_PAGE, roundsUsed: 0, composites: [], faults: [] };
   }
-  const scenes = lockedScenes(projectDir, target.sectionId);
+  const routeHint = normalizeCompareRoute(target.route ?? routeForTarget(projectDir, target) ?? "/");
+  const scenes = lockedScenes(projectDir, target.sectionId, routeHint);
   if (scenes.length > 0) {
-    return runBlueprintGate(projectDir, promptId, target, scenes, floors, deps);
+    return runBlueprintGate(projectDir, promptId, { ...target, route: routeHint }, scenes, floors, deps);
   }
-  const route = routeForTarget(projectDir, target);
+  const route = routeForTarget(projectDir, { ...target, route: target.route ?? routeHint });
   if (route === null) {
     note(deps, SKIP_NO_ROUTE);
     writeReports(projectDir, promptId, "", 0, false, SKIP_NO_ROUTE, floors, [], []);
@@ -1323,11 +1597,15 @@ async function runBlueprintGate(
   floors: CompareConfig,
   deps: CompGateDeps,
 ): Promise<CompGateResult> {
-  const route = target?.route && target.route !== "" ? target.route : "/";
+  const route = normalizeCompareRoute(target?.route && target.route !== "" ? target.route : "/");
   const identity = readVisualIdentity(projectDir);
+  const seams = lockedSeams(projectDir, target?.sectionId, route);
+  const checks = expectedBlueprintChecks(projectDir, route, scenes, seams, floors);
+  writeBlueprintReport(projectDir, promptId, 0, false, [], [], identity, checks);
   if (deps.shoot === undefined && deps.compare === undefined && !chromiumInstalled(projectDir)) {
     note(deps, "Skipped the compare. Playwright Chromium is not installed.");
-    writeBlueprintReport(projectDir, promptId, 0, true, [], [], identity);
+    markChecks(checks, () => true, "skipped", "Playwright Chromium is not installed.");
+    writeBlueprintReport(projectDir, promptId, 0, false, [], [], identity, checks);
     return { status: "skipped", reason: "Playwright Chromium is not installed.", roundsUsed: 0, composites: [], faults: [] };
   }
   const needsBrowser = deps.shoot === undefined || deps.compare === undefined;
@@ -1341,7 +1619,7 @@ async function runBlueprintGate(
       // A later pause write is what the desk reads when this one fails.
     }
     note(deps, PAUSE_INFRA);
-    writeBlueprintReport(projectDir, promptId, 0, false, [], composites, identity);
+    writeBlueprintReport(projectDir, promptId, 0, false, [], composites, identity, checks);
     return { status: "paused", reason: PAUSE_INFRA, roundsUsed: 0, composites, faults: [] };
   };
   try {
@@ -1366,6 +1644,11 @@ async function runBlueprintGate(
     let repairRounds = 0;
     const maxRepair = floors.maxRepairRounds;
     for (;;) {
+      for (const check of checks) {
+        if (check.status === "not-applicable") continue;
+        check.status = "pending";
+        check.reason = "";
+      }
       let shot: RoundShot;
       try {
         shot = await shootBlueprintRound(
@@ -1380,32 +1663,73 @@ async function runBlueprintGate(
           browser,
         );
       } catch (error: unknown) {
-        note(deps, error instanceof Error ? error.message : PAUSE_INFRA);
-        return pauseInfra();
+        const message = error instanceof Error ? error.message : PAUSE_INFRA;
+        note(deps, message);
+        if (/missing|duplicat|HTTP|not 200/i.test(message)) {
+          const sectionId = target?.sectionId ?? scenes[0]?.sectionId;
+          faults = [
+            {
+              view: "desktop",
+              area: sectionId ?? "page",
+              fault: message,
+              expected: "The requested section matches exactly one visible element on this route.",
+              fix: "Give the section one stable id and rebuild that section.",
+              blocking: true,
+              dimension: "composition",
+              ...(sectionId === undefined ? {} : { sectionId }),
+            },
+          ];
+          markChecks(checks, (check) => check.dimension !== "motion", "fail", message);
+          shot = { reports: [], faults, composites: [], compPaths: [] };
+        } else {
+          return pauseInfra();
+        }
       }
       reports = shot.reports;
       faults = shot.faults;
       composites = shot.composites;
+      if (shot.reports.length > 0) {
+        for (const scene of scenes) {
+          const sceneFaults = faults.filter((fault) => fault.sectionId === scene.sectionId && fault.blocking);
+          for (const check of checks) {
+            if (check.sectionId !== scene.sectionId || check.dimension === "motion") continue;
+            const failed = sceneFaults.some(
+              (fault) => (fault.dimension ?? inferDimension(fault.view, fault.area)) === check.dimension,
+            );
+            const shotRel = `${compareDir(promptId)}/${scene.sectionId}-${check.viewport === "390x844" ? "mobile" : "desktop"}-shot.png`;
+            check.status = failed ? "fail" : "pass";
+            check.reason = failed ? "The built section does not match the locked blueprint." : "";
+            check.evidence = existsSync(path.join(projectDir, shotRel)) ? shotRel : check.evidence;
+          }
+        }
+      }
       if (blocking(faults).length === 0) {
-        try {
-          const motion = await reviewBlueprintMotion(
-            projectDir,
-            promptId,
-            route,
-            target?.sectionId,
-            url,
-            floors,
-            identity,
-            deps,
-            browser,
-          );
-          faults = [...faults, ...motion.faults];
-          if (motion.sheets.length > 0) composites = [...composites, ...motion.sheets];
-        } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "The motion compare did not finish.";
-          note(deps, message);
-          if (floors.motionBlocking) return pauseInfra();
-          note(deps, "Skipped the motion compare. The clip could not be read.");
+        const motion = await reviewBlueprintMotion(
+          projectDir,
+          promptId,
+          route,
+          target?.sectionId,
+          url,
+          floors,
+          identity,
+          deps,
+          browser,
+          checks,
+        );
+        faults = [...faults, ...motion.faults];
+        if (motion.sheets.length > 0) composites = [...composites, ...motion.sheets];
+        if (motion.skipped && floors.motionBlocking) {
+          writeReports(projectDir, promptId, route, 0, false, "", floors, reports, faults);
+          writeBlueprintReport(projectDir, promptId, 0, false, faults, composites, identity, checks);
+          await pauseQueue(projectDir, promptId, composites, deps);
+          note(deps, motion.reason === "" ? "motion unverified: the clip check could not run." : motion.reason);
+          return {
+            status: "paused",
+            reason: motion.reason === "" ? "motion unverified: the clip check could not run." : motion.reason,
+            roundsUsed: 0,
+            composites,
+            faults,
+          };
         }
       }
       const hero = scenes.find((scene) => scene.sectionId === readBlueprints(projectDir).sections[0]?.id);
@@ -1448,14 +1772,20 @@ async function runBlueprintGate(
         }
       }
       const blocked = blocking(faults);
-      writeReports(projectDir, promptId, route, repairRounds, blocked.length === 0, "", floors, reports, faults);
-      writeBlueprintReport(projectDir, promptId, repairRounds, blocked.length === 0, faults, composites, identity);
-      if (blocked.length === 0) {
+      const ready = blocked.length === 0 && checksReady(checks);
+      writeReports(projectDir, promptId, route, repairRounds, ready, "", floors, reports, faults);
+      writeBlueprintReport(projectDir, promptId, repairRounds, ready, faults, composites, identity, checks);
+      if (ready) {
         return { status: "clean", reason: "", roundsUsed: repairRounds, composites, faults };
+      }
+      if (blocked.length === 0) {
+        await pauseQueue(projectDir, promptId, composites, deps);
+        note(deps, ownerReviewSummary(faults, composites, checks));
+        return { status: "paused", reason: PAUSE_MISMATCH, roundsUsed: repairRounds, composites, faults };
       }
       if (repairRounds >= maxRepair || deps.rerun === undefined) {
         await pauseQueue(projectDir, promptId, composites, deps);
-        note(deps, ownerReviewSummary(blocked, composites));
+        note(deps, ownerReviewSummary(blocked, composites, checks));
         return { status: "paused", reason: PAUSE_MISMATCH, roundsUsed: repairRounds, composites, faults };
       }
       repairRounds += 1;

@@ -4,6 +4,7 @@
  * until the owner picks.
  */
 
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
@@ -20,6 +21,7 @@ import {
   estimatePreflightCost,
   estimateSceneBatch,
   estimateTransitionBatch,
+  hiddenChildOptions,
   listOwnerReferences,
   paidApiOptedIn,
   preflightBlueprintPlan,
@@ -50,6 +52,8 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       <header class="hh-blueprint__intro">
       <h2>Scene and transition blueprints</h2>
       <p>Imagine draws scene options for each section, then motion between locked scenes. You pick. Nothing is approved for you. The pictures are blueprints for the build, not page images.</p>
+      <p data-blueprint-scope>V1 scene blueprints cover the home page section lineup. Additional routes are verified via route-aware page comps.</p>
+      ${ffmpegMotionWarning(projectDir, doc)}
       <p data-imagine-connection>${escapeHtml(guided ? "Guided sample stills. No Grok login, no API key, and no network." : imagineConnectionLine(projectDir))}</p>
       ${guided ? "" : renderPaidChoice(projectDir, csrf)}
       </header>
@@ -301,6 +305,26 @@ function renderLineup(projectDir: string, csrf: string): string {
     </div>`;
 }
 
+function ffmpegInstalled(): boolean {
+  try {
+    const result = spawnSync("ffmpeg", ["-version"], hiddenChildOptions({ timeout: 5_000, stdio: "ignore" as const }));
+    return result.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function lockedVideoSeam(projectDir: string, doc: ReturnType<typeof readBlueprints>): boolean {
+  return doc.seams.some(
+    (seam) => seamApprovalHolds(projectDir, seam) && seam.approved?.kind === "video",
+  );
+}
+
+function ffmpegMotionWarning(projectDir: string, doc: ReturnType<typeof readBlueprints>): string {
+  if (!lockedVideoSeam(projectDir, doc) || ffmpegInstalled()) return "";
+  return `<p data-motion-unverified>motion unverified: ffmpeg missing</p>`;
+}
+
 function renderModeAndPreflight(
   projectDir: string,
   csrf: string,
@@ -331,6 +355,7 @@ function renderModeAndPreflight(
         <p data-preflight-skip>Approved scenes skipped: ${plan.skippedApprovedScenes}. Approved seams skipped: ${plan.skippedApprovedSeams}.</p>
         <p data-preflight-provider>${escapeHtml(providerStatusLine(projectDir))}</p>
         <p data-preflight-cost>${escapeHtml(cost)}</p>
+        ${ffmpegMotionWarning(projectDir, doc)}
       </div>
     </div>`;
 }

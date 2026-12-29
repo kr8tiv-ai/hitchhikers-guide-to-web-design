@@ -226,6 +226,10 @@ test("the Imagine blueprint loop builds a website at $0 paid API spend", async (
       const report = readCompare(projectDir, promptId);
       expect(report.clean, promptId).toBe(true);
       for (const dimension of DIMENSIONS) {
+        if (dimension === "motion") {
+          expect(["pass", "not-applicable"], `${promptId} ${dimension}`).toContain(report.dimensions[dimension]);
+          continue;
+        }
         expect(report.dimensions[dimension], `${promptId} ${dimension}`).toBe("pass");
       }
     }
