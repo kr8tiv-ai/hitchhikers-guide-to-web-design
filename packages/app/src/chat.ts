@@ -34,9 +34,6 @@ export interface ChatShellInput {
   connected: boolean;
 }
 
-const TASTE_IDS = new Set(["Q-14", "Q-18"]);
-const BRAND_IDS = new Set(["Q-15", "Q-16", "Q-17", "Q-19", "Q-20", "Q-21", "Q-22", "Q-04a"]);
-
 export function formatPartLabel(part: string): string {
   const trimmed = part.trim();
   if (trimmed === "") return "";
@@ -48,13 +45,11 @@ export function currentChatStep(input: {
   done: boolean;
   siteReady: boolean;
   flowStep?: number;
+  building?: boolean;
 }): number {
-  if (input.siteReady) return 6;
+  if (input.siteReady || input.building === true) return 6;
   if (input.flowStep !== undefined) return input.flowStep;
-  if (input.done) return 5;
-  const id = input.questionId ?? "";
-  if (TASTE_IDS.has(id)) return 3;
-  if (BRAND_IDS.has(id) || /^Q-2[0-4]/.test(id)) return 4;
+  if (input.done) return 3;
   return 2;
 }
 
@@ -68,8 +63,6 @@ export function renderStepBar(current: number): string {
   return `<nav class="hh-steps" data-step-bar tabindex="0" aria-label="Project steps">${items.join("")}</nav>`;
 }
 
-const SIDEBAR_IDS = ["Q-01", "Q-02", "Q-05", "Q-06", "Q-04", "Q-15", "Q-04a", "Q-21", "Q-22", "Q-12"] as const;
-
 function answerRow(answer: ChatAnswer): string {
   return `<div class="hh-ans" data-answer-row="${escapeHtml(answer.id)}">
         <div class="hh-ans__q">${escapeHtml(answer.label)}</div>
@@ -78,24 +71,14 @@ function answerRow(answer: ChatAnswer): string {
 }
 
 export function renderAnswersList(answers: readonly ChatAnswer[]): string {
-  const byId = new Map(answers.map((answer) => [answer.id, answer]));
-  const primary = SIDEBAR_IDS.map((id) => byId.get(id)).filter((answer) => answer !== undefined);
-  const primaryIds = new Set(primary.map((answer) => answer.id));
-  const rest = answers.filter((answer) => !primaryIds.has(answer.id));
-  const shown = primary.length > 0 ? primary : answers;
   const rows =
-    shown.length === 0
+    answers.length === 0
       ? `<p class="hh-side__empty">Answers appear here after you send one.</p>`
-      : shown.map((answer) => answerRow(answer)).join("\n");
-  const more =
-    primary.length > 0 && rest.length > 0
-      ? `<details class="hh-side__more" data-more-answers><summary>More answers</summary>${rest.map((answer) => answerRow(answer)).join("\n")}</details>`
-      : "";
+      : answers.map((answer) => answerRow(answer)).join("\n");
   return `<div data-answers-root role="region" aria-label="Your answers">
     <aside class="hh-side" data-answers-list>
       <h2 class="hh-side__title">Your answers</h2>
       ${rows}
-      ${more}
       <p class="hh-side__foot">Click any earlier answer to change it.</p>
     </aside>
     <div class="hh-ansbar">

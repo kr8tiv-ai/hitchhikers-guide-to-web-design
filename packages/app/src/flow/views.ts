@@ -3,7 +3,7 @@
  * Phase 2 places these same views in the chat.
  */
 
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   SECTION_TRANSITIONS,
@@ -90,13 +90,13 @@ export function renderTailoredGallery(
       const id = previewIdOf(card.entry);
       const reaction = state.reactions.find((row) => row.url === card.entry.url)?.reaction ?? "";
       return `<article class="hh-site" data-url="${escapeHtml(card.href)}" data-preview="${escapeHtml(id)}">
-  <a class="hh-site__open" href="${escapeHtml(card.href)}" target="_blank" rel="noopener noreferrer">Open site</a>
+  <a class="hh-btn hh-btn--secondary hh-site__open" href="${escapeHtml(card.href)}" target="_blank" rel="noopener noreferrer">Open site</a>
   <img class="hh-site__preview" src="${escapeHtml(galleryPreviewHref(id))}" alt="Preview of ${escapeHtml(card.title)}" width="640" height="400" />
   <h2 class="hh-site__title">${escapeHtml(card.title)}</h2>
   <p class="hh-site__note">${escapeHtml(card.description)}</p>
   <div class="hh-site__votes">
-    ${flowButton("gallery", "love", reaction === "love" ? "Loved" : "Love", reaction === "love" ? "hh-btn hh-btn--primary" : "hh-btn", card.href)}
-    ${flowButton("gallery", "not-for-me", "Not for me", "hh-btn", card.href)}
+    ${flowButton("gallery", "love", reaction === "love" ? "Loved" : "Love", reaction === "love" ? "hh-btn hh-btn--primary" : "hh-btn hh-btn--secondary", card.href)}
+    ${flowButton("gallery", "not-for-me", "Not for me", "hh-btn hh-btn--secondary", card.href)}
   </div>
 </article>`;
     })
@@ -265,18 +265,25 @@ export function renderSectionView(
     const buttons = SECTION_TRANSITIONS.map((item) => {
       const clipRel =
         from !== undefined && to !== undefined ? `.hitchhiker/section-design/transition-${from.id}-${to.id}-${item.id}.mp4` : "";
-      const clipReady = projectDir !== "" && clipRel !== "" && existsSync(path.join(projectDir, clipRel));
+      const clipReady = projectDir !== "" && clipRel !== "" && clipIsPlayable(path.join(projectDir, clipRel));
       const clip = clipReady ? `/section-design/${path.basename(clipRel)}` : "";
-      return `<article class="hh-transition" data-transition="${escapeHtml(item.id)}">
-  <div class="hh-transition__stage hh-transition__stage--${escapeHtml(item.id)}" data-from="${escapeHtml(fromPick?.optionId ?? "")}">
+      const preview =
+        clip !== ""
+          ? `<video class="hh-transition__clip" src="${escapeHtml(clip)}" muted loop playsinline autoplay></video>`
+          : transitionPending
+            ? `<p class="hh-loading" data-transition-loading>Making this transition preview.</p>`
+            : `<div class="hh-transition__stage hh-transition__stage--${escapeHtml(item.id)}" data-from="${escapeHtml(fromPick?.optionId ?? "")}">
     ${fromImage === "" ? "" : `<img class="hh-transition__from" src="${fromImage}" alt="${escapeHtml(from?.title ?? "This section")}" />`}
     <span class="hh-transition__to">${escapeHtml(to?.title ?? "Next section")}</span>
-  </div>
-  ${clip === "" ? "" : `<video class="hh-transition__clip" src="${escapeHtml(clip)}" muted loop playsinline autoplay></video>`}
+  </div>`;
+      return `<article class="hh-transition" data-transition="${escapeHtml(item.id)}">
+  ${preview}
   <h2>${escapeHtml(item.label)}</h2>
   <p>${escapeHtml(item.caption)}</p>
-  ${flowButton("sections", "transition", item.label, "hh-btn", item.id)}
-  ${flowButton("sections", "everywhere", "Use this transition everywhere", "hh-btn", item.id)}
+  <div class="hh-transition__actions">
+    ${flowButton("sections", "transition", "Pick", "hh-btn hh-btn--primary", item.id)}
+    ${flowButton("sections", "everywhere", "Use this transition everywhere", "hh-btn hh-btn--secondary", item.id)}
+  </div>
 </article>`;
     }).join("\n");
     return `<section id="hh-sections" data-phase="transition" data-imagine="${transitionPending ? "pending" : "ready"}">
@@ -297,7 +304,16 @@ export function renderSectionView(
   }
   if (readyForBuild(state)) {
     const review = state.picks
-      .map((pick) => `<li data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">${escapeHtml(pick.title)}</li>`)
+      .map((pick) => {
+        const section = state.sections.find((item) => item.id === pick.sectionId);
+        const option = state.options.find((item) => item.id === pick.optionId);
+        const imageRel = option?.imageRel !== undefined && option.imageRel !== "" ? option.imageRel : `${pick.optionId}.png`;
+        const sectionName = section?.title ?? pick.sectionId;
+        return `<figure class="hh-picked__card" data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">
+  <img src="/section-design/${escapeHtml(pathName(imageRel))}" alt="${escapeHtml(sectionName)}" />
+  <figcaption><strong>${escapeHtml(sectionName)}</strong><span>${escapeHtml(pick.title)}</span></figcaption>
+</figure>`;
+      })
       .join("");
     const running = buildLine !== "" && buildError === "" && !siteReady;
     const building = running
@@ -312,7 +328,7 @@ export function renderSectionView(
     return `<section id="hh-sections" data-phase="ready"${running ? ' data-build="running"' : ""}>
   <h1 class="hh-headline">Every chosen section has a design</h1>
   <p>${escapeHtml(clickToEditHint())}</p>
-  <ul class="hh-picked">${review}</ul>
+  <div class="hh-picked">${review}</div>
   ${building}
   ${error}
   ${build}
@@ -335,15 +351,18 @@ export function renderSectionView(
   ${picture}
   <h2>${escapeHtml(option.title)}</h2>
   <p>${escapeHtml(option.caption)}</p>
-  ${option.status === "ready" ? flowButton("sections", "pick", picked ? "Picked" : "Pick", picked ? "hh-btn hh-btn--primary" : "hh-btn", option.id) : ""}
-  <form method="post" action="/flow/sections" class="hh-flow-form">
-    <input type="hidden" name="csrf" value="{{csrf}}" />
-    <input type="hidden" name="from" value="{{from}}" />
-    <input type="hidden" name="action" value="edit" />
-    <input type="hidden" name="value" value="${escapeHtml(option.id)}" />
-    <label>Edit this design <input name="note" /></label>
-    <button class="hh-btn" type="submit">Edit this design</button>
-  </form>
+  ${option.status === "ready" ? flowButton("sections", "pick", picked ? "Picked" : "Pick", "hh-btn hh-btn--primary", option.id) : ""}
+  <details class="hh-design__edit">
+    <summary>Edit this design</summary>
+    <form method="post" action="/flow/sections" class="hh-flow-form hh-design__edit-form">
+      <input type="hidden" name="csrf" value="{{csrf}}" />
+      <input type="hidden" name="from" value="{{from}}" />
+      <input type="hidden" name="action" value="edit" />
+      <input type="hidden" name="value" value="${escapeHtml(option.id)}" />
+      <label>What should change? <input name="note" /></label>
+      <button class="hh-btn hh-btn--secondary" type="submit">Edit this design</button>
+    </form>
+  </details>
 </article>`;
     })
     .join("\n");
@@ -357,13 +376,6 @@ export function renderSectionView(
   ${failed && !pending ? flowButton("sections", "retry", "Retry", "hh-btn hh-btn--primary") : ""}
   <p class="hh-edit-hint">${escapeHtml(clickToEditHint())}</p>
   <div class="hh-designs">${options}</div>
-  <form method="post" action="/flow/sections" class="hh-flow-form">
-    <input type="hidden" name="csrf" value="{{csrf}}" />
-    <input type="hidden" name="from" value="{{from}}" />
-    <input type="hidden" name="action" value="change" />
-    <label>What should change? <input name="note" /></label>
-    <button class="hh-btn" type="submit">Change this design</button>
-  </form>
   <div class="hh-taste__more">
     ${flowButton("sections", "more", "Show four more")}
     ${flowButton("sections", "back", "Go back")}
@@ -414,6 +426,22 @@ function flowButton(scope: string, action: string, label: string, klass = "hh-bt
 function staleNote(flow: FlowState, phase: string): string {
   if (!flow.stale.includes(phase as FlowState["phase"])) return "";
   return `<p class="hh-assumed">This step needs an update because an earlier answer changed.</p>`;
+}
+
+function clipIsPlayable(file: string): boolean {
+  if (!existsSync(file)) return false;
+  let fd = -1;
+  try {
+    if (statSync(file).size < 32) return false;
+    fd = openSync(file, "r");
+    const buf = Buffer.alloc(12);
+    const n = readSync(fd, buf, 0, 12, 0);
+    return n >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp";
+  } catch {
+    return false;
+  } finally {
+    if (fd >= 0) closeSync(fd);
+  }
 }
 
 function pathName(rel: string): string {

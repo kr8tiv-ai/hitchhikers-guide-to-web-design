@@ -2238,21 +2238,23 @@ p.hh-error__next {
   }
 
   .hh-interview .hh-qcard__composer {
-    position: fixed;
-    z-index: 6;
-    left: calc(var(--spine) + var(--space-4));
-    right: var(--space-4);
-    bottom: var(--hh-keyboard, 0px);
+    position: static;
+    z-index: 2;
+    left: auto;
+    right: auto;
+    bottom: auto;
     width: auto;
-    max-height: calc(100dvh - var(--hh-keyboard, 0px));
+    max-height: none;
     margin: 0;
     gap: var(--space-2);
-    padding: var(--space-2);
-    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+    padding: var(--space-3);
     min-width: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-shadow: var(--shadow-md);
+    overflow: visible;
+    box-shadow: none;
+  }
+
+  .hh-interview .hh-qcard {
+    padding-bottom: var(--space-4);
   }
 }
 

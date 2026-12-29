@@ -3579,19 +3579,19 @@ async function handleGet(
   }
   if (pathname === "/taste") {
     const change = rawUrl.includes("change=1");
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Taste", openTaste(projectDir, change), notice, undefined, "/taste"), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Taste", openTaste(projectDir, change), notice, undefined, "/taste", projectDir), projectDir, token, false);
     return;
   }
   if (pathname === "/logo-ideas") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Logo ideas", openLogo(projectDir), notice, undefined, "/logo-ideas"), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Logo ideas", openLogo(projectDir), notice, undefined, "/logo-ideas", projectDir), projectDir, token, false);
     return;
   }
   if (pathname === "/sections") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Sections", openSections(projectDir), notice, undefined, "/sections"), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Sections", openSections(projectDir), notice, undefined, "/sections", projectDir), projectDir, token, false);
     return;
   }
   if (pathname === "/gallery") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice, "/client/gallery-match.js", "/gallery"), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice, "/client/gallery-match.js", "/gallery", projectDir), projectDir, token, false);
     return;
   }
   if (pathname === "/api/gallery") {
@@ -4344,7 +4344,11 @@ function buildSession(
     preflight !== null &&
     (firstRun || preflight.probes.some((probe) => probe.ok === false) || preflight.grokAuth === "signed-out");
   const preflightHtml = showPreflight && preflight !== null ? `${renderPreflight(preflight)}\n` : "";
-  const transcript = `${preflightHtml === "" ? "" : `<details class="hh-internal" data-tools-check open><summary>Tools on this computer</summary>${preflightHtml}</details>`}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
+  const toolsMissing =
+    preflight !== null &&
+    (preflight.probes.some((probe) => probe.ok === false) || preflight.grokAuth === "signed-out");
+  const toolsOpen = toolsMissing ? " open" : "";
+  const transcript = `${preflightHtml === "" ? "" : `<details class="hh-internal" data-tools-check${toolsOpen}><summary>Tools on this computer</summary>${preflightHtml}</details>`}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
   const chatAnswers: ChatAnswer[] = answers
     .filter((answer) => answer.value.trim() !== "")
     .map((answer) => ({
@@ -4571,7 +4575,7 @@ function renderTranscript(
   }));
   // The card title is the current question. Repeating it here printed the ask twice.
   if (turns.length === 0) {
-    return turnLine("Guide", "Answers land here after you send one.", false);
+    return "";
   }
   const splitAt = Math.max(0, turns.length - VISIBLE_TURNS);
   const parts: string[] = [];
@@ -4693,6 +4697,7 @@ function renderDeskMap(mapHtml: string, phase: string, compactLabel: string): st
 /** One plain next step while taste, gallery, logo, or sections are open. */
 function flowFooterLine(panel: { part: string; html: string }): string {
   if (panel.html.includes("Open the built site")) return "Open the built site";
+  if (panel.html.includes("data-build-progress")) return "Building the site";
   if (panel.html.includes('data-phase="ready"')) return "Build the site";
   if (panel.part.includes("taste")) return "Pick the look you like";
   if (panel.part.includes("Four sites")) return "Look at the four sites";
@@ -4799,12 +4804,12 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
             ${session.transcriptHtml}
           </section>
             ${siteReady ? `<div class="hh-built-lead"><span class="hh-mark" aria-hidden="true">H</span><div><p class="hh-built-lead__title">Your site is built. Look it over, then edit or publish.</p><p class="hh-built-lead__sub">Click anything on the preview to change it.</p></div></div>` : ""}
-            <details class="hh-project-fold" data-project-fold>
+            <details class="hh-project-fold" data-project-fold hidden>
             <summary>Project</summary>
             <div data-project-slot></div>
           </details>
             <section class="hh-rise hh-rise--3" data-region="question" data-tour-spot="question" data-hh-ready data-xai-setting="${voiceFlags.xaiSetting ? "true" : "false"}" data-rate-accepted="${voiceFlags.rateAccepted ? "true" : "false"}" data-local-whisper="${voiceFlags.localWhisper ? "true" : "false"}" aria-label="Question">
-            ${flowPanel === null ? card : `${card}${flowPanel.html.replaceAll("{{csrf}}", escapeHtml(token)).replaceAll("{{from}}", "/")}`}
+            ${flowPanel === null ? card : `${collapseMovedOnSummary(card)}${flowPanel.html.replaceAll("{{csrf}}", escapeHtml(token)).replaceAll("{{from}}", "/")}`}
           </section>
           <p class="hh-guide-live" data-guide-live aria-live="polite">${guideLive}</p>
           ${projectDir === "" ? `<div data-guide-notes></div>` : renderGuideNotes(readGuideNotes(projectDir))}
@@ -6453,6 +6458,23 @@ function galleryJson(opened: OpenedGallery): Record<string, unknown> {
   };
 }
 
+function collapseMovedOnSummary(card: string): string {
+  if (!card.includes('data-done="true"')) return card;
+  return `<details class="hh-summary-fold" data-summary-fold>
+    <summary>Project summary</summary>
+    ${card}
+  </details>`;
+}
+
+function flowPageStep(projectDir: string, from: string, main: string): number {
+  if (chatSiteBuilt(projectDir)) return 6;
+  if (main.includes('data-build="running"') || main.includes("data-build-progress")) return 6;
+  if (from === "/logo-ideas") return 4;
+  if (from === "/sections") return 5;
+  if (from === "/taste" || from === "/gallery") return 3;
+  return currentChatStep({ questionId: null, done: true, siteReady: false });
+}
+
 function renderFlowPage(
   token: string,
   title: string,
@@ -6460,20 +6482,61 @@ function renderFlowPage(
   notice: string | null = null,
   script?: string,
   from = "/",
+  projectDir = "",
 ): string {
-  return renderPanel({
-    notice,
-    token,
-    title,
-    description: title,
-    current: "/gallery",
-    kicker: "Guide",
-    status: title,
-    board: true,
-    extraCss: ["/src/flow/flow.css"],
-    main: main.replaceAll("{{csrf}}", token).replaceAll("{{from}}", from),
-    ...(script === undefined ? {} : { script }),
-  });
+  const answers = projectDir === "" ? [] : loadFacts(projectDir).answers;
+  const projectName = answers.find((answer) => answer.id === "Q-01")?.value.trim() ?? "";
+  const body = main.replaceAll("{{csrf}}", token).replaceAll("{{from}}", from);
+  const pageScript =
+    script === undefined ? "" : `    <script type="module" src="${escapeHtml(script)}"></script>\n`;
+  const imagine = body.includes('data-imagine="pending"') || body.includes('data-build="running"')
+    ? `    <script type="module" src="/client/flow-imagine.js"></script>\n`
+    : "";
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="hh-csrf" content="${escapeHtml(token)}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+${documentHeadExtras(title)}
+    <title>${escapeHtml(title)}</title>
+    <link rel="stylesheet" href="/src/design/tokens.css" />
+    <link rel="stylesheet" href="/src/design/type.css" />
+    <link rel="stylesheet" href="/src/design/components.css" />
+    <link rel="stylesheet" href="/src/shell.css" />
+    <link rel="stylesheet" href="/src/card.css" />
+    <link rel="stylesheet" href="/src/chat.css" />
+    <link rel="stylesheet" href="/src/flow/flow.css" />
+    <link rel="stylesheet" href="/src/grok-connection.css" />
+  </head>
+  <body class="hh-app" data-chat-shell>
+    <a class="hh-skip" href="#main">Skip to the panel</a>
+    <div class="hh-shell">
+      <header class="hh-top">
+        <div class="hh-brand">
+          <span class="hh-mark" aria-hidden="true">H</span>
+          <h1>Hitchhiker's Guide to Web Design</h1>
+          ${projectName === "" ? "" : `<span class="hh-project-name">${escapeHtml(projectName)}</span>`}
+        </div>
+        <div class="hh-topr">
+          ${renderSettingsMenu(token)}
+        </div>
+        ${deskMenu(token)}
+        ${routeNav(from === "/gallery" ? "/gallery" : null)}
+      </header>
+      ${renderStepBar(flowPageStep(projectDir, from, body))}
+      <main id="main" class="hh-read hh-read--board" data-hh-ready>
+        ${notice === null || notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
+        ${body}
+      </main>
+      <details class="hh-project-fold" hidden>
+        <summary>Project</summary>
+        <div data-project-slot></div>
+      </details>
+    </div>
+    <script type="module" src="/client/tooltip.js"></script>
+${pageScript}${imagine}  </body>
+</html>`;
 }
 
 function _renderGallery(token: string, view: GalleryView, notice: string | null = null): string {

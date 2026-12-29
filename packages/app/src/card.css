@@ -374,10 +374,8 @@
   }
 }
 
-/* Pending progress, the long-wait note, and Try again use space the card
-   already reserved. anchors-visible would hide them when that slot is hidden. */
+/* Pending progress stays in the card flow at full width. */
 .hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__hint {
-  anchor-name: --hh-wait-hint;
   visibility: hidden;
 }
 
@@ -386,7 +384,20 @@
   visibility: hidden;
 }
 
-.hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__actions > .hh-qcard__reading:not(:empty),
+.hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__actions > .hh-qcard__reading:not(:empty) {
+  position: static;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  writing-mode: horizontal-tb;
+  pointer-events: none;
+}
+
 .hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__actions > .hh-qcard__long-wait,
 .hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__actions > .hh-qcard__retry {
   position: absolute;
@@ -395,16 +406,6 @@
   flex: none;
   min-width: 0;
   z-index: 2;
-}
-
-.hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__actions > .hh-qcard__reading:not(:empty) {
-  position-anchor: --hh-wait-hint;
-  bottom: anchor(bottom);
-  left: anchor(left);
-  right: anchor(right);
-  top: auto;
-  width: auto;
-  pointer-events: none;
 }
 
 .hh-qcard[data-question-id][aria-busy="true"] .hh-qcard__actions > .hh-qcard__long-wait {
@@ -776,6 +777,10 @@
   color: var(--color-muted);
   font-size: var(--type-small);
   overflow-wrap: anywhere;
+}
+
+.hh-attach__live:empty {
+  display: none;
 }
 
 .hh-attach.is-drag {
