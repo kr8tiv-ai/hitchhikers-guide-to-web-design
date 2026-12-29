@@ -7,8 +7,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { LOGO_KIT_REL, readLogoIdeas } from "../brand/logo-ideas.ts";
-import { readSectionFlow } from "../spec/section-design-flow.ts";
+import { readLogoIdeas, savedLogoFile } from "../brand/logo-ideas.ts";
+import { readSectionFlow, transitionClipRel } from "../spec/section-design-flow.ts";
 import { readSectionLineup } from "../spec/section-lineup.ts";
 import { readSiteBrief } from "./brief-loop.ts";
 import { audienceRoutingFromAnswers, type AudienceRouting } from "./audience-routing.ts";
@@ -89,12 +89,12 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
   const sections = included.flatMap((section) => {
     const pick = flow.picks.find((row) => row.sectionId === section.id);
     if (pick === undefined) return [];
-    const file = designFile(projectDir, pick.optionId);
+    const option = flow.options.find((row) => row.id === pick.optionId);
+    const file = designFile(projectDir, pick.optionId, option?.imageRel ?? "");
     const designHash = file === "" ? hashText(pick.optionId) : hashBytes(readFileSync(file));
     const image = file === "" ? "" : path.relative(projectDir, file).split(path.sep).join("/");
-    const option = flow.options.find((row) => row.id === pick.optionId);
     const note = flow.changeNote.trim();
-    const description = [option?.caption || section.purpose, note === "" ? "" : `Change requested: ${note}`]
+    const description = [option?.caption || pick.title || section.purpose, note === "" ? "" : `Change requested: ${note}`]
       .filter((part) => part !== "")
       .join(" ");
     return [
@@ -114,7 +114,7 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
     if (from === undefined) return [];
     const seam = flow.seams.find((row) => row.from === from.id && row.to === next.id);
     if (seam === undefined) return [];
-    const clipRel = `.hitchhiker/section-design/transition-${seam.from}-${seam.to}-${seam.transition}.mp4`;
+    const clipRel = transitionClipRel(seam.from, seam.to, seam.transition);
     return [{ from: seam.from, to: seam.to, transition: seam.transition, clip: existsSync(path.join(projectDir, clipRel)) ? clipRel : "" }];
   });
   return {
@@ -176,6 +176,10 @@ export function renderApprovedMarkdown(inputs: ApprovedBuildInputs): string {
       (section) =>
         `${section.id}: ${section.designId} ${section.designHash}. ${section.description}${section.image === "" ? "" : ` Image: ${section.image}`}`,
     ),
+    "",
+    "## Change notes",
+    "",
+    inputs.changeNote.trim() === "" ? "No change notes." : inputs.changeNote.trim(),
     "",
     "## Transitions",
     "",
@@ -311,8 +315,12 @@ function readyForBuildNow(state: ReturnType<typeof readSectionFlow>): boolean {
   });
 }
 
-function designFile(projectDir: string, optionId: string): string {
-  for (const ext of ["png", "jpg", "webp", "svg"]) {
+function designFile(projectDir: string, optionId: string, imageRel = ""): string {
+  if (imageRel !== "") {
+    const fromRel = path.join(projectDir, imageRel);
+    if (existsSync(fromRel)) return fromRel;
+  }
+  for (const ext of ["png", "jpg", "jpeg", "webp", "svg"]) {
     const file = path.join(projectDir, ".hitchhiker", "section-design", `${optionId}.${ext}`);
     if (existsSync(file)) return file;
   }
@@ -337,17 +345,21 @@ function fontInput(projectDir: string): ApprovedFontInput {
 }
 
 function logoInput(projectDir: string): ApprovedLogoInput {
-  const kit = path.join(projectDir, LOGO_KIT_REL);
-  const png = path.join(projectDir, ".hitchhiker", "brand", "logo.png");
-  const jpg = path.join(projectDir, ".hitchhiker", "brand", "logo.jpg");
-  const webp = path.join(projectDir, ".hitchhiker", "brand", "logo.webp");
-  const file = [kit, png, jpg, webp].find((candidate) => existsSync(candidate)) ?? "";
-  if (file === "") {
-    const ideas = readLogoIdeas(projectDir);
-    return { assetId: ideas.pickedId ?? "", digest: "", file: "" };
+  const saved = savedLogoFile(projectDir);
+  if (saved !== null) {
+    const rel = path.relative(projectDir, saved).split(path.sep).join("/");
+    return { assetId: path.basename(saved), digest: hashBytes(readFileSync(saved)), file: rel };
   }
-  const rel = path.relative(projectDir, file).split(path.sep).join("/");
-  return { assetId: path.basename(file), digest: hashBytes(readFileSync(file)), file: rel };
+  const ideas = readLogoIdeas(projectDir);
+  const picked = ideas.options.find((option) => option.id === ideas.pickedId);
+  if (picked !== undefined && picked.imageRel !== "") {
+    const file = path.join(projectDir, picked.imageRel);
+    if (existsSync(file)) {
+      const rel = path.relative(projectDir, file).split(path.sep).join("/");
+      return { assetId: path.basename(file), digest: hashBytes(readFileSync(file)), file: rel };
+    }
+  }
+  return { assetId: ideas.pickedId ?? "", digest: "", file: "" };
 }
 
 function logoMarkup(projectDir: string, logo: ApprovedLogoInput): string {

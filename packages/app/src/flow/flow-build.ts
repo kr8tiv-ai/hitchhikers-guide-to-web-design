@@ -21,6 +21,7 @@ import {
   readSectionFlow,
   readSiteBrief,
   saveDirectionDeal,
+  savedLogoFile,
   writeDesignLock,
   tasteSummary,
   readTaste,
@@ -57,6 +58,16 @@ function copyFlowImages(projectDir: string): void {
       if (!/\.(?:png|jpe?g|webp)$/i.test(name)) continue;
       copyFileSync(path.join(source, name), path.join(dest, `${folder}-${name}`));
     }
+  }
+  const logo = savedLogoFile(projectDir);
+  if (logo !== null) {
+    copyFileSync(logo, path.join(dest, `brand-${path.basename(logo)}`));
+  }
+  const flow = readSectionFlow(projectDir);
+  for (const pick of flow.picks) {
+    const image = findDesign(projectDir, pick.optionId);
+    if (image === "") continue;
+    copyFileSync(image, path.join(dest, `chosen-${pick.sectionId}-${path.basename(image)}`));
   }
 }
 
@@ -104,7 +115,7 @@ function approveWaitingComps(projectDir: string): void {
 }
 
 function findDesign(projectDir: string, optionId: string): string {
-  for (const ext of ["png", "jpg", "webp"]) {
+  for (const ext of ["png", "jpg", "jpeg", "webp"]) {
     const file = path.join(projectDir, ".hitchhiker", "section-design", `${optionId}.${ext}`);
     if (existsSync(file)) return file;
   }
