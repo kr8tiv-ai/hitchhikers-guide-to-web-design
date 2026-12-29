@@ -129,7 +129,6 @@ test.describe("spec 041 chat ui", () => {
       await expect(
         page
           .getByRole("button", { name: "Choose the sections of your site" })
-          .or(page.getByText("Drafting the Site Brief"))
           .or(page.getByRole("link", { name: "Review the Site Brief" })),
       ).toBeVisible();
       await expect(page.locator("[data-summary-edit]").first()).toBeVisible();
