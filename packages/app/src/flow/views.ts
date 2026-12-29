@@ -141,6 +141,7 @@ export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer
   <h1 class="hh-headline">Upload your logo</h1>
   <form method="post" action="/flow/logo" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
     <input type="hidden" name="action" value="upload" />
     <input type="file" name="logo" accept=".svg,.png,.jpg,.jpeg,.webp" />
     <button class="hh-btn hh-btn--primary" type="submit">Upload my own logo</button>
@@ -193,6 +194,7 @@ export function renderSectionView(state: SectionFlowState, brandName: string, bu
   ${rows}
   <form method="post" action="/flow/sections">
     <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
     <input type="hidden" name="action" value="add" />
     <label>Add a section <input name="title" /></label>
     <button class="hh-btn" type="submit">Add a section</button>
@@ -282,6 +284,7 @@ function tasteCard(side: { label: string; caption: string; kind: string; preview
 function flowButton(scope: string, action: string, label: string, klass = "hh-btn", value = ""): string {
   return `<form method="post" action="/flow/${scope}" class="hh-flow-form">
   <input type="hidden" name="csrf" value="{{csrf}}" />
+  <input type="hidden" name="from" value="{{from}}" />
   <input type="hidden" name="action" value="${escapeHtml(action)}" />
   ${value === "" ? "" : `<input type="hidden" name="value" value="${escapeHtml(value)}" />`}
   <button class="${klass}" type="submit">${escapeHtml(label)}</button>

@@ -47,8 +47,10 @@ export function currentChatStep(input: {
   questionId: string | null;
   done: boolean;
   siteReady: boolean;
+  flowStep?: number;
 }): number {
   if (input.siteReady) return 6;
+  if (input.flowStep !== undefined) return input.flowStep;
   if (input.done) return 5;
   const id = input.questionId ?? "";
   if (TASTE_IDS.has(id)) return 3;
@@ -143,7 +145,7 @@ export function renderBuiltSiteActions(previewHref: string): string {
       <iframe class="hh-built__frame" data-live-preview title="Live website preview" src="${preview}"></iframe>
       <div class="hh-built__actions">
         <a class="hh-btn hh-btn--secondary" href="${preview}" data-edit-site>Edit this site</a>
-        <a class="hh-btn hh-btn--secondary" href="/approve" data-change-section>Change a section</a>
+        <a class="hh-btn hh-btn--secondary" href="/sections" data-change-section>Change a section</a>
         <a class="hh-btn hh-btn--primary" href="/approve?publish=confirm" data-publish-site>Publish site</a>
       </div>
     </section>`;

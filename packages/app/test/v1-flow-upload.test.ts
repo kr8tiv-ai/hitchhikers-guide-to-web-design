@@ -22,7 +22,7 @@ test("a multipart logo upload saves the file bytes and shows the logo before app
       JSON.stringify([{ id: "Q-01", value: "Finca Directa", status: "ANSWERED" }]),
     );
     writeFileSync(
-      path.join(dir, ".hitchhiker", "flow.json"),
+      path.join(dir, ".hitchhiker", "design-flow.json"),
       JSON.stringify({ phase: "brand", approved: ["connect", "project", "taste"], stale: [], assumed: [], chatStep: "brand" }),
     );
     handle = await startServer({ projectDir: dir, open: false });
@@ -42,7 +42,7 @@ test("a multipart logo upload saves the file bytes and shows the logo before app
     const shown = await again.text();
     assert.match(shown, /Your logo is saved/);
     assert.match(shown, /farm-mark/);
-    const flow = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "flow.json"), "utf8")) as { approved: string[] };
+    const flow = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "design-flow.json"), "utf8")) as { approved: string[] };
     assert.equal(flow.approved.includes("brand"), false);
   } finally {
     await handle?.close();

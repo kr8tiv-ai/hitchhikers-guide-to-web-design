@@ -3,12 +3,14 @@
  * taste, gallery, logo, and section choices.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { BUILDER_INPUTS } from "./builder-inputs.ts";
 import { BASE_QUESTION_IDS } from "./answer-ids.ts";
 
-export const FLOW_REL = ".hitchhiker/flow.json";
+/** Taste, gallery, logo, and sections. Separate from the orchestrator step in flow.json. */
+export const FLOW_REL = ".hitchhiker/design-flow.json";
+const LEGACY_FLOW_REL = ".hitchhiker/flow.json";
 
 export const FLOW_PHASES = ["connect", "project", "taste", "brand", "sections", "build", "publish"] as const;
 export type FlowPhase = (typeof FLOW_PHASES)[number];
@@ -62,19 +64,27 @@ export function emptyFlow(): FlowState {
 }
 
 export function readFlow(projectDir: string): FlowState {
-  const file = path.join(projectDir, FLOW_REL);
-  if (!existsSync(file)) return emptyFlow();
-  try {
-    return parseFlow(JSON.parse(readFileSync(file, "utf8"))) ?? emptyFlow();
-  } catch {
-    return emptyFlow();
-  }
+  const current = readFlowFile(path.join(projectDir, FLOW_REL));
+  if (current !== null) return current;
+  const legacy = readFlowFile(path.join(projectDir, LEGACY_FLOW_REL));
+  return legacy ?? emptyFlow();
 }
 
 export function writeFlow(projectDir: string, state: FlowState): FlowState {
   mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
   writeFileSync(path.join(projectDir, FLOW_REL), `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  const legacy = path.join(projectDir, LEGACY_FLOW_REL);
+  if (readFlowFile(legacy) !== null) unlinkSync(legacy);
   return state;
+}
+
+function readFlowFile(file: string): FlowState | null {
+  if (!existsSync(file)) return null;
+  try {
+    return parseFlow(JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    return null;
+  }
 }
 
 export function canStartPhase(state: FlowState, phase: FlowPhase): boolean {

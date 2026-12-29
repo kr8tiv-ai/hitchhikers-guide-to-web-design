@@ -73,7 +73,7 @@ async function openDesk(
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-gallery-walk-"));
   await mkdir(path.join(projectDir, ".hitchhiker"), { recursive: true });
   await writeFile(
-    path.join(projectDir, ".hitchhiker", "flow.json"),
+    path.join(projectDir, ".hitchhiker", "design-flow.json"),
     JSON.stringify({ phase: "taste", approved: ["connect", "project", "taste"], stale: [], assumed: [], chatStep: "taste" }),
   );
   if (prepare !== undefined) await prepare(projectDir);

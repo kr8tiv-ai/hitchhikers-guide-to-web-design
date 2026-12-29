@@ -187,7 +187,8 @@ test("added links show Added and the project summary is one card with Edit", asy
     handle = await startServer({ projectDir: dir, open: false });
     const page = await raw(handle.port, "GET", "/");
     assert.match(page.body, /data-interview-summary|data-project-summary/);
-    assert.match(page.body, /Choose the sections of your site/);
+    assert.match(page.body, /data-chat-shell/);
+    assert.match(page.body, /Do you like this one or this one\?/);
     assert.match(page.body, /data-summary-edit|Edit/);
     const card = readFileSync(path.join(here, "../src/card.ts"), "utf8");
     assert.match(card, /Added/);

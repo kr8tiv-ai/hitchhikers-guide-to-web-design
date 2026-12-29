@@ -122,7 +122,8 @@ test.describe("spec 041 chat ui", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await expect(page.locator("[data-interview-summary], [data-project-summary]")).toBeVisible();
-      await expect(page.getByRole("link", { name: "Choose the sections of your site" })).toBeVisible();
+      await expect(page.locator("[data-chat-shell]")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible();
       await expect(page.locator("[data-summary-edit]").first()).toBeVisible();
       await expect(page.locator("[data-project-summary]")).toContainText("Project");
       await shot(page, "summary-desktop");

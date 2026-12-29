@@ -628,6 +628,7 @@ export interface SessionView {
   summaryLines?: Array<{ id: string; label: string; value: string }>;
   interviewNext?: string;
   reviewNote?: string;
+  flowHtml?: string;
 }
 
 interface SavedFileView {
@@ -884,6 +885,7 @@ export function parseSession(value: unknown): SessionView | null {
     summaryLines: parseSummaryLines(value.summaryLines),
     interviewNext: typeof value.interviewNext === "string" ? value.interviewNext : "",
     reviewNote: typeof value.reviewNote === "string" ? value.reviewNote : "",
+    flowHtml: typeof value.flowHtml === "string" ? value.flowHtml : "",
     ...(fontSamples === undefined ? {} : { fontSamples }),
   };
 }
@@ -4602,7 +4604,11 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(view.fontSamples !== undefined ? { fontSamples: view.fontSamples } : {}),
         ...(view.summary !== undefined && view.summary !== "" ? { summary: view.summary } : {}),
         ...(view.summaryLines !== undefined && view.summaryLines.length > 0 ? { summaryLines: view.summaryLines } : {}),
-        ...(view.interviewNext !== undefined && view.interviewNext !== "" ? { nextAction: view.interviewNext } : {}),
+        ...(view.flowHtml !== undefined && view.flowHtml !== ""
+          ? {}
+          : view.interviewNext !== undefined && view.interviewNext !== ""
+            ? { nextAction: view.interviewNext }
+            : {}),
         ...(view.reviewNote !== undefined && view.reviewNote !== "" ? { reviewNote: view.reviewNote } : {}),
       };
       const engine = activeEngine();
@@ -4617,7 +4623,10 @@ export function mountDesk(env: DeskEnv): () => void {
       const saved =
         logoSaved !== null && view.question?.id === logoSaved.id ? logoSaved.text : fromSlot;
       const logo = slot === null || logoBlob === null ? slot : { ...slot, previewUrl: logoBlob };
-      const html = withInterviewExtras(card, view.question, saved, logo);
+      const flow = view.flowHtml === undefined || view.flowHtml === ""
+        ? ""
+        : view.flowHtml.replaceAll("{{csrf}}", token ?? "").replaceAll("{{from}}", "/");
+      const html = `${withInterviewExtras(card, view.question, saved, logo)}${flow}`;
       if (!refillSameCard(question, html)) question.innerHTML = html;
     } else if (question !== null && error !== null) {
       question.innerHTML = publicCardError(error);

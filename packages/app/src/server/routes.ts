@@ -222,6 +222,7 @@ import { IDENTITY_CACHE, identityClaim, loadIdentity } from "./identity-files.ts
 import { renderMotionPage } from "../motion-previews/index.ts";
 import { galleryStatus, renderGalleryBody, type GalleryCardModel, type GalleryLoveModel, type GalleryView } from "../gallery/walk.ts";
 import {
+  chatFlowPanel,
   handleFlowPost,
   openLogo,
   openSections,
@@ -430,6 +431,8 @@ export interface DeskSession {
   summaryLines?: Array<{ id: string; label: string; value: string }>;
   interviewNext?: string;
   reviewNote?: string;
+  /** Taste, gallery, logo, or sections, shown in the chat after the interview. */
+  flowHtml?: string;
 }
 
 export interface DeskApp {
@@ -3519,19 +3522,19 @@ async function handleGet(
   }
   if (pathname === "/taste") {
     const change = rawUrl.includes("change=1");
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Taste", openTaste(projectDir, change), notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Taste", openTaste(projectDir, change), notice, undefined, "/taste"), projectDir, token, false);
     return;
   }
   if (pathname === "/logo-ideas") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Logo ideas", openLogo(projectDir), notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Logo ideas", openLogo(projectDir), notice, undefined, "/logo-ideas"), projectDir, token, false);
     return;
   }
   if (pathname === "/sections") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Sections", openSections(projectDir), notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Sections", openSections(projectDir), notice, undefined, "/sections"), projectDir, token, false);
     return;
   }
   if (pathname === "/gallery") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice, "/client/gallery-match.js"), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice, "/client/gallery-match.js", "/gallery"), projectDir, token, false);
     return;
   }
   if (pathname === "/api/gallery") {
@@ -4222,7 +4225,9 @@ function buildSession(
       ? {
           summary: interviewSummary(answers).text,
           summaryLines: interviewSummary(answers).lines,
-          nextAction: interviewSummary(answers).nextAction,
+          ...(projectDir !== "" && !siteOutputReady(projectDir)
+            ? {}
+            : { nextAction: interviewSummary(answers).nextAction }),
         }
       : {}),
     ...(projectDir !== "" && readAnswerReview(projectDir) !== null
@@ -4272,6 +4277,7 @@ function buildSession(
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
   const siteReady = projectDir !== "" && siteOutputReady(projectDir);
+  const flowPanel = done && !siteReady && projectDir !== "" ? chatFlowPanel(projectDir) : null;
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)
@@ -4316,20 +4322,27 @@ function buildSession(
     briefStatus,
     saveStatus,
     answersHtml: renderAnswersList(chatAnswers),
-    stepsHtml: renderStepBar(currentChatStep({ questionId: question?.id ?? null, done, siteReady })),
+    stepsHtml: renderStepBar(
+      flowPanel === null
+        ? currentChatStep({ questionId: question?.id ?? null, done, siteReady })
+        : flowPanel.step,
+    ),
     partHtml: siteReady
       ? renderPartDivider("Part 6 of 6. Your built site")
-      : done
-        ? renderPartDivider("Your project summary")
-        : question?.part === undefined
-          ? ""
-          : renderPartDivider(question.part),
+      : flowPanel !== null
+        ? renderPartDivider(flowPanel.part)
+        : done
+          ? renderPartDivider("Your project summary")
+          : question?.part === undefined
+            ? ""
+            : renderPartDivider(question.part),
     projectName,
+    ...(flowPanel === null ? {} : { flowHtml: flowPanel.html }),
     ...(done && questions.some((item) => item.id === "Q-01")
       ? {
           summary: interviewSummary(answers).text,
           summaryLines: interviewSummary(answers).lines,
-          interviewNext: interviewSummary(answers).nextAction,
+          interviewNext: flowPanel === null ? interviewSummary(answers).nextAction : "",
         }
       : {}),
     ...(projectDir !== "" && readAnswerReview(projectDir) !== null
@@ -4617,6 +4630,8 @@ function renderDesk(
   const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
   const built = siteReady ? renderBuiltSiteActions(previewHref) : "";
+  const flowHtml = session.flowHtml ?? "";
+  const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
   const motion =
     session.question?.id.startsWith("DP-6.") === true
@@ -4641,6 +4656,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     <link rel="stylesheet" href="/src/shell.css" />
     <link rel="stylesheet" href="/src/card.css" />
     <link rel="stylesheet" href="/src/chat.css" />
+    <link rel="stylesheet" href="/src/flow/flow.css" />
     <link rel="stylesheet" href="/src/motion-previews/motion.css" />
     <link rel="stylesheet" href="/src/grok-connection.css" />
     <style>${MAP_FOLD_CSS}</style>
@@ -4676,7 +4692,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
             <div data-project-slot></div>
           </details>
             <section class="hh-rise hh-rise--3" data-region="question" data-tour-spot="question" data-hh-ready data-xai-setting="${voiceFlags.xaiSetting ? "true" : "false"}" data-rate-accepted="${voiceFlags.rateAccepted ? "true" : "false"}" data-local-whisper="${voiceFlags.localWhisper ? "true" : "false"}" aria-label="Question">
-            ${card}
+            ${flowPanel === null ? card : `${card}${flowPanel.html.replaceAll("{{csrf}}", escapeHtml(token)).replaceAll("{{from}}", "/")}`}
           </section>
           <p class="hh-guide-live" data-guide-live aria-live="polite">${guideLive}</p>
           ${projectDir === "" ? `<div data-guide-notes></div>` : renderGuideNotes(readGuideNotes(projectDir))}
@@ -4696,7 +4712,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     <script type="module" src="/client/tooltip.js"></script>
     <script type="module" src="/client/desk.js"></script>
     <script type="module" src="/client/grok-connection.js"></script>
-${motion}${directionScript}  </body>
+${flowPanel?.gallery === true ? `    <script type="module" src="/client/gallery-match.js"></script>\n` : ""}${motion}${directionScript}  </body>
 </html>`;
 }
 
@@ -6313,6 +6329,7 @@ function renderFlowPage(
   main: string,
   notice: string | null = null,
   script?: string,
+  from = "/",
 ): string {
   return renderPanel({
     notice,
@@ -6324,7 +6341,7 @@ function renderFlowPage(
     status: title,
     board: true,
     extraCss: ["/src/flow/flow.css"],
-    main: main.replaceAll("{{csrf}}", token),
+    main: main.replaceAll("{{csrf}}", token).replaceAll("{{from}}", from),
     ...(script === undefined ? {} : { script }),
   });
 }

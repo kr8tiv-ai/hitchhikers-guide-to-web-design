@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -78,8 +78,9 @@ test("resume keeps chat, brief, and phase in agreement", () => {
     writeFlow(dir, flow);
     const saved = readFlow(dir);
     assert.equal(resumeAgrees(saved, saved.phase, saved.chatStep), true);
-    const disk = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "flow.json"), "utf8")) as { phase: string };
+    const disk = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "design-flow.json"), "utf8")) as { phase: string };
     assert.equal(disk.phase, saved.phase);
+    assert.equal(existsSync(path.join(dir, ".hitchhiker", "flow.json")), false);
   } finally {
     removeTempDir(dir);
   }

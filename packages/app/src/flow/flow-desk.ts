@@ -83,6 +83,23 @@ export function galleryPackEntries(): { entries: GalleryEntry[]; error: string |
   }
 }
 
+export function chatFlowPanel(projectDir: string): { step: number; part: string; html: string; gallery: boolean } {
+  ensureFlow(projectDir);
+  const taste = readTaste(projectDir);
+  const gallery = readTailored(projectDir);
+  const flow = readFlow(projectDir);
+  if (!taste.done) {
+    return { step: 3, part: "Part 3 of 6. Finding your taste", html: openTaste(projectDir, false), gallery: false };
+  }
+  if (!gallery.continued && !gallery.skipped) {
+    return { step: 3, part: "Part 3 of 6. Four sites picked for you", html: openTailoredGallery(projectDir), gallery: true };
+  }
+  if (!flow.approved.includes("brand")) {
+    return { step: 4, part: "Part 4 of 6. Brand and look", html: openLogo(projectDir), gallery: false };
+  }
+  return { step: 5, part: "Part 5 of 6. Sections", html: openSections(projectDir), gallery: false };
+}
+
 export function openTaste(projectDir: string, change: boolean): string {
   let flow = ensureFlow(projectDir);
   if (change) flow = writeFlow(projectDir, editEarlierPhase(flow, "taste"));
@@ -148,7 +165,7 @@ export async function handleFlowPost(
   }
   try {
     const next = await applyScope(projectDir, scope, form);
-    res.writeHead(303, { location: next });
+    res.writeHead(303, { location: form.from === "/" ? "/" : next });
     res.end();
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "That choice could not be saved.";
@@ -358,6 +375,7 @@ interface FormBody {
   note: string;
   title: string;
   filename: string;
+  from: string;
   bytes?: Buffer;
 }
 
@@ -382,6 +400,7 @@ async function readForm(req: IncomingMessage): Promise<FormBody | null> {
         note: "",
         title: "",
         filename: "",
+        from: "",
       };
     }
     const file = parsed.files[0];
@@ -392,6 +411,7 @@ async function readForm(req: IncomingMessage): Promise<FormBody | null> {
       note: parsed.fields.note ?? "",
       title: parsed.fields.title ?? "",
       filename: file?.filename ?? parsed.fields.filename ?? "",
+      from: parsed.fields.from ?? "",
       ...(file === undefined ? {} : { bytes: file.data }),
     };
   }
@@ -403,6 +423,7 @@ async function readForm(req: IncomingMessage): Promise<FormBody | null> {
     note: params.get("note") ?? "",
     title: params.get("title") ?? "",
     filename: params.get("filename") ?? "",
+    from: params.get("from") ?? "",
   };
 }
 

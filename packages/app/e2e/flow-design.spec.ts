@@ -14,13 +14,46 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
   await mkdir(path.join(projectDir, ".hitchhiker"), { recursive: true });
   await writeFile(
     path.join(projectDir, ".hitchhiker", "interview.json"),
-    JSON.stringify([
-      { id: "Q-01", value: "Finca Directa", status: "ANSWERED" },
-      { id: "Q-02", value: "Farmland listings in Costa Rica", status: "ANSWERED" },
-      { id: "Q-04", value: "I do not have a logo", status: "ANSWERED" },
-      { id: "Q-10", value: "Listings, search and filters", status: "ANSWERED" },
-      { id: "Q-11", value: "Yes", status: "ANSWERED" },
-    ]),
+    JSON.stringify({
+      version: 1,
+      cursor: 33,
+      pushedIds: [],
+      answers: [
+        ["Q-01", "Finca Directa"],
+        ["Q-01a", "Use the name already given."],
+        ["Q-02", "Farmland listings in Costa Rica"],
+        ["Q-03", "A first site for this project."],
+        ["Q-03a", "No earlier site."],
+        ["Q-04", "I do not have a logo"],
+        ["Q-04a", "No logo yet."],
+        ["Q-05", "Local farmers and expats"],
+        ["Q-05a", "People looking for farmland."],
+        ["Q-06", "Browse and contact a seller"],
+        ["Q-06a", "Contact a seller."],
+        ["Q-07", "A visitor finds land and contacts a seller"],
+        ["Q-08", "A calm visit."],
+        ["Q-09", "Home, Listings, Contact"],
+        ["Q-10", "Listings with photos and video, accounts"],
+        ["Q-11", "Accounts for farmers and buyers."],
+        ["Q-11a", "Sign in with email."],
+        ["Q-12", "English and Spanish"],
+        ["Q-12a", "Both languages on every page."],
+        ["Q-13", "Photos and video on each listing."],
+        ["Q-14", "Calm nature sites."],
+        ["Q-14a", "Quiet and spacious."],
+        ["Q-15", "Calm, natural, spacious"],
+        ["Q-16", "Soft light and open space."],
+        ["Q-17", "Warm greens and sand"],
+        ["Q-18", "A quiet farm photograph."],
+        ["Q-19", "Clean sans letters."],
+        ["Q-20", "A simple farm photograph."],
+        ["Q-21", "Slow drift"],
+        ["Q-22", "Make videos with Grok Imagine"],
+        ["Q-22a", "Short clips only."],
+        ["Q-23", "A public farm photo."],
+        ["Q-24", "Privacy, Terms"],
+      ].map(([id, value]) => ({ id, status: "ANSWERED", value })),
+    }),
   );
   const serverFile = path.resolve(here, "../src/server/server.ts");
   const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", childSource()], {
@@ -28,26 +61,33 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
       ...process.env,
       HH_E2E_PROJECT: projectDir,
       HH_E2E_SERVER: pathToFileURL(serverFile).href,
+      HH_CASSETTE: "replay",
+      HH_GROK_CONNECTION_FIXTURE: "connected",
+      HH_PLAYWRIGHT: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
   try {
     const url = await readUrl(child);
-    await page.goto(`${url}taste`);
+    await page.goto(url);
+    await expect(page.locator("[data-chat-shell]")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible();
     await expect(page.locator("#hh-taste img")).toHaveCount(2);
     await page.getByRole("button", { name: "I like this one" }).first().click();
     await page.getByRole("button", { name: "Skip taste finding" }).click();
+    await expect(page.locator("[data-chat-shell]")).toBeVisible();
     await expect(page.locator("#hh-gallery .hh-site")).toHaveCount(4);
+    await expect(page.locator("#hh-gallery img.hh-site__preview")).toHaveCount(4);
 
-    await page.goto(`${url}logo-ideas`);
+    await page.getByRole("button", { name: "Skip" }).click();
+    await expect(page.locator("[data-chat-shell]")).toBeVisible();
     await expect(page.getByRole("heading", { name: /three logo ideas/i })).toBeVisible();
     await expect(page.locator(".hh-logo")).toHaveCount(3);
     await page.getByRole("button", { name: "Pick this" }).first().click();
     await page.getByRole("button", { name: "Save this logo" }).click();
 
-    await page.goto(`${url}sections`);
+    await expect(page.locator("[data-chat-shell]")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Which sections should your site have?" })).toBeVisible();
     await page.getByRole("button", { name: "Design the opening section" }).click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
