@@ -215,6 +215,9 @@ test("signed in with a status flag is connected after the status check", async (
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Grok connected/);
     assert.match(html, /data-question-id="DP-0.1"/);
+    const approvals = await (await fetch(new URL("/approve", handle.url))).text();
+    assert.match(approvals, /Grok connected/);
+    assert.match(approvals, /data-grok-status="on"/);
   });
 });
 
@@ -250,6 +253,8 @@ test("an expired session shows not connected and Reconnect starts grok login", a
     const html = await (await fetch(handle.url)).text();
     assert.match(html, /Grok not connected/);
     assert.match(html, /Reconnect/);
+    const approvals = await fetch(new URL("/approve", handle.url), { redirect: "manual" });
+    assert.equal(approvals.status, 303);
     const token = tokenFrom(html);
     const started = await fetch(new URL("/api/grok/login", handle.url), {
       method: "POST",

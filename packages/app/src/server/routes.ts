@@ -259,6 +259,7 @@ import {
   interviewBlocked,
   renderConnectionPage,
   renderConnectionStatus,
+  withDeskConnectionStatus,
 } from "./grok-connection-desk.ts";
 import type { GrokConnectionRuntime, GrokConnectionSnapshot } from "./grok-connection-runtime.ts";
 import {
@@ -656,6 +657,7 @@ export async function createDeskApp(opts: {
         session: () => boundSession,
         dir: () => projectDir,
       });
+      grokPageSnapshots.set(req, connectionSnapshot);
       if (method === "POST") {
         if (holding && !holdingPostAllowed(pathname)) {
           sendJson(req, res, 409, {
@@ -706,6 +708,7 @@ export async function createDeskApp(opts: {
 }
 
 const deskSessions = new WeakMap<IncomingMessage, { session: () => string; dir: () => string }>();
+const grokPageSnapshots = new WeakMap<IncomingMessage, () => Promise<GrokConnectionSnapshot | null>>();
 
 function liveProjectDir(req: IncomingMessage, fallback: string): string {
   return deskSessions.get(req)?.dir() ?? fallback;
@@ -6739,6 +6742,8 @@ async function deliverHtml(
 ): Promise<void> {
   const chrome = html.includes("data-grok-connect") ? "" : await projectChrome(projectDir, token, first, notice);
   let page = chrome === "" ? html : applyProjectChrome(html, chrome);
+  const grok = await grokPageSnapshots.get(req)?.();
+  if (grok !== undefined && grok !== null) page = withDeskConnectionStatus(page, grok);
   if (page.includes("data-splash")) page = deferSplashModuleScripts(page);
   sendHtml(req, res, status, page, headers);
 }

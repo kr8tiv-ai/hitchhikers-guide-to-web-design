@@ -7,14 +7,18 @@ interface ConnectNode {
   hidden?: boolean;
   disabled?: boolean;
   textContent?: string | null;
+  className?: string;
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
   addEventListener?(type: string, listener: (event: { preventDefault(): void }) => void): void;
+  appendChild?(child: ConnectNode): void;
+  remove?(): void;
 }
 
 interface ConnectDocument {
   querySelector(selector: string): ConnectNode | null;
   querySelectorAll(selector: string): ArrayLike<ConnectNode>;
+  createElement?(tag: string): ConnectNode;
 }
 
 function meta(document: ConnectDocument, name: string): string {
@@ -47,16 +51,7 @@ async function refresh(): Promise<void> {
 }
 
 function wire(document: ConnectDocument): void {
-  const loginButtons = document.querySelectorAll("[data-grok-login], [data-grok-reconnect]");
-  for (let index = 0; index < loginButtons.length; index += 1) {
-    const button = loginButtons[index];
-    if (button === undefined) continue;
-    button.addEventListener?.("click", (event) => {
-      event.preventDefault();
-      live(document, "A Grok page opens in your browser. Sign in there, the usual way.");
-      void post(document, "/api/grok/login", {}).then(() => waitForConnection(document));
-    });
-  }
+  bindLoginButtons(document);
   const installButtons = document.querySelectorAll("[data-grok-install]");
   for (let index = 0; index < installButtons.length; index += 1) {
     const button = installButtons[index];
@@ -136,14 +131,41 @@ async function waitForConnection(document: ConnectDocument): Promise<void> {
   live(document, "The guide could not confirm the Grok connection.");
 }
 
+function bindLoginButtons(document: ConnectDocument): void {
+  const loginButtons = document.querySelectorAll("[data-grok-login], [data-grok-reconnect]");
+  for (let index = 0; index < loginButtons.length; index += 1) {
+    const button = loginButtons[index];
+    if (button === undefined || button.getAttribute("data-grok-bound") === "1") continue;
+    button.setAttribute("data-grok-bound", "1");
+    button.addEventListener?.("click", (event) => {
+      event.preventDefault();
+      live(document, "A Grok page opens in your browser. Sign in there, the usual way.");
+      void post(document, "/api/grok/login", {}).then(() => waitForConnection(document));
+    });
+  }
+}
+
 async function pollDesk(document: ConnectDocument): Promise<void> {
   const response = await fetch("/api/grok/status");
   if (!response.ok) return;
-  const snap = (await response.json()) as { canInterview?: boolean; label?: string };
+  const snap = (await response.json()) as { canInterview?: boolean; label?: string; reconnect?: boolean };
   const label = document.querySelector("[data-grok-status-label]");
   if (label !== null && typeof snap.label === "string") label.textContent = snap.label;
   const status = document.querySelector("[data-grok-status]");
-  if (status !== null) status.setAttribute("data-grok-status", snap.canInterview === true ? "on" : "off");
+  if (status !== null) {
+    status.setAttribute("data-grok-status", snap.canInterview === true ? "on" : "off");
+    const existing = document.querySelector("[data-grok-reconnect]");
+    if (snap.reconnect === true && existing === null && document.createElement !== undefined) {
+      const button = document.createElement("button");
+      button.className = "hh-grok-reconnect";
+      button.setAttribute("type", "button");
+      button.setAttribute("data-grok-reconnect", "");
+      button.textContent = "Reconnect";
+      status.appendChild?.(button);
+      bindLoginButtons(document);
+    }
+    if (snap.reconnect !== true) existing?.remove?.();
+  }
   if (snap.canInterview !== true && document.querySelector("[data-region='question']") !== null) {
     location.assign("/");
   }

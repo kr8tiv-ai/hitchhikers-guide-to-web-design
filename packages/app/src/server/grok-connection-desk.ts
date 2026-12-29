@@ -79,12 +79,26 @@ export function connectionPageAllowed(pathname: string): boolean {
   return true;
 }
 
-export function renderConnectionStatus(snapshot: GrokConnectionSnapshot): string {
+export function renderConnectionStatus(snapshot: GrokConnectionSnapshot, placement: "inline" | "desk" = "inline"): string {
   const off = snapshot.canInterview ? "" : " hh-grok-status--off";
+  const desk = placement === "desk" ? " hh-grok-status--desk" : "";
   const reconnect = snapshot.reconnect
     ? `<button class="hh-grok-reconnect" type="button" data-grok-reconnect>Reconnect</button>`
     : "";
-  return `<div class="hh-grok-status${off}" data-grok-status="${snapshot.canInterview ? "on" : "off"}"><span class="hh-grok-status__dot"></span><span data-grok-status-label>${escapeHtml(snapshot.label)}</span>${reconnect}</div>`;
+  return `<div class="hh-grok-status${off}${desk}" data-grok-status="${snapshot.canInterview ? "on" : "off"}"><span class="hh-grok-status__dot"></span><span data-grok-status-label>${escapeHtml(snapshot.label)}</span>${reconnect}</div>`;
+}
+
+/** Keep the connection pill on desk pages that do not already render it. */
+export function withDeskConnectionStatus(html: string, snapshot: GrokConnectionSnapshot): string {
+  if (html.includes("data-grok-status")) return html;
+  let page = html;
+  if (!page.includes("/src/grok-connection.css")) {
+    page = page.replace("</head>", `    <link rel="stylesheet" href="/src/grok-connection.css" />\n  </head>`);
+  }
+  const script = page.includes("/client/grok-connection.js")
+    ? ""
+    : `\n    <script type="module" src="/client/grok-connection.js"></script>`;
+  return page.replace("</body>", `${renderConnectionStatus(snapshot, "desk")}${script}\n  </body>`);
 }
 
 export function renderConnectionPage(input: {
