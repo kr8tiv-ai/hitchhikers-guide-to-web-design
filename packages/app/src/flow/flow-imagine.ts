@@ -11,7 +11,6 @@ import { deflateSync } from "node:zlib";
 import {
   failLogoImagine,
   failSectionImagine,
-  loadFacts,
   logoIdeasPending,
   packagedModule,
   readLogoIdeas,
@@ -19,12 +18,11 @@ import {
   recordImagineLogo,
   recordSectionImage,
   sectionDesignPending,
-  videoWanted,
   type SpawnLike,
 } from "@hitchhiker/engine";
 import { deskImagineDeps } from "../server/desk-imagine.ts";
 import { freeCliSpawn } from "../server/section-stills-hook.ts";
-import { drawTransitionClips } from "./transition-clips.ts";
+import { drawTransitionClips, transitionClipsNeeded } from "./transition-clips.ts";
 
 export interface FlowImagineProvider {
   generateImage(req: { model: string; prompt: string; aspect: string; n: number }): Promise<Array<{ b64: string }>>;
@@ -82,22 +80,20 @@ export function liveFlowImagineAllowed(env: NodeJS.ProcessEnv = process.env): bo
   return true;
 }
 
-export function flowImaginePending(projectDir: string): boolean {
-  if (inflight.has(path.resolve(projectDir))) return true;
+export function flowImagineNeeded(projectDir: string): boolean {
   if (logoIdeasPending(readLogoIdeas(projectDir)) || sectionDesignPending(readSectionFlow(projectDir))) return true;
-  return transitionClipsPending(projectDir);
+  return transitionClipsNeeded(projectDir);
 }
 
-function transitionClipsPending(projectDir: string): boolean {
-  if (!inflight.has(path.resolve(projectDir))) return false;
-  const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
-  if (!videoWanted(answers)) return false;
-  return readSectionFlow(projectDir).awaitingTransition;
+export function flowImaginePending(projectDir: string): boolean {
+  if (inflight.has(path.resolve(projectDir))) return true;
+  return flowImagineNeeded(projectDir);
 }
 
 export function scheduleFlowImagine(projectDir: string): void {
   const key = path.resolve(projectDir);
   if (inflight.has(key)) return;
+  if (!flowImagineNeeded(projectDir)) return;
   const job = runFlowImagine(projectDir).finally(() => {
     inflight.delete(key);
   });

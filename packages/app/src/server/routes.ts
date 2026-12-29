@@ -4653,7 +4653,8 @@ function renderDesk(
   const chrome = voiceChromeFor(engine);
   const guideLive = escapeHtml(guideTurnText(session.question?.ask ?? null, session.done));
   const logo = logoOnPage(projectDir);
-  const directionPicker = projectDir.trim() === "" ? "" : renderDirectionPicker(projectDir);
+  const flowHtml = session.flowHtml ?? "";
+  const directionPicker = projectDir.trim() === "" || flowHtml !== "" ? "" : renderDirectionPicker(projectDir);
   const card = withInterviewExtras(
     reshapeDeskCard(session.cardHtml, engine === "web-speech", chrome),
     session.question,
@@ -4663,7 +4664,6 @@ function renderDesk(
   const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
   const built = siteReady ? renderBuiltSiteActions(previewHref) : "";
-  const flowHtml = session.flowHtml ?? "";
   const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), imagine: flowHtml.includes('data-imagine="pending"') || flowHtml.includes('data-build="running"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
   const motion =

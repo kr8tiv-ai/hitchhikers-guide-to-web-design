@@ -21,6 +21,7 @@ import {
   awaitFlowImagine,
   clearFlowImagineCalls,
   flowImagineCalls,
+  flowImaginePending,
   liveFlowImagineAllowed,
   scheduleFlowImagine,
   setFlowImagineProvider,
@@ -101,6 +102,29 @@ test("transition clips pin both neighbouring pictures once they exist", async ()
     }
     assert.equal(flowImagineCalls().some((call) => call.kind === "transition" && call.prompt.includes("slide-up")), true);
     assert.equal(liveFlowImagineAllowed(), false);
+  } finally {
+    setFlowImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});
+
+test("finished transition clips do not start Imagine again on the next visit", async () => {
+  const dir = projectDir();
+  const videos: VideoCall[] = [];
+  try {
+    installVideoStub(dir, videos);
+    await drawOpening(dir);
+    const opening = readSectionFlow(dir);
+    pickSectionOption(dir, opening.options[0]?.id ?? "");
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    const drawn = videos.length;
+    assert.equal(drawn > 0, true);
+    assert.equal(flowImaginePending(dir), false);
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    assert.equal(videos.length, drawn);
+    assert.equal(flowImaginePending(dir), false);
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);

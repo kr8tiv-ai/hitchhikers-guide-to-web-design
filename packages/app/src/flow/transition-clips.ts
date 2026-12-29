@@ -33,6 +33,40 @@ export interface TransitionClipProvider {
 
 const TRANSITIONS = ["gentle-fade", "slide-up", "slow-zoom", "none"] as const;
 
+export function transitionClipsNeeded(projectDir: string): boolean {
+  const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
+  if (!videoWanted(answers)) return false;
+  const state = readSectionFlow(projectDir);
+  if (!state.awaitingTransition && state.seams.length === 0) return false;
+  const included = state.sections.filter((section) => section.included);
+  const seams = [
+    ...(state.awaitingTransition ? [{ from: included[state.index], to: included[state.index + 1] }] : []),
+    ...state.seams.map((seam) => ({
+      from: included.find((section) => section.id === seam.from),
+      to: included.find((section) => section.id === seam.to),
+    })),
+  ];
+  const seen = new Set<string>();
+  for (const seam of seams) {
+    const from = seam.from;
+    const to = seam.to;
+    if (from === undefined || to === undefined) continue;
+    const key = `${from.id}->${to.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const fromPick = state.picks.find((pick) => pick.sectionId === from.id);
+    const toPick = state.picks.find((pick) => pick.sectionId === to.id);
+    const fromImage = imageRel(projectDir, fromPick?.optionId ?? "");
+    const toImage = imageRel(projectDir, toPick?.optionId ?? "");
+    if (fromImage === "") continue;
+    for (const transition of TRANSITIONS) {
+      const file = path.join(projectDir, transitionClipRel(from.id, to.id, transition));
+      if (!existsSync(file) || !clipHasLastFrame(file, toImage) || !clipHasStartFrame(file, fromImage)) return true;
+    }
+  }
+  return false;
+}
+
 export async function drawTransitionClips(
   projectDir: string,
   provider: TransitionClipProvider,
