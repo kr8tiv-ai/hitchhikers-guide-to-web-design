@@ -103,6 +103,26 @@ export function toolDataDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): 
   return pathApi.join(base, "hitchhiker", "tools");
 }
 
+/**
+ * Relative Chromium binaries inside a `chromium-*` cache folder.
+ * Playwright 1.49 and later ships Chrome for Testing on macOS, under
+ * `Google Chrome for Testing.app`. Older caches still use Chromium.app.
+ */
+export function chromiumBinaryRelatives(): readonly string[] {
+  return [
+    "chrome-linux64/chrome",
+    "chrome-linux/chrome",
+    "chrome-linux-arm64/chrome",
+    "chrome-win64/chrome.exe",
+    "chrome-win/chrome.exe",
+    "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
+    "chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+  ];
+}
+
 /** Playwright's own browsers cache. `PLAYWRIGHT_BROWSERS_PATH` wins when it is set and not "0". */
 export function playwrightBrowsersCache(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
   const custom = env.PLAYWRIGHT_BROWSERS_PATH;

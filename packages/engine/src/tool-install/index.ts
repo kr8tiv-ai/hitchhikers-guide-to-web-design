@@ -41,6 +41,7 @@ export {
   displayCommand,
   formatMegabytes,
   managersOnPath,
+  chromiumBinaryRelatives,
   playwrightBrowsersCache,
   toolDataDir,
 } from "./plan.ts";

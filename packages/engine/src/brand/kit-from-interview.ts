@@ -114,6 +114,12 @@ export function brandKitFromAnswers(
   const logoFollow = answered(answers, "DP-1.1");
   const assets = answered(answers, "Q-04");
   const logo = logoFollow !== "" ? logoFollow : /\bi have a logo\b/i.test(assets) ? assets : "";
+  const brandName = answered(answers, "Q-01") || kitField(fields, ["Name", "Session"], "") || "This project";
+  const personality = answered(answers, "Q-15") || vibe;
+  const taste = answered(answers, "Q-14") || personality;
+  const memorable = answered(answers, "Q-20") || "One memorable moment from the visit.";
+  const lightAnswer = answered(answers, "Q-16");
+  const lightLine = lightAnswer !== "" ? closeSentence(lightAnswer) : light;
   const mood = moodForPalette(answered(answers, "DP-1.4"), typeSource, vibeSource);
   const moodPalette = colour !== "" || mood === "" ? null : paletteFromMood(mood);
   const palette = colour !== "" ? paletteFromWords(colour, namedSource) : (moodPalette ?? defaultPalette());
@@ -135,6 +141,10 @@ export function brandKitFromAnswers(
   ]);
   const markdown = [
     "# Brand",
+    "",
+    "## Name",
+    "",
+    brandName,
     "",
     "## Offer",
     "",
@@ -164,7 +174,7 @@ export function brandKitFromAnswers(
     "## Imagery",
     "",
     imagery,
-    `Light: ${light}`,
+    `Light: ${lightLine}`,
     `Never show: ${neverShow}`,
     `Imagine prompt stem: ${stem}`,
     "",
@@ -172,6 +182,18 @@ export function brandKitFromAnswers(
     "",
     `${motion} ${sound}`,
     `Mood: ${vibe}`,
+    "",
+    "## Personality",
+    "",
+    personality,
+    "",
+    "## Taste",
+    "",
+    taste,
+    "",
+    "## Memorable moment",
+    "",
+    memorable,
     "",
     "## Voice",
     "",

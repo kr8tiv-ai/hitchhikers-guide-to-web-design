@@ -222,6 +222,15 @@ import { applyIdentityHead } from "./head.ts";
 import { IDENTITY_CACHE, identityClaim, loadIdentity } from "./identity-files.ts";
 import { renderMotionPage } from "../motion-previews/index.ts";
 import { galleryStatus, renderGalleryBody, type GalleryCardModel, type GalleryLoveModel, type GalleryView } from "../gallery/walk.ts";
+import {
+  handleFlowPost,
+  openLogo,
+  openSections,
+  openTailoredGallery,
+  openTaste,
+  sendPreview,
+  sendSectionImage,
+} from "../flow/flow-desk.ts";
 import { renderGuideMap, renderMap } from "../map.ts";
 import { gateStatusLine, readGateReport, renderGateCards, sanitizeGateId } from "../gate-card.ts";
 import { renderShell } from "../shell.ts";
@@ -1194,6 +1203,10 @@ async function handlePost(
       res.end();
       return;
     }
+  }
+  if (pathname === "/flow/taste" || pathname === "/flow/gallery" || pathname === "/flow/logo" || pathname === "/flow/sections") {
+    await handleFlowPost(req, res, projectDir, token, pathname.slice("/flow/".length), tokensMatch);
+    return;
   }
   if (pathname === "/settings") {
     await handleSettingsPost(req, res, token, projectDir, enqueue, notice);
@@ -3345,6 +3358,7 @@ async function handleGet(
     !pathname.startsWith("/src/") &&
     !pathname.startsWith("/public/") &&
     !pathname.startsWith("/client/") &&
+    !pathname.startsWith("/gallery-preview/") &&
     !pathname.startsWith("/vendor")
   ) {
     if (pathname.startsWith("/api/")) {
@@ -3430,9 +3444,29 @@ async function handleGet(
     );
     return;
   }
+  if (pathname.startsWith("/gallery-preview/")) {
+    sendPreview(res, pathname.slice("/gallery-preview/".length), projectDir);
+    return;
+  }
+  if (pathname.startsWith("/section-design/")) {
+    sendSectionImage(res, pathname.slice("/section-design/".length), projectDir);
+    return;
+  }
+  if (pathname === "/taste") {
+    const change = rawUrl.includes("change=1");
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Taste", openTaste(projectDir, change), notice), projectDir, token, false);
+    return;
+  }
+  if (pathname === "/logo-ideas") {
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Logo ideas", openLogo(projectDir), notice), projectDir, token, false);
+    return;
+  }
+  if (pathname === "/sections") {
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Sections", openSections(projectDir), notice), projectDir, token, false);
+    return;
+  }
   if (pathname === "/gallery") {
-    const opened = await enqueue(() => openGallery(projectDir, rawUrl));
-    await deliverHtml(req, res, 200, renderGallery(token, opened.view, notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice), projectDir, token, false);
     return;
   }
   if (pathname === "/api/gallery") {
@@ -6094,7 +6128,22 @@ function galleryJson(opened: OpenedGallery): Record<string, unknown> {
   };
 }
 
-function renderGallery(token: string, view: GalleryView, notice: string | null = null): string {
+function renderFlowPage(token: string, title: string, main: string, notice: string | null = null): string {
+  return renderPanel({
+    notice,
+    token,
+    title,
+    description: title,
+    current: "/gallery",
+    kicker: "Guide",
+    status: title,
+    board: true,
+    extraCss: ["/src/flow/flow.css"],
+    main: main.replaceAll("{{csrf}}", token),
+  });
+}
+
+function _renderGallery(token: string, view: GalleryView, notice: string | null = null): string {
   return renderPanel({
     notice,
     token,

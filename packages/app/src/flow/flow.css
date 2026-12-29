@@ -1,0 +1,73 @@
+.hh-taste__pair,
+.hh-sites,
+.hh-logos,
+.hh-designs,
+.hh-transitions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.hh-taste__card,
+.hh-site,
+.hh-logo,
+.hh-design,
+.hh-transition,
+.hh-section-row {
+  background: var(--color-plate);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.hh-taste__card img,
+.hh-site__preview,
+.hh-design img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: #dfe6df;
+}
+
+.hh-taste__more,
+.hh-site__votes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.hh-flow-form {
+  display: inline;
+}
+
+.hh-logo__art svg {
+  width: 100%;
+  height: auto;
+}
+
+.hh-assumed,
+.hh-edit-hint {
+  font-weight: 600;
+}
+
+.hh-section-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+
+@media (max-width: 720px) {
+  .hh-taste__pair,
+  .hh-sites,
+  .hh-logos,
+  .hh-designs,
+  .hh-transitions,
+  .hh-section-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
