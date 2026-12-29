@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   ensureSceneSpecs,
+  readSceneReviewReport,
   readSceneSpec,
   readSectionLineup,
   recheckLessons,
@@ -20,7 +21,7 @@ import {
 } from "@hitchhiker/engine";
 import { checkCleanPlate } from "./clean-plate.ts";
 import { extractFrames, ffmpegOnPath } from "./comp-compare.ts";
-import { estimateKeyLight, judgeFrameSeparation, judgeKeyLight, judgeLightingSwitch } from "./lighting-review.ts";
+import { estimateKeyLight, judgeFrameSeparation, judgeKeyLight, judgeLightingSwitch, samplesByViewport } from "./lighting-review.ts";
 import { reviewRouteMotion } from "./motion-review.ts";
 
 export interface SceneReviewRequest {
@@ -100,6 +101,7 @@ function specsForRoute(projectDir: string, route: string): SceneSpec[] {
 function sampleProgress(file: string): number {
   return Number(/fwd-([0-9.]+)\.png$/.exec(file)?.[1] ?? "0");
 }
+
 
 async function plateFrames(
   plate: string,
@@ -351,8 +353,9 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
         }),
       ),
     );
-    const ordered = [...(motion.samples ?? [])].sort((left, right) => sampleProgress(left) - sampleProgress(right));
-    const closeFrames: string[] = [];
+    const grouped = samplesByViewport(motion.samples ?? []);
+    for (const [viewport, ordered] of grouped) {
+      const closeFrames: string[] = [];
     for (let index = 0; index < ordered.length; index += 1) {
       const current = ordered[index];
       const previous = ordered[index - 1];
@@ -371,6 +374,7 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
             status: switched.status,
             blocking: switched.blocking,
             sectionId: firstSection,
+            viewport,
             reason: switched.reason,
             measured: String(switched.measured),
             expected: String(switched.expected),
@@ -398,6 +402,7 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
             status: key.status,
             blocking: key.blocking,
             sectionId: firstSection,
+            viewport,
             reason: key.reason,
             measured: String(key.measured),
             expected: String(key.expected),
@@ -406,6 +411,7 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
           }),
         ),
       );
+    }
     }
   } else {
     checks.push(
@@ -449,14 +455,20 @@ export async function runSceneReview(req: SceneReviewRequest): Promise<SceneRevi
     );
   }
 
+  const previous = readSceneReviewReport(req.projectDir);
+  const kept =
+    previous !== null && previous.revision === req.revision && previous.outputDigest === req.outputDigest
+      ? previous.checks.filter((item) => item.route !== req.route)
+      : [];
+  const merged = [...kept, ...checks];
   const report: SceneReviewReport = {
     revision: req.revision,
     outputDigest: req.outputDigest,
-    checks,
+    checks: merged,
   };
   const reportFile = path.join(req.projectDir, ".hitchhiker", "qa", "scene-review.json");
   mkdirSync(path.dirname(reportFile), { recursive: true });
-  writeFileSync(reportFile, `${JSON.stringify({ ...report, targets: repairTargetsFromChecks(checks) }, null, 2)}\n`, "utf8");
+  writeFileSync(reportFile, `${JSON.stringify({ ...report, targets: repairTargetsFromChecks(merged) }, null, 2)}\n`, "utf8");
 
   const protocol = defaultReviewProtocol(req.revision, sceneMoves);
   if (motion.forward !== undefined) protocol.recordings.forward = posix(path.relative(req.projectDir, motion.forward));

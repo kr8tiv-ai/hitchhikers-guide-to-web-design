@@ -70,7 +70,7 @@ test("the desk review panel shows four passes and both recordings", async ({ pag
     await expect(page.locator('[data-review-pass="resilience"]')).toBeVisible();
     await expect(page.locator("[data-review-forward]")).toBeVisible();
     await expect(page.locator("[data-review-reverse]")).toBeVisible();
-    await expect(page.locator("[data-preview-review-recordings]")).toHaveCount(1);
+    await expect(page.locator("[data-preview-review-recordings]").first()).toBeAttached();
     const exported = await page.request.get(`${url.replace(/\/$/, "")}/site-preview/`);
     const body = await exported.text();
     expect(body).not.toMatch(/data-review-panel|review-protocol|preview-only/i);

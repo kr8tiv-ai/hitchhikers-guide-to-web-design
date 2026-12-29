@@ -58,6 +58,13 @@ test("required skipped checks never count as passes", () => {
   assert.equal(holds, false);
 });
 
+test("a holding report for one route does not cover another route", () => {
+  const home = check({ ruleId: "motion.recording", status: "pass", blocking: false, route: "/" });
+  const aboutFail = check({ ruleId: "motion.reversibility", status: "fail", route: "/about", reason: "Poses differ." });
+  assert.equal(sceneReviewHolds({ revision: "rev", outputDigest: "out", checks: [home] }), true);
+  assert.equal(sceneReviewHolds({ revision: "rev", outputDigest: "out", checks: [home, aboutFail] }), false);
+});
+
 test("not-applicable required checks do not block", () => {
   const holds = sceneReviewHolds({
     revision: "rev",

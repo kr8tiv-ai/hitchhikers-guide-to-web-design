@@ -508,11 +508,13 @@ async function runProductionSceneReview(
   const revisionNow = approvedRevisionDigest(projectDir) || "current";
   const digestNow = outputDigest(projectDir);
   const existing = readSceneReviewReport(projectDir);
+  const routeChecks = existing?.checks.filter((item) => item.route === route) ?? [];
   if (
     existing !== null &&
     existing.revision === revisionNow &&
     existing.outputDigest === digestNow &&
-    sceneReviewHolds(existing)
+    routeChecks.length > 0 &&
+    sceneReviewHolds({ ...existing, checks: routeChecks })
   ) {
     return { faults: [], skipped: false, reason: "" };
   }

@@ -249,6 +249,32 @@ function buildSpec(
   };
 }
 
+/** Keep authored direction when the approved reference is unchanged. */
+function keepOrBuild(
+  projectDir: string,
+  route: string,
+  sectionId: string,
+  title: string,
+  purpose: string,
+  referencePath: string,
+  renderPath: string,
+  transitions: SceneTransition[],
+  scroll: boolean,
+): SceneSpec {
+  const existing = readSceneSpec(projectDir, route, sectionId);
+  const hash = hashIfPresent(projectDir, referencePath);
+  if (
+    existing !== null &&
+    existing.reference.path === referencePath &&
+    (hash === "" || existing.reference.sha256 === hash)
+  ) {
+    const next: SceneSpec = { ...existing, reference: { path: referencePath, sha256: hash } };
+    if (renderPath !== "") next.render = { path: renderPath, sha256: hashIfPresent(projectDir, renderPath) };
+    return next;
+  }
+  return buildSpec(projectDir, route, sectionId, title, purpose, referencePath, renderPath, transitions, scroll);
+}
+
 function writeSpec(projectDir: string, spec: SceneSpec, revision: string): string {
   const jsonRel = specJsonRel(spec.route, spec.sectionId);
   const mdRel = specMdRel(spec.route, spec.sectionId);
@@ -314,7 +340,7 @@ export function ensureSceneSpecs(projectDir: string, options: EnsureSceneSpecOpt
         transitions.push({ from: outgoing.from, to: outgoing.to, start: 0.8, end: 1, kind: "camera move" });
       }
       const renderPath = options.renders?.[section.id] ?? "";
-      const spec = buildSpec(
+      const spec = keepOrBuild(
         projectDir,
         "/",
         section.id,
@@ -332,7 +358,7 @@ export function ensureSceneSpecs(projectDir: string, options: EnsureSceneSpecOpt
   const lineup = readSectionLineup(projectDir);
   const referencePath = findApprovedComp(projectDir, "/");
   for (const section of lineup) {
-    const spec = buildSpec(
+    const spec = keepOrBuild(
       projectDir,
       "/",
       section.id,

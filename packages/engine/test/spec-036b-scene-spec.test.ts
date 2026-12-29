@@ -159,6 +159,28 @@ test("evidence folder holds spec, approved reference and render for the revision
   }
 });
 
+test("ensure keeps authored scene direction when the approved reference is unchanged", () => {
+  const dir = tempDir();
+  try {
+    lockTwo(dir);
+    ensureSceneSpecs(dir, { revision: "rev-1" });
+    const jsonPath = path.join(dir, "spec", "scenes", "home", "hero.scene.json");
+    const spec = readSceneSpec(dir, "home", "hero");
+    assert.ok(spec);
+    spec.lightDirection = { named: "motivated-cut", azimuth: 40, elevation: 12, intensity: "hard" };
+    spec.cameraCrop.desktop = { x: 0.2, y: 0.1, w: 0.6, h: 0.7 };
+    writeFileSync(jsonPath, `${JSON.stringify(spec, null, 2)}\n`, "utf8");
+    ensureSceneSpecs(dir, { revision: "rev-1" });
+    const kept = readSceneSpec(dir, "home", "hero");
+    assert.ok(kept);
+    assert.equal(kept.lightDirection.named, "motivated-cut");
+    assert.equal(kept.lightDirection.azimuth, 40);
+    assert.equal(kept.cameraCrop.desktop.x, 0.2);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("a project without blueprints still gets a minimal scene spec from comps and the lineup", () => {
   const dir = tempDir();
   try {

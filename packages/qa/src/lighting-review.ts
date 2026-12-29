@@ -12,6 +12,33 @@ import {
 } from "./scene-review-thresholds.ts";
 import { decodePng, lumaAt, meanLuma, pixelRgb, type RgbImage } from "./png-pixels.ts";
 
+function sampleProgress(file: string): number {
+  return Number(/fwd-([0-9.]+)\.png$/.exec(file)?.[1] ?? "0");
+}
+
+function sampleViewport(file: string): string {
+  const match = /samples[\\/]([^\\/]+)[\\/]/.exec(file);
+  return match?.[1] ?? "1440x900";
+}
+
+/** Keep desktop and phone samples apart so continuity is measured inside one viewport. */
+export function samplesByViewport(samples: readonly string[]): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const sample of samples) {
+    const viewport = sampleViewport(sample);
+    const list = groups.get(viewport) ?? [];
+    list.push(sample);
+    groups.set(viewport, list);
+  }
+  for (const [viewport, list] of groups) {
+    groups.set(
+      viewport,
+      [...list].sort((left, right) => sampleProgress(left) - sampleProgress(right)),
+    );
+  }
+  return groups;
+}
+
 export interface LightingJudgement {
   status: "pass" | "fail" | "warn";
   blocking: boolean;

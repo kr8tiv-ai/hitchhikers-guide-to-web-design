@@ -12,7 +12,7 @@ import {
   LIGHTING_SEPARATION_TARGET,
   LIGHTING_STEP_TOLERANCE,
 } from "../src/scene-review-thresholds.ts";
-import { judgeKeyLight, judgeLightingSwitch, judgeSeparation } from "../src/lighting-review.ts";
+import { judgeKeyLight, judgeLightingSwitch, judgeSeparation, samplesByViewport } from "../src/lighting-review.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const CRC_TABLE = new Uint32Array(256);
@@ -144,6 +144,23 @@ test("a blended transition passes lighting continuity", () => {
   } finally {
     removeTempDir(dir);
   }
+});
+
+test("lighting samples stay grouped by viewport before continuity checks", () => {
+  const grouped = samplesByViewport([
+    ".hitchhiker/qa/review/rev/samples/1440x900/fwd-0.25.png",
+    ".hitchhiker/qa/review/rev/samples/390x844/fwd-0.25.png",
+    ".hitchhiker/qa/review/rev/samples/1440x900/fwd-0.27.png",
+    ".hitchhiker/qa/review/rev/samples/390x844/fwd-0.27.png",
+  ]);
+  assert.deepEqual(grouped.get("1440x900"), [
+    ".hitchhiker/qa/review/rev/samples/1440x900/fwd-0.25.png",
+    ".hitchhiker/qa/review/rev/samples/1440x900/fwd-0.27.png",
+  ]);
+  assert.deepEqual(grouped.get("390x844"), [
+    ".hitchhiker/qa/review/rev/samples/390x844/fwd-0.25.png",
+    ".hitchhiker/qa/review/rev/samples/390x844/fwd-0.27.png",
+  ]);
 });
 
 test("neighbouring scenes with disagreeing key light warn unless motivated", () => {
