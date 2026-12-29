@@ -889,7 +889,7 @@ function standaloneBrief(): SiteBrief {
     visitor: "A first-time visitor who wants a quiet hour by the water.",
     action: "Book a shoreline hour from the offer section.",
     offer: "One shoreline hour, booked from the lake page.",
-    vibe: "Still water, warm paper, and a deep green glass panel.",
+    vibe: "Still water, warm paper, and a deep green field.",
     references: "Owner JPEG of the lake edge, marked must appear.",
     exists: "No live site yet. The owner has one JPEG of the lake.",
     protected: "Never invent a phone number or a street address.",
@@ -905,7 +905,7 @@ function standaloneBrief(): SiteBrief {
     budget: "Keep the first load small. Hero image budget stays under 200KB.",
     session: "One sitting on the desk.",
     logo: "A wordmark in live type.",
-    palette: "Paper #f4f1ea, ink #1a1a1a, lake green #1f6b4a.",
+    palette: "Paper #f4f1ea, ink #1a1a1a, lake green #1f6b4a, sand #c4a574, moss #3d5c4a.",
     coverage: line,
   };
 }
@@ -917,11 +917,13 @@ function standaloneDesign(): string {
     '  ink: "#1a1a1a"',
     '  paper: "#f4f1ea"',
     '  accent: "#1f6b4a"',
+    '  sand: "#c4a574"',
+    '  moss: "#3d5c4a"',
     "---",
     "",
     "## Overview",
     "",
-    "A still-lake visit with live type and a glass panel. The page names one signature technique: a still-lake fade.",
+    "A still-lake visit with live type on a paper panel. The page names one signature technique: a still-lake fade.",
     "",
     "## Brand idea",
     "",
@@ -929,7 +931,7 @@ function standaloneDesign(): string {
     "",
     "## Colors",
     "",
-    "Ink #1a1a1a on paper #f4f1ea, with lake green #1f6b4a.",
+    "Ink #1a1a1a on paper #f4f1ea, with lake green #1f6b4a, sand #c4a574, and moss #3d5c4a.",
     "",
     "## Typography",
     "",
@@ -943,11 +945,11 @@ function standaloneDesign(): string {
     "",
     "## Elevation",
     "",
-    "A glass panel sits above the lake field.",
+    "A paper panel sits above the lake field.",
     "",
     "## Shapes",
     "",
-    "A 12px glass corner.",
+    "A square paper panel.",
     "",
     "## Components",
     "",
@@ -1085,22 +1087,25 @@ function standaloneHtml(): string {
   </header>
   <main>
     <section id="hero" data-section="hero">
-      <div class="glass">
+      <div class="panel">
         <h1>Still water at the lake</h1>
-        <p>A quiet first screen for the shoreline visit, with live type and a glass panel.</p>
+        <p>A quiet first screen for the shoreline visit, with live type and a paper panel.</p>
       </div>
+      <div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     </section>
     <section id="story" data-section="story">
-      <div class="glass">
+      <div class="panel">
         <h2>The path keeps the same light</h2>
         <p>Walk the quiet path beside the lake and keep the copy readable on a phone.</p>
       </div>
+      <div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     </section>
     <section id="offer" data-section="offer">
-      <div class="glass">
+      <div class="panel">
         <h2>Book a shoreline hour</h2>
         <p>Choose a still hour by the water. The words stay in the page, not in a picture.</p>
       </div>
+      <div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     </section>
   </main>
   <script src="./site.js"></script>
@@ -1118,11 +1123,20 @@ nav { display: flex; flex-wrap: wrap; gap: 8px; }
 nav a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
 section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
 #hero, #story, #offer { background: #1f6b4a; color: #f4f1ea; }
-.glass { max-width: 36rem; padding: 24px; border: 1px solid rgba(244, 241, 234, 0.45); background: rgba(244, 241, 234, 0.16); backdrop-filter: blur(12px); }
+.panel { max-width: 36rem; padding: 24px; background: #f4f1ea; color: #1a1a1a; }
 h1, h2 { margin: 0 0 12px; line-height: 1.2; }
 p { margin: 0; max-width: 38rem; line-height: 1.5; }
+.swatches { display: flex; gap: 12px; margin-top: 28px; }
+.swatches i { display: block; flex: 1; height: 96px; }
+.swatches i:nth-child(1) { background: #1a1a1a; }
+.swatches i:nth-child(2) { background: #f4f1ea; }
+.swatches i:nth-child(3) { background: #1f6b4a; }
+.swatches i:nth-child(4) { background: #c4a574; }
+.swatches i:nth-child(5) { background: #3d5c4a; }
 @media (max-width: 767px) {
   section { min-height: 70vh; }
+  .swatches { flex-wrap: wrap; }
+  .swatches i { flex: 1 1 40%; height: 72px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
