@@ -4720,9 +4720,10 @@ function flowFooterLine(panel: { part: string; html: string }): string {
 function chatSiteBuilt(projectDir: string): boolean {
   if (projectDir.trim() === "" || !siteOutputReady(projectDir)) return false;
   const job = readFlowBuildJob(projectDir);
-  if (job === null) return true;
-  if (job.error.trim() !== "") return false;
-  if (job.jobId.trim() === "") return true;
+  if (job !== null && job.error.trim() !== "") return false;
+  if (job !== null && job.jobId.trim() !== "") return false;
+  const run = readBuildRun(projectDir);
+  if (run !== null && run.status !== "passed") return false;
   return !siteBuildInFlight(projectDir);
 }
 
@@ -4815,7 +4816,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
             ${session.transcriptHtml}
           </section>
             ${siteReady ? `<div class="hh-built-lead"><span class="hh-mark" aria-hidden="true">H</span><div><p class="hh-built-lead__title">Your site is built. Look it over, then edit or publish.</p><p class="hh-built-lead__sub">Click anything on the preview to change it.</p></div></div>` : ""}
-            <details class="hh-project-fold" data-project-fold hidden>
+            <details class="hh-project-fold" data-project-fold>
             <summary>Project</summary>
             <div data-project-slot></div>
           </details>
@@ -6540,7 +6541,7 @@ ${documentHeadExtras(title)}
         ${notice === null || notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
         ${body}
       </main>
-      <details class="hh-project-fold" hidden>
+      <details class="hh-project-fold" data-project-fold>
         <summary>Project</summary>
         <div data-project-slot></div>
       </details>

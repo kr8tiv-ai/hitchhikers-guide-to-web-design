@@ -398,6 +398,7 @@ function startProjectDesk(projectDir: string, opts: { signedOut?: boolean } = {}
     ...process.env,
     HH_E2E_PROJECT: projectDir,
     HH_E2E_SERVER: pathToFileURL(serverFile).href,
+    HH_E2E_ENGINE: pathToFileURL(path.resolve(here, "../../engine/src/index.ts")).href,
     HH_E2E_RUNTIME: pathToFileURL(runtimeFile).href,
     HH_CASSETTE: "replay",
     HH_GROK_CONNECTION_FIXTURE: opts.signedOut === true ? "" : "connected",
@@ -418,6 +419,7 @@ function startHoldingDesk(sandbox: string, opts: { signedOut?: boolean } = {}): 
     HH_E2E_PROJECT: sandbox,
     HH_PROJECT_HOME: path.join(sandbox, ".hh-save-home"),
     HH_E2E_SERVER: pathToFileURL(serverFile).href,
+    HH_E2E_ENGINE: pathToFileURL(path.resolve(here, "../../engine/src/index.ts")).href,
     HH_E2E_RUNTIME: pathToFileURL(runtimeFile).href,
     HH_CASSETTE: "replay",
     HH_GROK_CONNECTION_FIXTURE: opts.signedOut === true ? "" : "connected",
@@ -434,34 +436,36 @@ function buildSpawnSource(): string {
   return `
       import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
       import path from "node:path";
+      const chatFile = (root, rel) => {
+        const abs = path.join(root, rel);
+        if (existsSync(abs)) {
+          let text = readFileSync(abs, "utf8");
+          if (rel.endsWith("Base.astro") && !text.includes("viewport-fit=cover")) {
+            text = text.replace('content="width=device-width, initial-scale=1"', 'content="width=device-width, initial-scale=1, viewport-fit=cover"');
+          }
+          return text;
+        }
+        if (rel.includes("/Section") && rel.endsWith(".astro")) return rel.includes("Opening") ? "<section><h1>Find farmland</h1><p>Browse farms and contact a seller.</p></section>\\n" : "<section><h2>Farm listings</h2><p>Contact a seller about this land.</p></section>\\n";
+        if (rel.endsWith("listings.astro")) return "<main><header><strong>Finca Directa</strong></header><section data-listings-page><h1>Open farms</h1><p>Listings stay on this site.</p></section></main>\\n";
+        if (rel.endsWith(".astro")) return "<main><h2>Farm page</h2><p>Browse farms and contact a seller.</p></main>\\n";
+        if (rel.endsWith("motion.ts")) return "export const motion = true;\\n";
+        if (rel.endsWith("motion.css")) return "html { scroll-behavior: auto; }\\n";
+        if (rel.endsWith("copy.ts")) return "export const copy = \\"Farm listings.\\";\\n";
+        return "Farm listings.\\n";
+      };
       const buildSpawn = (request) => {
         const root = request.cwd;
-        const promptPath = path.join(root, ".hitchhiker", "prompts", request.promptId + ".md");
-        let prompt = "";
-        try { prompt = readFileSync(promptPath, "utf8"); } catch { prompt = ""; }
-        const files = /^Files:\\s*(.+)$/m.exec(prompt)?.[1] ?? "";
-        for (const part of files.split(",")) {
-          const rel = part.trim();
-          if (rel === "" || rel.toLowerCase() === "none") continue;
-          const abs = path.join(root, rel);
-          mkdirSync(path.dirname(abs), { recursive: true });
-          if (!existsSync(abs)) writeFileSync(abs, "Built file.\\n");
-        }
-        mkdirSync(path.join(root, "dist"), { recursive: true });
         mkdirSync(path.join(root, ".hitchhiker", "assets", "generated"), { recursive: true });
         writeFileSync(path.join(root, ".hitchhiker", "assets", "generated", "hero-film.mp4"), "generated-film");
-        writeFileSync(path.join(root, "dist", "site.css"), "body{font-family:Inter,sans-serif;background:#fff;color:#17191c} header{padding:16px}");
-        let variant = "statement";
+        let step = null;
         try {
-          const ranking = JSON.parse(readFileSync(path.join(root, ".hitchhiker", "design", "variants.json"), "utf8"));
-          const rows = Array.isArray(ranking) ? ranking : ranking.variants ?? ranking.rows ?? [];
-          const hero = rows.find((row) => row.section === "hero" && (row.page === "home" || row.page === "Home" || row.page === undefined));
-          if (hero && typeof hero.variant === "string" && hero.variant !== "") variant = hero.variant;
+          const plan = JSON.parse(readFileSync(path.join(root, ".hitchhiker", "chat-build-plan.json"), "utf8"));
+          step = (plan.steps ?? []).find((row) => row.id === request.promptId) ?? null;
         } catch {}
-        const hero = "<section id=\\"hero\\" data-section=\\"hero\\" data-variant=\\"" + variant + "\\" class=\\"hh-hero hh-hero--" + variant + "\\"><div data-slot=\\"media\\" style=\\"height:100vh;width:100%\\"></div><h1 data-slot=\\"title\\">Find farmland</h1><p data-slot=\\"body\\">Browse farms and contact a seller.</p></section>";
-        writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings for farmers and expats.\\"><link rel=\\"stylesheet\\" href=\\"site.css\\"></head><body><header><strong>Finca Directa</strong></header><main>" + hero + "<section id=\\"listings\\"><h2>Open farms</h2><p>Listings stay on this site.</p></section></main></body></html>");
-        request.onOutput?.('{"type":"end","stopReason":"end_turn"}\\n');
-        return { pid: 4242, done: Promise.resolve({ code: 0, stdout: '{"type":"end","stopReason":"end_turn"}\\n', stderr: "", errorCode: null }) };
+        const files = (step?.files ?? []).map((rel) => ({ path: rel, content: chatFile(root, rel) }));
+        const stdout = JSON.stringify({ files });
+        request.onOutput?.(stdout + "\\n");
+        return { pid: 4242, done: Promise.resolve({ code: 0, stdout, stderr: "", errorCode: null }) };
       };
   `;
 }
@@ -473,6 +477,19 @@ function childSource(signedOut: boolean): string {
       const specifier = process.env.HH_E2E_SERVER;
       const projectDir = process.env.HH_E2E_PROJECT;
       const loaded = await import(specifier);
+      const engine = await import(process.env.HH_E2E_ENGINE);
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+      let photo = 0;
+      const savePhoto = () => {
+        photo += 1;
+        const dest = path.join(projectDir, ".hitchhiker", "assets", "cli-out");
+        mkdirSync(dest, { recursive: true });
+        writeFileSync(path.join(dest, photo + ".png"), png);
+      };
+      engine.setChatImagineProvider(projectDir, {
+        async generateImage() { savePhoto(); return [{}]; },
+        async editImage() { savePhoto(); return { images: [{}] }; },
+      });
       const guideThink = async (req) => {
         if (req.task === "pushback-judge") {
           return { value: { vague: false, quote: "", sharperChoice: "" }, raw: "{}", durationMs: 0, cassette: "hit" };
@@ -508,6 +525,19 @@ function childSource(signedOut: boolean): string {
       }
       return { value: { message: "What is the site for, and who is it for?", explanationLevel: "beginner", joke: false }, raw: "{}", durationMs: 0, cassette: "hit" };
     };
+    const engine = await import(process.env.HH_E2E_ENGINE);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    let photo = 0;
+    const savePhoto = () => {
+      photo += 1;
+      const dest = path.join(process.env.HH_E2E_PROJECT, ".hitchhiker", "assets", "cli-out");
+      mkdirSync(dest, { recursive: true });
+      writeFileSync(path.join(dest, photo + ".png"), png);
+    };
+    engine.setChatImagineProvider(process.env.HH_E2E_PROJECT, {
+      async generateImage() { savePhoto(); return [{}]; },
+      async editImage() { savePhoto(); return { images: [{}] }; },
+    });
     const handle = await server.startServer({
       projectDir: process.env.HH_E2E_PROJECT,
       open: false,

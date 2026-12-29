@@ -22,6 +22,7 @@ import {
   readyForBuild,
   readSiteBrief,
   saveDirectionDeal,
+  syncChatFonts,
   savedLogoFile,
   writeDesignLock,
   tasteSummary,
@@ -46,6 +47,7 @@ export async function prepareFlowBuild(projectDir: string): Promise<void> {
   const chatReady = readyForBuild(flow);
   if (!chatReady) ensureDirection(projectDir);
   approveStages(projectDir, markdown);
+  syncChatFonts(projectDir);
   approveWaitingComps(projectDir);
   if (chatReady) return;
   const gate = designReadyForBuild(projectDir, markdown);
@@ -87,6 +89,7 @@ function approveStages(projectDir: string, brief: string): void {
   advanceDesignStages(projectDir, { brief });
   advanceDesignStages(projectDir, { brief, approval: { stage: "style-guide", text: words } });
   lockApprovedStyleGuide(projectDir);
+  syncChatFonts(projectDir);
   advanceDesignStages(projectDir, { brief, approval: { stage: "direction", text: words } });
   advanceDesignStages(projectDir, { brief, approval: { stage: "prebuild", text: words }, acknowledge: true });
 }

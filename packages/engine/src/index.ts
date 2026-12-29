@@ -721,6 +721,7 @@ export {
   planChatSiteBuild,
   prepareChatSiteBuild,
   noteChatPhotoProgress,
+  syncChatFonts,
   readChatBuildPlan,
   readChatBuildProgress,
 } from "./guide/chat-site-build.ts";

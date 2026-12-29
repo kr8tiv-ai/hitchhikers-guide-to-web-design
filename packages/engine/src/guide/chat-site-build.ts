@@ -11,12 +11,14 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import path from "node:path";
 import { chatSectionPhotoRels, chatSectionVideoRel } from "./chat-section-media.ts";
 import { contrastRatio } from "../brand/kit-from-interview.ts";
+import { syncResolvedFamilies } from "../brand/directions.ts";
 import { TYPE_LIBRARY } from "../brand/type-library.ts";
 import { packagedPackage } from "../packaged-dir.ts";
 import { writeDesignExports } from "../spec/design-export.ts";
 import { readDesignLock, writeDesignLock } from "../spec/design-lock.ts";
-import { lintDesignMd } from "../spec/design-md-lint.ts";
+import { designTokenTree, lintDesignMd } from "../spec/design-md-lint.ts";
 import { writeChosenSitemap } from "../spec/design-stages.ts";
+import { writeVisualConstitution } from "../spec/visual-constitution.ts";
 import { planFromBrief, type BriefAnswer } from "../spec/brief-plan.ts";
 import { transitionClipRel } from "../spec/section-design-flow.ts";
 import {
@@ -96,8 +98,6 @@ const SKIP_BRIEF = [
   /^the difference is still the slogan\.?$/i,
   /^the field is not stated yet\.?$/i,
 ];
-const DISPLAY_FALLBACK = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
-const BODY_FALLBACK = '"Avenir Next", "Segoe UI", sans-serif';
 const FORBIDDEN_WRITE = [
   "DESIGN.md",
   "VISUAL-CONSTITUTION.md",
@@ -281,8 +281,9 @@ export function chatContinuationText(projectDir: string, promptId: string, files
 /** Rewrite token files after the brand kit so a dealt direction cannot rename the chosen fonts. */
 export function writeChatDesignTokens(projectDir: string): ChatPalette {
   const inputs = compileApprovedBuildInputs(projectDir);
-  const display = inputs.font.display.trim() || "Fraunces";
-  const body = inputs.font.body.trim() || "Source Sans 3";
+  const chosen = chosenFamilies(projectDir, inputs);
+  const display = chosen.display;
+  const body = chosen.body;
   const palette = sampleChatPalette(projectDir, inputs);
   mkdirSync(path.join(projectDir, "src", "styles"), { recursive: true });
   mkdirSync(path.join(projectDir, ".hitchhiker", "brand"), { recursive: true });
@@ -787,6 +788,17 @@ function writeRequirements(
   writeFileSync(path.join(projectDir, "src", "data", "requirements.ts"), `export const requirements = ${JSON.stringify(ids, null, 2)} as const;\n`, "utf8");
 }
 
+/** Rewrite fonts.css after DESIGN.md exists so the pre-build drift check sees the same families. */
+export function syncChatFonts(projectDir: string): void {
+  const inputs = compileApprovedBuildInputs(projectDir);
+  const chosen = chosenFamilies(projectDir, inputs);
+  if (inputs.font.display.trim() !== "" && inputs.font.body.trim() !== "") {
+    syncDesignFamilies(projectDir, chosen.display, chosen.body);
+  }
+  mkdirSync(path.join(projectDir, "src", "styles"), { recursive: true });
+  writeFonts(projectDir, chosen.display, chosen.body);
+}
+
 function writeFonts(projectDir: string, display: string, body: string): void {
   const imports = uniqueFiles([stylesheetFor(display), stylesheetFor(body)])
     .map((href) => `@import url("${href}");`)
@@ -794,8 +806,8 @@ function writeFonts(projectDir: string, display: string, body: string): void {
   const css = `${imports}
 
 :root {
-  --font-display: "${display}", ${DISPLAY_FALLBACK};
-  --font-body: "${body}", ${BODY_FALLBACK};
+  --font-display: "${display}";
+  --font-body: "${body}";
 }
 
 html, body {
@@ -811,8 +823,8 @@ h1, h2, h3, .display {
 
 function writeTokensCss(projectDir: string, display: string, body: string, palette: ChatPalette): void {
   const css = `:root {
-  --font-display: "${display}", ${DISPLAY_FALLBACK};
-  --font-body: "${body}", ${BODY_FALLBACK};
+  --font-display: "${display}";
+  --font-body: "${body}";
   --color-paper: ${palette.paper};
   --color-ink: ${palette.ink};
   --color-accent: ${palette.accent};
@@ -1428,6 +1440,64 @@ function writeAllowed(rel: string, allowed: Set<string>, kind: ChatBuildStep["ki
   if (kind === "shell" && rel.startsWith("src/pages/") && rel !== "src/pages/index.astro") return true;
   if (kind === "motion" && (rel === "src/scripts/motion.ts" || rel === "src/styles/motion.css")) return true;
   return false;
+}
+
+/** Pairing wins. Otherwise the families already named in DESIGN.md. */
+function chosenFamilies(projectDir: string, inputs: ApprovedBuildInputs): { display: string; body: string } {
+  const pairedDisplay = inputs.font.display.trim();
+  const pairedBody = inputs.font.body.trim();
+  if (pairedDisplay !== "" && pairedBody !== "") return { display: pairedDisplay, body: pairedBody };
+  const designed = designFamilies(projectDir);
+  return {
+    display: designed.display || "Fraunces",
+    body: designed.body || "Source Sans 3",
+  };
+}
+
+function designFamilies(projectDir: string): { display: string; body: string } {
+  const file = path.join(projectDir, "DESIGN.md");
+  if (!existsSync(file)) return { display: "", body: "" };
+  try {
+    const root = designTokenTree(readFileSync(file, "utf8"));
+    const typography = root.typography;
+    if (typeof typography !== "object" || typography === null) return { display: "", body: "" };
+    return {
+      display: familyOf(typography, "display"),
+      body: familyOf(typography, "body"),
+    };
+  } catch {
+    return { display: "", body: "" };
+  }
+}
+
+function familyOf(typography: object, role: string): string {
+  const node = (typography as Record<string, unknown>)[role];
+  if (typeof node !== "object" || node === null) return "";
+  const family = (node as { fontFamily?: unknown }).fontFamily;
+  return typeof family === "string" ? family.trim() : "";
+}
+
+/** Keep DESIGN.md, tokens, the constitution, and BRAND.md on the pairing the owner chose. */
+function syncDesignFamilies(projectDir: string, display: string, body: string): void {
+  const file = path.join(projectDir, "DESIGN.md");
+  if (!existsSync(file)) return;
+  const current = designFamilies(projectDir);
+  if (current.display === display && current.body === body) return;
+  let markdown = readFileSync(file, "utf8");
+  markdown = replaceRoleFamily(markdown, "display", display);
+  markdown = replaceRoleFamily(markdown, "body", body);
+  const families = display === body ? display : `${display} and ${body}`;
+  markdown = markdown.replace(/^([ \t]*Families:\s*).+$/m, `$1${families}.`);
+  writeFileSync(file, markdown, "utf8");
+  writeDesignExports(projectDir, markdown);
+  writeVisualConstitution(projectDir);
+  syncResolvedFamilies(projectDir, display, body);
+}
+
+function replaceRoleFamily(markdown: string, role: "display" | "body", family: string): string {
+  const safe = family.replace(/"/g, "");
+  const pattern = new RegExp(`(^  ${role}:\\n(?:    .+\\n)*?    fontFamily:\\s*).+$`, "m");
+  return markdown.replace(pattern, `$1"${safe}"`);
 }
 
 function stylesheetFor(family: string): string {

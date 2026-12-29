@@ -36,6 +36,7 @@ import {
   type BuildSpawn,
 } from "../src/index.ts";
 import { contrastRatio } from "../src/brand/kit-from-interview.ts";
+import { designDriftFindings } from "../src/spec/design-drift.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const PNG = Buffer.from(
@@ -375,7 +376,7 @@ test("chat runner passes post-step checks when fonts are stacks and skips legacy
   try {
     await prepareSiteBuild(dir, BRIEF);
     const fonts = readFileSync(path.join(dir, "src", "styles", "fonts.css"), "utf8");
-    assert.match(fonts, /"Boska", "Iowan Old Style"/);
+    assert.match(fonts, /--font-display: "Boska";/);
     await ensureSiteBuild(dir);
     await siteBuildSettled(dir);
     const queue = await loadQueue(dir);
@@ -445,6 +446,37 @@ test("a dead chat build is marked failed so the desk can offer the build again",
     assert.equal(run?.status, "failed");
     assert.match(run?.reason ?? "", /stopped before it finished/);
     assert.match(readFlowBuildJob(dir)?.error ?? "", /stopped before it finished/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("chat fonts follow DESIGN.md when no pairing was saved", async () => {
+  const dir = project();
+  try {
+    rmSync(path.join(dir, ".hitchhiker", "brand", "font-pairing.json"), { force: true });
+    writeFileSync(
+      path.join(dir, "DESIGN.md"),
+      `---
+typography:
+  display:
+    fontFamily: "General Sans"
+  body:
+    fontFamily: "General Sans"
+---
+
+## Typography
+
+Families: General Sans.
+`,
+    );
+    await prepareSiteBuild(dir, BRIEF);
+    const fonts = readFileSync(path.join(dir, "src", "styles", "fonts.css"), "utf8");
+    assert.match(fonts, /--font-display: "General Sans";/);
+    assert.match(fonts, /--font-body: "General Sans";/);
+    assert.equal(fonts.includes("Fraunces"), false);
+    const fontFindings = designDriftFindings(dir).filter((finding) => finding.includes("fonts.css"));
+    assert.deepEqual(fontFindings, []);
   } finally {
     removeTempDir(dir);
   }
@@ -682,7 +714,13 @@ test("opening notes stay on opening and a chosen background skips generation", a
 test("a Q-22 video becomes the section background with a poster still", async () => {
   const dir = project();
   mkdirSync(path.join(dir, ".hitchhiker", "uploads", "Q-22"), { recursive: true });
-  cpSync("/tmp/section-bg.mp4", path.join(dir, ".hitchhiker", "uploads", "Q-22", "opening.mp4"));
+  const source = path.join(dir, "opening-source.mp4");
+  if (existsSync("/tmp/section-bg.mp4")) cpSync("/tmp/section-bg.mp4", source);
+  else {
+    const made = spawnSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "color=c=black:s=32x32:d=1", "-pix_fmt", "yuv420p", source], { encoding: "utf8" });
+    assert.equal(made.status, 0, made.stderr);
+  }
+  cpSync(source, path.join(dir, ".hitchhiker", "uploads", "Q-22", "opening.mp4"));
   try {
     await prepareSiteBuild(dir, BRIEF);
     assert.equal(existsSync(path.join(dir, "public", "sections", "opening-bg.mp4")), true);
@@ -770,7 +808,7 @@ test("desk start generates section photos before the first model step", async ()
     assert.match(joined, /Sunrise Bakery/);
     assert.match(joined, /Neighbourhood sourdough bakery/);
     assert.match(joined, /Fresh sourdough loaves/);
-    assert.match(joined, /Welcome visitors|Opening/);
+    assert.match(joined, /Welcome visitors|Opening|Warm sunrise loaves/);
     assert.match(joined, /clean photograph of the subject/);
     assert.match(joined, /same light and palette/);
     assert.match(joined, /No text, logo/);

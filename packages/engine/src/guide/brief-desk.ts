@@ -30,10 +30,11 @@ import { dropInternalCopy, repoGuidanceLines } from "./guidance.ts";
 import { advanceDesignStages, designReadyForBuild } from "../spec/design-stages.ts";
 import { approveComp, compsWaiting } from "../spec/comps.ts";
 import { PlanCoverageError } from "../spec/plan-coverage.ts";
-import { markChatSiteBuild, writeChatDesignTokens } from "./chat-site-build.ts";
+import { markChatSiteBuild, syncChatFonts, writeChatDesignTokens } from "./chat-site-build.ts";
 import { writeDesignLock } from "../spec/design-lock.ts";
 import { readFlowBuildJob, writeApprovedBuildInputs, writeFlowBuildJob } from "./approved-build-inputs.ts";
 import { readSectionFlow } from "../spec/section-design-flow.ts";
+import { readDirectionDeal } from "../brand/directions.ts";
 import {
   assertSiteBuildReady,
   BuildRunnerMissingError,
@@ -725,6 +726,11 @@ function approveChatDesignStages(projectDir: string): void {
         approval: { stage, text: "Approved from the finished chat flow." },
         acknowledge: stage === "prebuild",
       });
+      if (stage === "style-guide") {
+        const picked = readDirectionDeal(projectDir)?.pickedId ?? "";
+        if (picked !== "" && existsSync(path.join(projectDir, "DESIGN.md"))) writeDesignLock(projectDir, picked);
+        syncChatFonts(projectDir);
+      }
     }
     approveChatSketches(projectDir);
     const gate = designReadyForBuild(projectDir, brief);

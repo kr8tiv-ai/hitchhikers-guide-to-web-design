@@ -2,7 +2,7 @@
   display: grid;
   gap: 16px;
   font-family: Inter, "Segoe UI", sans-serif;
-  color: #17191c;
+  color: var(--color-ink);
 }
 
 .hh-motion-grid {
