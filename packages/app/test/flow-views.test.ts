@@ -55,10 +55,10 @@ test("the ready section view keeps the chosen designs and one Build action", asy
       ],
       designing: true,
       index: 1,
-      options: [{ id: "footer-1-a", letter: "A", title: "A · Full-screen picture", caption: "Links", imageRel: "footer-1-a.svg" }],
+      options: [{ id: "footer-1-a", letter: "A", title: "A · Full-screen picture", caption: "Links", imageRel: "footer-1-a.svg", prompt: "", status: "ready" }],
       picks: [
-        { sectionId: "opening", optionId: "opening-1-a", title: "Opening A" },
-        { sectionId: "footer", optionId: "footer-1-a", title: "Footer A" },
+        { sectionId: "opening", optionId: "opening-1-a", title: "Opening A", look: "Full-screen welcome" },
+        { sectionId: "footer", optionId: "footer-1-a", title: "Footer A", look: "Quiet links" },
       ],
       seams: [{ from: "opening", to: "footer", transition: "gentle-fade" }],
       awaitingTransition: false,
@@ -66,11 +66,66 @@ test("the ready section view keeps the chosen designs and one Build action", asy
       built: false,
       stale: [],
       changeNote: "",
+      generation: 1,
+      chosenTransition: "gentle-fade",
+      imagineError: "",
+      transitionNote: "",
+      changeNoteSection: "",
+      transitionError: "",
     },
     "Finca Directa",
   );
   assert.match(html, /data-phase="ready"/);
   assert.equal((html.match(/Build the site/g) ?? []).length, 1);
-  assert.match(html, /Opening A/);
-  assert.match(html, /Footer A/);
+  assert.match(html, /Full-screen welcome/);
+  assert.match(html, /Quiet links/);
+});
+
+test("the transition view shows both neighbouring designs and a retry when Imagine fails", async () => {
+  const { renderSectionView } = await import("../src/flow/views.ts");
+  const html = renderSectionView(
+    {
+      sections: [
+        { id: "opening", title: "Opening", purpose: "Welcome", included: true },
+        { id: "footer", title: "Footer", purpose: "Links", included: true },
+      ],
+      designing: true,
+      index: 0,
+      options: [],
+      picks: [
+        { sectionId: "opening", optionId: "opening-1-a", title: "Opening A", look: "Full-screen welcome" },
+        { sectionId: "footer", optionId: "footer-1-a", title: "Footer A", look: "Quiet links" },
+      ],
+      seams: [],
+      awaitingTransition: true,
+      useEverywhere: null,
+      built: false,
+      stale: [],
+      changeNote: "",
+      generation: 1,
+      chosenTransition: null,
+      imagineError: "",
+      transitionNote: "",
+      changeNoteSection: "",
+      transitionError: "Imagine could not draw the transition.",
+    },
+    "Finca Directa",
+  );
+  assert.match(html, /data-phase="transition"/);
+  assert.match(html, /opening-1-a\.png/);
+  assert.match(html, /footer-1-a\.png/);
+  assert.match(html, /Full-screen welcome/);
+  assert.match(html, /Quiet links/);
+  assert.match(html, /Imagine could not draw the transition\./);
+  assert.match(html, /transition-retry/);
+  assert.match(html, /Retry/);
+  assert.match(html, /Use this transition everywhere/);
+});
+
+test("the motion step asks how the site should move", async () => {
+  const { renderMotionVideoStep } = await import("../src/flow/views.ts");
+  const html = renderMotionVideoStep("motion");
+  assert.match(html, /How should the site move\?/);
+  assert.match(html, /Gentle fade/);
+  assert.match(html, /data-phase="motion"/);
 });

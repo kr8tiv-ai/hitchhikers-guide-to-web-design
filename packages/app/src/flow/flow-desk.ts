@@ -16,6 +16,7 @@ import {
   beginSectionDesign,
   canStartPhase,
   chooseTransition,
+  clearTransitionError,
   compileApprovedBuildInputs,
   continueTailored,
   dealTailored,
@@ -34,6 +35,7 @@ import {
   readApprovedPreview,
   readBriefDesk,
   readBuildRun,
+  readChatBuildProgress,
   readFlow,
   readFlowBuildJob,
   readLogoIdeas,
@@ -73,10 +75,14 @@ import {
   writeFlowBuildJob,
   writeTaste,
   writeTailored,
+  MOTION_STYLES,
+  VIDEO_CHOICES,
   type FlowPhase,
   type GalleryEntry,
+  type MotionStyle,
   type SectionTransitionId,
   type TasteChoice,
+  type VideoChoice,
 } from "@hitchhiker/engine";
 import { packagedPackage } from "@hitchhiker/engine";
 import { bindGuidedSampleBuild, isGuidedSampleProject, writeGuidedSampleSite } from "../guided-sample.ts";
@@ -84,7 +90,7 @@ import { parseMultipartForm } from "../server/uploads.ts";
 import { galleryPreviewFile } from "./preview-file.ts";
 import { awaitFlowImagine, flowImaginePending, scheduleFlowImagine } from "./flow-imagine.ts";
 import { prepareFlowBuild } from "./flow-build.ts";
-import { renderLocked, renderLogoView, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
+import { renderLocked, renderLogoView, renderMotionVideoStep, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
 
 const FORM_LIMIT = 8 * 1024 * 1024;
 
@@ -119,9 +125,10 @@ export function chatFlowPanel(projectDir: string): { step: number; part: string;
   }
   const html = openSections(projectDir);
   const building = html.includes('data-build="running"') || html.includes("data-build-progress");
+  const motion = html.includes('data-phase="motion"') || html.includes('data-phase="video"') || html.includes('data-phase="opening"');
   return {
     step: building ? 6 : 5,
-    part: building ? "Part 6 of 6. Build" : "Part 5 of 6. Sections",
+    part: building ? "Part 6 of 6. Build" : motion ? "Part 5 of 6. Motion and video" : "Part 5 of 6. Sections",
     html,
     gallery: false,
     imagine: html.includes('data-imagine="pending"') || html.includes('data-build="running"'),
@@ -195,7 +202,12 @@ export function openSections(projectDir: string): string {
     job?.error ||
     (run?.status === "failed" ? run.reason : "") ||
     (started && brief.error !== "" && !siteOutputReady(projectDir) ? brief.error : "");
-  const line = buildProgressLine(run, brief.buildStarted, error, siteOutputReady(projectDir));
+  const siteReady = siteOutputReady(projectDir);
+  const motion = readyForBuild(state) && !siteReady && error === "" && !buildInFlight(job, run, brief.buildStarted) ? missingMotionStep(projectDir) : "";
+  if (motion !== "") {
+    return withFlowNotice(projectDir, renderMotionVideoStep(motion));
+  }
+  const line = chatBuildLine(projectDir, run, brief.buildStarted, error, siteReady);
   const transitionPending = state.awaitingTransition && videoWanted(answers) && flowImaginePending(projectDir);
   return withFlowNotice(
     projectDir,
@@ -205,11 +217,81 @@ export function openSections(projectDir: string): string {
       error,
       run?.promptId || (job?.jobId && job.jobId !== "build" ? job.jobId : ""),
       line,
-      siteOutputReady(projectDir),
+      siteReady,
       projectDir,
       transitionPending,
       siteNeedsRebuild(projectDir).needed,
     ),
+  );
+}
+
+function chatBuildLine(
+  projectDir: string,
+  run: ReturnType<typeof readBuildRun>,
+  buildStarted: boolean,
+  error: string,
+  siteReady: boolean,
+): string {
+  if (siteReady || error !== "") return "";
+  const progress = readChatBuildProgress(projectDir);
+  if (progress !== null && progress.line.trim() !== "") return progress.line;
+  return buildProgressLine(run, buildStarted, error, siteReady);
+}
+
+function buildInFlight(
+  job: ReturnType<typeof readFlowBuildJob>,
+  run: ReturnType<typeof readBuildRun>,
+  buildStarted: boolean,
+): boolean {
+  if (job !== null && job.jobId !== "" && job.error === "") return true;
+  if (run !== null && run.status !== "failed") return true;
+  return buildStarted;
+}
+
+function isMotionStyle(value: string): value is MotionStyle {
+  return (MOTION_STYLES as readonly string[]).includes(value);
+}
+
+function isVideoChoice(value: string): value is VideoChoice {
+  return (VIDEO_CHOICES as readonly string[]).includes(value);
+}
+
+function missingMotionStep(projectDir: string): "motion" | "video" | "opening" | "" {
+  const answers = loadFacts(projectDir).answers;
+  const text = (id: string): string => answers.find((answer) => answer.id === id)?.value.trim() ?? "";
+  if (text("Q-21") === "") return "motion";
+  const video = text("Q-22");
+  if (video === "") return "video";
+  if (/photos only|no video/i.test(video)) return "";
+  if (/grok imagine|upload my own|video/i.test(video) && text("Q-22a") === "") return "opening";
+  return "";
+}
+
+function saveInterviewAnswer(projectDir: string, id: string, value: string): void {
+  const file = path.join(projectDir, ".hitchhiker", "interview.json");
+  mkdirSync(path.dirname(file), { recursive: true });
+  let parsed: unknown = { version: 1, cursor: 0, pushedIds: [], answers: [] };
+  if (existsSync(file)) {
+    try {
+      parsed = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      parsed = { version: 1, cursor: 0, pushedIds: [], answers: [] };
+    }
+  }
+  const row = { id, status: "ANSWERED", value };
+  if (Array.isArray(parsed)) {
+    const next = parsed.filter((item) => !(typeof item === "object" && item !== null && (item as { id?: unknown }).id === id));
+    next.push(row);
+    writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+    return;
+  }
+  const record = typeof parsed === "object" && parsed !== null ? (parsed as { answers?: unknown; version?: unknown; cursor?: unknown; pushedIds?: unknown }) : {};
+  const answers = Array.isArray(record.answers) ? record.answers.filter((item) => !(typeof item === "object" && item !== null && (item as { id?: unknown }).id === id)) : [];
+  answers.push(row);
+  writeFileSync(
+    file,
+    `${JSON.stringify({ version: 1, cursor: typeof record.cursor === "number" ? record.cursor : answers.length, pushedIds: Array.isArray(record.pushedIds) ? record.pushedIds : [], answers }, null, 2)}\n`,
+    "utf8",
   );
 }
 
@@ -429,6 +511,18 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
   } else if (form.action === "retry") {
     retrySectionImagine(projectDir);
     scheduleFlowImagine(projectDir);
+  } else if (form.action === "transition-retry") {
+    clearTransitionError(projectDir);
+    scheduleFlowImagine(projectDir);
+  } else if (form.action === "motion") {
+    if (!isMotionStyle(form.value)) throw new Error("Pick how the site should move.");
+    saveInterviewAnswer(projectDir, "Q-21", `${form.value}.`);
+  } else if (form.action === "video") {
+    if (!isVideoChoice(form.value)) throw new Error("Pick where video should come from.");
+    saveInterviewAnswer(projectDir, "Q-22", form.value);
+  } else if (form.action === "opening") {
+    if (form.note.trim() === "") throw new Error("Write what the opening video should show.");
+    saveInterviewAnswer(projectDir, "Q-22a", form.note.trim());
   } else if (form.action === "change" || form.action === "edit") {
     if (form.note.trim() === "") throw new Error("Write what should change before editing the design.");
     askSectionChange(projectDir, form.note, designContext(projectDir, name), form.action === "edit" ? form.value : "");
@@ -457,6 +551,8 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
     scheduleFlowImagine(projectDir);
   } else if (form.action === "build") {
+    const missing = missingMotionStep(projectDir);
+    if (missing !== "") throw new Error("Choose motion and video before building the site.");
     try {
       const dist = path.join(projectDir, "dist");
       if (existsSync(dist) && !statSync(dist).isDirectory()) {

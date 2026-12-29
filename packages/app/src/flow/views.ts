@@ -6,7 +6,10 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import {
+  MOTION_COPY,
+  MOTION_STYLES,
   SECTION_TRANSITIONS,
+  VIDEO_CHOICES,
   assumedLabel,
   clickToEditHint,
   currentTasteRound,
@@ -255,13 +258,12 @@ export function renderSectionView(
     const from = included[state.index];
     const to = included[state.index + 1];
     const fromPick = state.picks.find((pick) => pick.sectionId === from?.id);
-    const fromOption = state.options.find((option) => option.id === fromPick?.optionId);
-    const fromImage =
-      fromOption?.imageRel !== undefined && fromOption.imageRel !== ""
-        ? `/section-design/${escapeHtml(pathName(fromOption.imageRel))}`
-        : fromPick === undefined
-          ? ""
-          : `/section-design/${escapeHtml(fromPick.optionId)}.png`;
+    const toPick = state.picks.find((pick) => pick.sectionId === to?.id);
+    const fromImage = pickImage(state, from?.id ?? "");
+    const toImage = pickImage(state, to?.id ?? "");
+    const fromLook = (fromPick?.look ?? "").trim() || fromPick?.title || from?.title || "This section";
+    const toLook = (toPick?.look ?? "").trim() || toPick?.title || to?.title || "Next section";
+    const pairTotal = Math.max(included.length - 1, 1);
     const buttons = SECTION_TRANSITIONS.map((item) => {
       const clipRel =
         from !== undefined && to !== undefined ? `.hitchhiker/section-design/transition-${from.id}-${to.id}-${item.id}.mp4` : "";
@@ -272,9 +274,9 @@ export function renderSectionView(
           ? `<video class="hh-transition__clip" src="${escapeHtml(clip)}" muted loop playsinline autoplay></video>`
           : transitionPending
             ? `<p class="hh-loading" data-transition-loading>Making this transition preview.</p>`
-            : `<div class="hh-transition__stage hh-transition__stage--${escapeHtml(item.id)}" data-from="${escapeHtml(fromPick?.optionId ?? "")}">
+            : `<div class="hh-transition__stage hh-transition__stage--${escapeHtml(item.id)}" data-from="${escapeHtml(fromPick?.optionId ?? "")}" data-to="${escapeHtml(toPick?.optionId ?? "")}">
     ${fromImage === "" ? "" : `<img class="hh-transition__from" src="${fromImage}" alt="${escapeHtml(from?.title ?? "This section")}" />`}
-    <span class="hh-transition__to">${escapeHtml(to?.title ?? "Next section")}</span>
+    ${toImage === "" ? "" : `<img class="hh-transition__to-image" src="${toImage}" alt="${escapeHtml(to?.title ?? "Next section")}" />`}
   </div>`;
       return `<article class="hh-transition" data-transition="${escapeHtml(item.id)}">
   ${preview}
@@ -286,10 +288,26 @@ export function renderSectionView(
   </div>
 </article>`;
     }).join("\n");
+    const transitionError =
+      state.transitionError.trim() === ""
+        ? ""
+        : `<p class="hh-error" data-transition-error>${escapeHtml(state.transitionError)}</p>
+  ${flowButton("sections", "transition-retry", "Retry", "hh-btn hh-btn--primary")}`;
     return `<section id="hh-sections" data-phase="transition" data-imagine="${transitionPending ? "pending" : "ready"}">
-  <p class="hh-kicker">Between sections</p>
-  <h1 class="hh-headline">How should the page move from ${escapeHtml(progress.title)} to the next section?</h1>
+  <p class="hh-kicker">Between sections · ${state.index + 1} of ${pairTotal}</p>
+  <h1 class="hh-headline">How should the page move from ${escapeHtml(from?.title ?? progress.title)} to ${escapeHtml(to?.title ?? "the next section")}?</h1>
   <p>Pick a transition. Each preview moves the way that choice will move.</p>
+  <div class="hh-transition-pair">
+    <figure>
+      ${fromImage === "" ? "" : `<img src="${fromImage}" alt="${escapeHtml(from?.title ?? "This section")}" />`}
+      <figcaption><strong>${escapeHtml(from?.title ?? "This section")}</strong><span>${escapeHtml(fromLook)}</span></figcaption>
+    </figure>
+    <figure>
+      ${toImage === "" ? "" : `<img src="${toImage}" alt="${escapeHtml(to?.title ?? "Next section")}" />`}
+      <figcaption><strong>${escapeHtml(to?.title ?? "Next section")}</strong><span>${escapeHtml(toLook)}</span></figcaption>
+    </figure>
+  </div>
+  ${transitionError}
   ${transitionPending ? `<p class="hh-loading" data-imagine-loading>Drawing the transition previews with Grok Imagine.</p>` : ""}
   <form method="post" action="/flow/sections" class="hh-flow-form">
     <input type="hidden" name="csrf" value="{{csrf}}" />
@@ -309,9 +327,10 @@ export function renderSectionView(
         const option = state.options.find((item) => item.id === pick.optionId);
         const imageRel = option?.imageRel !== undefined && option.imageRel !== "" ? option.imageRel : `${pick.optionId}.png`;
         const sectionName = section?.title ?? pick.sectionId;
+        const look = (pick.look ?? "").trim() || pick.title;
         return `<figure class="hh-picked__card" data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">
   <img src="/section-design/${escapeHtml(pathName(imageRel))}" alt="${escapeHtml(sectionName)}" />
-  <figcaption><strong>${escapeHtml(sectionName)}</strong><span>${escapeHtml(pick.title)}</span></figcaption>
+  <figcaption><strong>${escapeHtml(sectionName)}</strong><span>${escapeHtml(look)}</span></figcaption>
 </figure>`;
       })
       .join("");
@@ -367,10 +386,16 @@ export function renderSectionView(
     })
     .join("\n");
   const error = state.imagineError === "" ? "" : `<p class="hh-error">${escapeHtml(state.imagineError)}</p>`;
+  const currentId = state.sections.filter((section) => section.included)[state.index]?.id ?? "";
+  const changeNote =
+    state.changeNoteSection === currentId && state.changeNote.trim() !== ""
+      ? `<p data-change-note>${escapeHtml(state.changeNote)}</p>`
+      : "";
   return `<section id="hh-sections" data-phase="design" data-imagine="${pending ? "pending" : "ready"}">
   <p class="hh-kicker">Section ${progress.current} of ${progress.total} · ${escapeHtml(progress.title)}</p>
   <h1 class="hh-headline">Here are four designs for your ${escapeHtml(progress.title.toLowerCase())} section.</h1>
   <p>Each one uses your logo, your taste and your photos. Pick one, or ask for changes.</p>
+  ${changeNote}
   ${pending ? `<p class="hh-loading" data-imagine-loading>Drawing these designs with Grok Imagine.</p>` : ""}
   ${error}
   ${failed && !pending ? flowButton("sections", "retry", "Retry", "hh-btn hh-btn--primary") : ""}
@@ -381,6 +406,58 @@ export function renderSectionView(
     ${flowButton("sections", "back", "Go back")}
   </div>
   <p class="hh-muted">${escapeHtml(brandName)}</p>
+</section>`;
+}
+
+export function renderMotionVideoStep(step: "motion" | "video" | "opening"): string {
+  if (step === "motion") {
+    const tiles = MOTION_STYLES.map((style) => {
+      const copy = MOTION_COPY[style];
+      return `<form method="post" action="/flow/sections" class="hh-flow-form">
+  <input type="hidden" name="csrf" value="{{csrf}}" />
+  <input type="hidden" name="from" value="{{from}}" />
+  <input type="hidden" name="action" value="motion" />
+  <input type="hidden" name="value" value="${escapeHtml(style)}" />
+  <button type="submit" class="hh-motion-tile" data-motion-style="${escapeHtml(style)}">
+    <span class="hh-motion-tile__preview" data-motion-preview="${escapeHtml(style)}"></span>
+    <span class="hh-motion-tile__title">${escapeHtml(copy.title)}</span>
+    <span class="hh-motion-tile__detail">${escapeHtml(copy.detail)}</span>
+  </button>
+</form>`;
+    }).join("\n");
+    return `<section id="hh-sections" class="hh-motion-video" data-phase="motion" data-motion-video>
+  <p class="hh-kicker">Part 5 of 6 · Motion and video</p>
+  <h1 class="hh-headline">How should the site move?</h1>
+  <p>Each button plays a short preview. Pick one.</p>
+  <div class="hh-motion-grid">${tiles}</div>
+</section>`;
+  }
+  if (step === "video") {
+    const chips = VIDEO_CHOICES.map(
+      (choice) => `<form method="post" action="/flow/sections" class="hh-flow-form">
+  <input type="hidden" name="csrf" value="{{csrf}}" />
+  <input type="hidden" name="from" value="{{from}}" />
+  <input type="hidden" name="action" value="video" />
+  <input type="hidden" name="value" value="${escapeHtml(choice)}" />
+  <button type="submit" class="hh-video-chip">${escapeHtml(choice)}</button>
+</form>`,
+    ).join("\n");
+    return `<section id="hh-sections" class="hh-motion-video" data-phase="video" data-motion-video>
+  <p class="hh-kicker">Part 5 of 6 · Motion and video</p>
+  <h1 class="hh-headline">Where should video come from?</h1>
+  <div class="hh-video-chips">${chips}</div>
+</section>`;
+  }
+  return `<section id="hh-sections" class="hh-motion-video" data-phase="opening" data-motion-video>
+  <p class="hh-kicker">Part 5 of 6 · Motion and video</p>
+  <h1 class="hh-headline">What should the opening video show?</h1>
+  <form method="post" action="/flow/sections" class="hh-flow-form">
+    <input type="hidden" name="csrf" value="{{csrf}}" />
+    <input type="hidden" name="from" value="{{from}}" />
+    <input type="hidden" name="action" value="opening" />
+    <label class="hh-opening">What should the opening video show?<input name="note" type="text" data-opening-video /></label>
+    <button class="hh-btn hh-btn--primary" type="submit">Use these words</button>
+  </form>
 </section>`;
 }
 
@@ -442,6 +519,15 @@ function clipIsPlayable(file: string): boolean {
   } finally {
     if (fd >= 0) closeSync(fd);
   }
+}
+
+function pickImage(state: SectionFlowState, sectionId: string): string {
+  if (sectionId === "") return "";
+  const pick = state.picks.find((item) => item.sectionId === sectionId);
+  if (pick === undefined) return "";
+  const option = state.options.find((item) => item.id === pick.optionId);
+  const imageRel = option?.imageRel !== undefined && option.imageRel !== "" ? option.imageRel : `${pick.optionId}.png`;
+  return `/section-design/${escapeHtml(pathName(imageRel))}`;
 }
 
 function pathName(rel: string): string {

@@ -4295,7 +4295,7 @@ function buildSession(
     ...(savedFiles.length > 0 ? { attach: chipsFromSaved(savedFiles) } : {}),
     ...(lead !== "" ? { lead } : {}),
     ...(help !== "" ? { help } : {}),
-    ...(briefDesk !== null && !(done && projectDir !== "" && !chatSiteBuilt(projectDir))
+    ...(briefDesk !== null && !(done && questions.some((item) => item.id === "Q-01") && projectDir !== "" && !chatSiteBuilt(projectDir))
       ? { brief: { status: briefDesk.status, buildStarted: briefDesk.buildStarted, planApproved: briefDesk.planApproved } }
       : {}),
     ...(done && questions.some((item) => item.id === "Q-01")
@@ -4703,7 +4703,12 @@ function renderDeskMap(mapHtml: string, phase: string, compactLabel: string): st
 /** One plain next step while taste, gallery, logo, or sections are open. */
 function flowFooterLine(panel: { part: string; html: string }): string {
   if (panel.html.includes("Open the built site")) return "Open the built site";
-  if (panel.html.includes("data-build-progress")) return "Building the site";
+  if (panel.html.includes("data-build-progress")) {
+    const line = /data-build-progress>([^<]+)/.exec(panel.html)?.[1]?.trim() ?? "";
+    return line === "" ? "Building the site" : line;
+  }
+  if (panel.html.includes('data-phase="motion"')) return "Choose how the site moves";
+  if (panel.html.includes('data-phase="video"') || panel.html.includes('data-phase="opening"')) return "Choose where video comes from";
   if (panel.html.includes('data-phase="ready"')) return "Build the site";
   if (panel.part.includes("taste")) return "Pick the look you like";
   if (panel.part.includes("Four sites")) return "Look at the four sites";

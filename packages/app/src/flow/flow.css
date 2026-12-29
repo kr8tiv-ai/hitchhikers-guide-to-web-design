@@ -168,8 +168,24 @@
   background: #e7efe8;
 }
 
+.hh-transition-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.hh-transition-pair img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: #dfe6df;
+}
+
 .hh-transition__from,
-.hh-transition__to {
+.hh-transition__to,
+.hh-transition__to-image {
   position: absolute;
   inset: 0;
   display: grid;
@@ -177,17 +193,20 @@
   font-weight: 600;
 }
 
-img.hh-transition__from {
+img.hh-transition__from,
+img.hh-transition__to-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.hh-transition__stage--gentle-fade .hh-transition__to {
+.hh-transition__stage--gentle-fade .hh-transition__to,
+.hh-transition__stage--gentle-fade .hh-transition__to-image {
   animation: hh-fade 2.4s ease-in-out infinite;
 }
 
-.hh-transition__stage--slide-up .hh-transition__to {
+.hh-transition__stage--slide-up .hh-transition__to,
+.hh-transition__stage--slide-up .hh-transition__to-image {
   animation: hh-slide 2.4s ease-in-out infinite;
 }
 
@@ -195,7 +214,8 @@ img.hh-transition__from {
   animation: hh-zoom 2.4s ease-in-out infinite;
 }
 
-.hh-transition__stage--none .hh-transition__to {
+.hh-transition__stage--none .hh-transition__to,
+.hh-transition__stage--none .hh-transition__to-image {
   animation: hh-cut 2.4s steps(1) infinite;
 }
 
@@ -221,9 +241,12 @@ img.hh-transition__from {
 
 @media (prefers-reduced-motion: reduce) {
   .hh-transition__stage--gentle-fade .hh-transition__to,
+  .hh-transition__stage--gentle-fade .hh-transition__to-image,
   .hh-transition__stage--slide-up .hh-transition__to,
+  .hh-transition__stage--slide-up .hh-transition__to-image,
   .hh-transition__stage--slow-zoom .hh-transition__from,
-  .hh-transition__stage--none .hh-transition__to {
+  .hh-transition__stage--none .hh-transition__to,
+  .hh-transition__stage--none .hh-transition__to-image {
     animation: none;
   }
 }
@@ -252,6 +275,7 @@ img.hh-transition__from {
   .hh-logos,
   .hh-designs,
   .hh-transitions,
+  .hh-transition-pair,
   .hh-picked,
   .hh-section-row {
     grid-template-columns: minmax(0, 1fr);

@@ -106,18 +106,20 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.locator(".hh-design img")).toHaveCount(4, { timeout: 30_000 });
     await expect(page.getByText("Click any part of a design to change it.")).toBeVisible();
     await page.getByRole("button", { name: "Pick" }).first().click();
-    await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "transition");
-    await expect(page.getByRole("button", { name: "Gentle fade" })).toBeVisible();
-    await expect(page.locator(".hh-transition__stage")).toHaveCount(4);
-    await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
-    await expect(page.locator("#hh-sections[data-phase='design'], #hh-sections[data-phase='ready']")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
     for (let step = 0; step < 12; step += 1) {
       const phase = await page.locator("#hh-sections").getAttribute("data-phase");
-      if (phase === "ready") break;
+      if (phase === "transition" || phase === "ready") break;
       await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
       await expect(page.locator(".hh-design img")).toHaveCount(4, { timeout: 30_000 });
       await page.getByRole("button", { name: "Pick" }).first().click();
     }
+    await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "transition");
+    await expect(page.locator(".hh-transition-pair img")).toHaveCount(2);
+    await expect(page.getByRole("heading", { name: "Gentle fade" })).toBeVisible();
+    await expect(page.locator(".hh-transition")).toHaveCount(4);
+    await expect(page.locator(".hh-transition__clip, .hh-transition__stage")).toHaveCount(4, { timeout: 30_000 });
+    await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.reload();
