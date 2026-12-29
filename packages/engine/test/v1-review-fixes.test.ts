@@ -83,9 +83,9 @@ function designAll(dir: string, openingIndex = 0, transition: "gentle-fade" | "s
     const option = state.options[index === 0 ? openingIndex : 0];
     assert.ok(option);
     pickSectionOption(dir, option.id);
-    if (index < included.length - 1) chooseTransition(dir, transition, false);
     if (index < included.length - 1) beginSectionDesign(dir, "Finca Directa");
   }
+  if (included.length > 1) chooseTransition(dir, transition, true);
 }
 
 test("the last section pick stays ready for Build after reload", () => {
@@ -94,7 +94,7 @@ test("the last section pick stays ready for Build after reload", () => {
     designAll(dir);
     const state = readSectionFlow(dir);
     assert.equal(readyForBuild(state), true);
-    assert.ok(state.options.length > 0);
+    assert.equal(state.picks.length > 0, true);
     const again = readSectionFlow(dir);
     assert.equal(readyForBuild(again), true);
     const job = startApprovedFlowBuild(dir);
@@ -466,15 +466,13 @@ test("section concepts look like the requested section and stay labeled as wiref
     assert.equal(new Set(opening.options.map((option) => option.title)).size, 4);
     assert.match(opening.options[0]?.prompt ?? "", /Opening/);
     pickSectionOption(dir, opening.options[0]?.id ?? "");
-    chooseTransition(dir, "slide-up", true);
     let guard = 0;
-    while (!readyForBuild(readSectionFlow(dir)) && guard < 20) {
+    while (!readSectionFlow(dir).awaitingTransition && !readyForBuild(readSectionFlow(dir)) && guard < 20) {
       const state = beginSectionDesign(dir, "Finca Directa");
       if (state.options[0] !== undefined) pickSectionOption(dir, state.options[0].id);
-      const next = readSectionFlow(dir);
-      if (next.awaitingTransition) chooseTransition(dir, "slide-up", false);
       guard += 1;
     }
+    if (readSectionFlow(dir).awaitingTransition) chooseTransition(dir, "slide-up", true);
     const footer = readSectionFlow(dir).sections.find((section) => section.id === "footer");
     assert.ok(footer);
     const designedFooter = beginSectionDesign(dir, "Finca Directa");

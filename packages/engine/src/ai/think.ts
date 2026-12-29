@@ -48,6 +48,10 @@ export interface ThinkRequest<_T> {
   model?: string;
   effort?: Effort;
   maxTurns?: number;
+  /** Wall clock for this call. Gallery search uses a longer value than the default. */
+  timeoutMs?: number;
+  /** Gallery search. False retries from the catalog with no web tools. */
+  webSearch?: boolean;
 }
 
 export interface ThinkResult<T> {
@@ -238,6 +242,8 @@ function callRequest(req: ThinkRequest<unknown>, input: string): ThinkRequest<un
   if (req.model !== undefined) next.model = req.model;
   if (req.effort !== undefined) next.effort = req.effort;
   if (req.maxTurns !== undefined) next.maxTurns = req.maxTurns;
+  if (req.timeoutMs !== undefined) next.timeoutMs = req.timeoutMs;
+  if (req.webSearch !== undefined) next.webSearch = req.webSearch;
   return next;
 }
 
@@ -393,7 +399,12 @@ export async function think<T>(req: ThinkRequest<T>, deps: ThinkDeps = {}): Prom
     const scratch = path.join(projectDir, ".hitchhiker", "tmp", `think-${randomUUID()}`);
     await mkdir(scratch, { recursive: true });
     const cwd = callCwd(req.task, projectDir, scratch);
-    const timeoutMs = isInterviewTask(req.task) ? guideCallTimeoutMs(cfg.ai.timeoutMs) : cfg.ai.timeoutMs;
+    const timeoutMs =
+      req.timeoutMs !== undefined && Number.isFinite(req.timeoutMs) && req.timeoutMs > 0
+        ? req.timeoutMs
+        : isInterviewTask(req.task)
+          ? guideCallTimeoutMs(cfg.ai.timeoutMs)
+          : cfg.ai.timeoutMs;
     try {
       let firstRaw = "";
       let firstErrors: string[] = [];

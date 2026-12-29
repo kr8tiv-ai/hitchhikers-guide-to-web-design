@@ -5,9 +5,11 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   addSection,
+  askSectionChange,
   beginSectionDesign,
   chooseTransition,
   clickToEditHint,
+  failTransitionImagine,
   pickSectionOption,
   readSectionFlow,
   seedSectionsFromAnswers,
@@ -52,7 +54,16 @@ test("each section stores the picked option and each seam stores a transition", 
     const option = designed.options[0];
     assert.ok(option);
     pickSectionOption(dir, option.id);
-    chooseTransition(dir, "gentle-fade", false);
+    const afterFirst = readSectionFlow(dir);
+    assert.equal(afterFirst.awaitingTransition, false);
+    const included = afterFirst.sections.filter((section) => section.included);
+    for (let index = 1; index < included.length; index += 1) {
+      const next = beginSectionDesign(dir, "Finca Directa");
+      pickSectionOption(dir, next.options[0]?.id ?? "");
+    }
+    const afterAll = readSectionFlow(dir);
+    assert.equal(afterAll.awaitingTransition, included.length > 1);
+    chooseTransition(dir, "gentle-fade", true);
     const state = readSectionFlow(dir);
     assert.equal(state.picks[0]?.optionId, option.id);
     assert.equal(state.seams[0]?.transition, "gentle-fade");
@@ -95,6 +106,52 @@ test("retrySectionImagine restores failed section options to loading", () => {
       retried.options.map((option) => option.prompt),
       prompts,
     );
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("section prompts use the chosen look and keep change notes on one section", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-section-045-prompt-"));
+  try {
+    startSectionChoice(dir, BAKERY, "Sunrise Bakery");
+    const opening = beginSectionDesign(dir, "Sunrise Bakery", "Warm and plain", {
+      brandName: "Sunrise Bakery",
+      business: "Neighbourhood sourdough bakery and morning cafe in Edmonton",
+      taste: "Warm and plain",
+      logo: "logo.png",
+      photos: "",
+      earlier: "A · Revised",
+      changeNote: "put the loaf on the left",
+    });
+    assert.equal(opening.options[0]?.prompt.includes("Welcome visitors to"), false);
+    assert.equal(opening.options[0]?.prompt.includes("Earlier picks"), false);
+    assert.match(opening.options[0]?.prompt ?? "", /Use this logo/);
+    pickSectionOption(dir, opening.options[0]?.id ?? "");
+    const look = readSectionFlow(dir).picks[0]?.look ?? "";
+    assert.equal(look.includes("A ·"), false);
+    const menu = beginSectionDesign(dir, "Sunrise Bakery", "Warm and plain", {
+      brandName: "Sunrise Bakery",
+      business: "Neighbourhood sourdough bakery and morning cafe in Edmonton",
+      taste: "Warm and plain",
+      logo: "logo.png",
+      photos: "",
+      earlier: "A · Revised",
+      changeNote: "put the loaf on the left",
+    });
+    const menuPrompt = menu.options[0]?.prompt ?? "";
+    assert.match(menuPrompt, /Do not repeat the full site header or the logo/);
+    assert.equal(menuPrompt.includes("Use this logo"), false);
+    assert.equal(menuPrompt.includes("A · Revised"), false);
+    assert.equal(menuPrompt.includes("Earlier picks"), false);
+    assert.match(menuPrompt, new RegExp(look.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.equal(menuPrompt.includes("put the loaf on the left"), false);
+    askSectionChange(dir, "make the type larger");
+    const changed = readSectionFlow(dir);
+    assert.equal(changed.changeNoteSection, "menu");
+    assert.match(changed.options[0]?.prompt ?? "", /make the type larger/);
+    failTransitionImagine(dir, "Video is unavailable while Grok privacy mode or zero data retention is on. Turn off privacy mode in Grok, or set up the storage bucket Grok describes.");
+    assert.match(readSectionFlow(dir).transitionError, /privacy mode/);
   } finally {
     removeTempDir(dir);
   }

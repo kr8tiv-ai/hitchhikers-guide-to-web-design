@@ -128,12 +128,21 @@ test("section suggestions follow the business and Imagine draws each choice", as
 
 test("Imagine video transitions use both section pictures after the next pick", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-imagine-transition-"));
-  const videos: Array<{ prompt: string; image?: string; lastFrame?: string }> = [];
+  const videos: Array<{ prompt: string; seconds?: number; referenceImages?: readonly string[] }> = [];
   const answers = [
     ...ANSWERS,
     { id: "Q-21", value: "Slow drift" },
     { id: "Q-22", value: "Make videos with Grok Imagine" },
   ];
+  const design = {
+    brandName: "Northwind Bakery",
+    business: "Sourdough bread for offices",
+    taste: "Warm and plain",
+    logo: "logo.png",
+    photos: "Bread on a wooden board",
+    earlier: "",
+    changeNote: "",
+  };
   try {
     mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
     writeFileSync(
@@ -145,7 +154,7 @@ test("Imagine video transitions use both section pictures after the next pick", 
         return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
       },
       async startVideo(req) {
-        videos.push({ prompt: req.prompt, image: req.image, lastFrame: req.lastFrame });
+        videos.push({ prompt: req.prompt, seconds: req.seconds, referenceImages: req.referenceImages });
         return { id: "clip" };
       },
       async pollVideo() {
@@ -154,37 +163,21 @@ test("Imagine video transitions use both section pictures after the next pick", 
     });
     const { chooseTransition, pickSectionOption } = await import("@hitchhiker/engine");
     startSectionChoice(dir, answers, "Northwind Bakery");
-    const opening = beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", {
-      brandName: "Northwind Bakery",
-      business: "Sourdough bread for offices",
-      taste: "Warm and plain",
-      logo: "logo.png",
-      photos: "Bread on a wooden board",
-      earlier: "",
-      changeNote: "",
-    });
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
-    pickSectionOption(dir, opening.options[0]?.id ?? "");
+    let guard = 0;
+    while (!readSectionFlow(dir).awaitingTransition && guard < 20) {
+      beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", design);
+      scheduleFlowImagine(dir);
+      await awaitFlowImagine(dir);
+      pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
+      guard += 1;
+    }
     chooseTransition(dir, "slide-up", true);
-    beginSectionDesign(dir, "Northwind Bakery", "Warm and plain", {
-      brandName: "Northwind Bakery",
-      business: "Sourdough bread for offices",
-      taste: "Warm and plain",
-      logo: "logo.png",
-      photos: "Bread on a wooden board",
-      earlier: "Opening",
-      changeNote: "",
-    });
-    scheduleFlowImagine(dir);
-    await awaitFlowImagine(dir);
-    pickSectionOption(dir, readSectionFlow(dir).options[0]?.id ?? "");
     videos.length = 0;
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
     assert.equal(readSectionFlow(dir).seams.every((seam) => seam.transition === "slide-up"), true);
     assert.equal(
-      videos.some((video) => video.image !== undefined && video.lastFrame !== undefined && video.prompt.includes("slide-up")),
+      videos.some((video) => (video.referenceImages?.length ?? 0) === 2 && video.seconds === 6 && video.prompt.includes("slide-up")),
       true,
     );
   } finally {

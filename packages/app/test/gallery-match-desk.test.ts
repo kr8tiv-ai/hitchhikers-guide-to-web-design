@@ -24,7 +24,7 @@ test("opening the gallery uses the Grok match started by the interview", async (
   setGalleryMatchThink(async (req) => {
     calls += 1;
     assert.equal(req.task, "gallery-match");
-    assert.equal(req.effort, "high");
+    assert.equal(req.effort, "medium");
     assert.equal(req.maxTurns, 8);
     return { value: { ids }, raw: JSON.stringify({ ids }), durationMs: 1, cassette: "live" };
   });

@@ -26,6 +26,10 @@ import {
 export const GALLERY_MATCH_REL = ".hitchhiker/gallery-match.json";
 export const GALLERY_FOUND_REL = ".hitchhiker/gallery-found.json";
 export const GALLERY_PROJECT_PREVIEWS_REL = ".hitchhiker/gallery-previews";
+/** Live search needs longer than the 120s default. One failed search retries from the catalog. */
+export const GALLERY_MATCH_TIMEOUT_MS = 300_000;
+/** A preview under this size is blank or still on a preloader. */
+export const GALLERY_PREVIEW_MIN_BYTES = 10_000;
 
 const SOURCE_GALLERIES = new Set([
   "Awwwards",
@@ -165,54 +169,64 @@ export async function matchGalleryWithGrok(
   const catalog = pool.map((entry) => ({
     id: entry.id ?? entry.name,
     name: entry.name,
-    source: entry.source,
-    sourceName: entry.sourceName ?? entry.source,
     industry: entry.industry,
     style: entry.styleWorld,
-    why: entry.why ?? entry.noted,
   }));
   const ask = galleryThink ?? think;
-  try {
-    const result = await ask<{ ids?: string[]; sites?: SearchedSite[] }>(
-      {
-        task: "gallery-match",
-        effort: "high",
-        maxTurns: 8,
-        input: JSON.stringify({
-          answers,
-          traits,
-          galleries: ["Godly", "Recent (formerly Godly)", ...SOURCE_GALLERIES],
-          catalog,
-          search: true,
-          subscription: "cli",
-          paidApi: false,
-          ask: "Search the listed galleries, including Godly or Recent, Awwwards, Siteinspire, and Land-book, for sites that match this business. Prefer the industry first, then style and mood. Return four catalog ids when they fit. Also return any new sites you find, with name, url, source gallery, industry, and a one-line description. Use web search when the CLI allows it. Stay on the user subscription. Do not use a paid API.",
-        }),
-        schema: {
-          type: "object",
+  const schema = {
+    type: "object" as const,
+    properties: {
+      ids: { type: "array" as const, items: { type: "string" as const } },
+      sites: {
+        type: "array" as const,
+        items: {
+          type: "object" as const,
+          required: ["name", "url"],
           properties: {
-            ids: { type: "array", items: { type: "string" } },
-            sites: {
-              type: "array",
-              items: {
-                type: "object",
-                required: ["name", "url"],
-                properties: {
-                  id: { type: "string" },
-                  name: { type: "string" },
-                  url: { type: "string" },
-                  source: { type: "string" },
-                  sourceName: { type: "string" },
-                  industry: { type: "string" },
-                  why: { type: "string" },
-                },
-              },
-            },
+            id: { type: "string" as const },
+            name: { type: "string" as const },
+            url: { type: "string" as const },
+            source: { type: "string" as const },
+            sourceName: { type: "string" as const },
+            industry: { type: "string" as const },
+            why: { type: "string" as const },
           },
         },
       },
+    },
+  };
+  const searchedAsk =
+    "Use one or two web searches only. Look for sites that match this business. Prefer the industry first, then style and mood. Return four catalog ids when they fit. Also return any new sites you find, with name, url, source gallery, industry, and a one-line description. Stay on the user subscription. Do not use a paid API.";
+  const catalogAsk =
+    "Do not search the web. Pick four catalog ids that match this business. Prefer the industry first, then style and mood. Stay on the user subscription. Do not use a paid API.";
+  const run = async (search: boolean) =>
+    ask<{ ids?: string[]; sites?: SearchedSite[] }>(
+      {
+        task: "gallery-match",
+        effort: "medium",
+        maxTurns: 8,
+        timeoutMs: GALLERY_MATCH_TIMEOUT_MS,
+        webSearch: search,
+        input: JSON.stringify({
+          answers,
+          traits,
+          catalog,
+          search,
+          subscription: "cli",
+          paidApi: false,
+          ask: search ? searchedAsk : catalogAsk,
+        }),
+        schema,
+      },
       { projectDir },
     );
+  try {
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run(true);
+    } catch {
+      result = await run(false);
+    }
     const searched = await adoptSearchedSites(projectDir, pack, result.value.sites ?? []);
     const ids = Array.isArray(result.value.ids) ? result.value.ids : [];
     const picked: GalleryEntry[] = [];
@@ -477,7 +491,16 @@ function previewReady(entry: GalleryEntry, projectDir?: string): boolean {
   if (projectDir !== undefined) {
     candidates.unshift(path.join(projectDir, GALLERY_PROJECT_PREVIEWS_REL, `${id}.jpg`));
   }
-  return candidates.some((file) => existsSync(file));
+  return candidates.some((file) => previewFileReady(file));
+}
+
+export function previewFileReady(file: string): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    return readFileSync(file).byteLength >= GALLERY_PREVIEW_MIN_BYTES;
+  } catch {
+    return false;
+  }
 }
 
 function packWithFound(projectDir: string, pack: readonly GalleryEntry[]): GalleryEntry[] {
@@ -532,7 +555,7 @@ async function adoptSearchedSites(
       mkdirSync(path.dirname(dest), { recursive: true });
       const captured = await capturePreview(site.url, dest);
       capturedCount += 1;
-      if (!captured || !existsSync(dest)) continue;
+      if (!captured || !previewFileReady(dest)) continue;
     }
     if (!previewReady(entry, projectDir)) continue;
     adopted.push(entry);
@@ -605,7 +628,13 @@ function fallbackLaunch(): { channel?: string; executablePath?: string } {
         ]
       : process.platform === "darwin"
         ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
-        : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
+        : [
+            "/usr/local/bin/google-chrome",
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            "/usr/bin/microsoft-edge",
+          ];
   const executablePath = candidates.find((file) => existsSync(file));
   if (executablePath !== undefined) return { executablePath };
   if (process.platform === "win32") return { channel: "msedge" };
@@ -654,10 +683,10 @@ async function captureWithPlaywright(
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const page = await context.newPage();
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 });
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(4000);
       await page.screenshot({ path: dest, type: "jpeg", quality: 52, fullPage: false });
       await page.close();
-      return existsSync(dest);
+      return previewFileReady(dest);
     })();
     return await Promise.race([
       shot,

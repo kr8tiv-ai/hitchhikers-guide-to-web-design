@@ -59,15 +59,18 @@ test("interview answers start a Grok gallery match and the gallery opens on thos
     assert.ok(calls.length >= 1);
     const first = calls[0];
     assert.equal(first?.task, "gallery-match");
-    assert.equal(first?.effort, "high");
+    assert.equal(first?.effort, "medium");
     assert.equal(first?.maxTurns, 8);
+    assert.equal(first?.timeoutMs, 300_000);
+    assert.equal(first?.webSearch, true);
     const input = JSON.parse(first?.input ?? "{}") as {
-      catalog?: { sourceName?: string; id?: string }[];
-      galleries?: string[];
+      catalog?: { id?: string; name?: string; industry?: string; style?: string; sourceName?: string }[];
+      search?: boolean;
     };
-    assert.ok((input.galleries ?? []).some((name) => /godly/i.test(name)));
-    assert.ok((input.catalog ?? []).some((row) => row.sourceName === "Awwwards"));
+    assert.equal(input.search, true);
     assert.ok((input.catalog ?? []).length >= 4);
+    assert.equal((input.catalog ?? []).every((row) => row.id !== undefined && row.name !== undefined), true);
+    assert.equal((input.catalog ?? []).some((row) => row.sourceName !== undefined), false);
     const opened = await ensureGalleryMatchReady(dir, pack);
     assert.deepEqual(
       opened.map((entry) => entry.id ?? entry.name),
@@ -106,6 +109,40 @@ test("interview answers start a Grok gallery match and the gallery opens on thos
     };
     assert.equal(saved.source, "grok");
     assert.deepEqual(saved.ids, secondIds);
+  } finally {
+    setGalleryMatchThink(null);
+    removeTempDir(dir);
+  }
+});
+
+test("a failed gallery search retries once from the catalog", async () => {
+  const pack = loadGallery(packFile);
+  const ids = sourceGalleryPool(pack).slice(0, 4).map((entry) => entry.id ?? entry.name);
+  const calls: ThinkRequest<{ ids: string[] }>[] = [];
+  setGalleryMatchThink(async (req) => {
+    calls.push(req as ThinkRequest<{ ids: string[] }>);
+    if (req.webSearch !== false) throw new Error("response was not JSON");
+    return { value: { ids }, raw: JSON.stringify({ ids }), durationMs: 1, cassette: "live" };
+  });
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-gallery-retry-"));
+  try {
+    const picked = await matchGalleryWithGrok(
+      dir,
+      pack,
+      [
+        { id: "Q-01", value: "Finca Directa" },
+        { id: "Q-02", value: "A farmland listing marketplace for farmers and expats in Costa Rica." },
+      ],
+      [],
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]?.webSearch, true);
+    assert.equal(calls[1]?.webSearch, false);
+    assert.equal(calls[1]?.effort, "medium");
+    assert.deepEqual(
+      (picked ?? []).map((entry) => entry.id ?? entry.name),
+      ids,
+    );
   } finally {
     setGalleryMatchThink(null);
     removeTempDir(dir);

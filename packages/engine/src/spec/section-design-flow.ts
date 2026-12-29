@@ -49,6 +49,8 @@ export interface SectionPick {
   sectionId: string;
   optionId: string;
   title: string;
+  /** The chosen layout, without the letter label. */
+  look: string;
 }
 
 export interface SeamPick {
@@ -73,6 +75,10 @@ export interface SectionFlowState {
   chosenTransition: SectionTransitionId | null;
   imagineError: string;
   transitionNote: string;
+  /** Section the change note was written for. Empty when no note is waiting. */
+  changeNoteSection: string;
+  /** Real Imagine error for a transition clip. Empty when none failed. */
+  transitionError: string;
 }
 
 export interface SectionAnswer {
@@ -98,6 +104,8 @@ export function emptySectionFlow(): SectionFlowState {
     chosenTransition: null,
     imagineError: "",
     transitionNote: "",
+    changeNoteSection: "",
+    transitionError: "",
   };
 }
 
@@ -133,24 +141,24 @@ export function seedSectionsFromAnswers(answers: readonly SectionAnswer[], proje
   const pages = answerText(answers, "Q-09");
   const features = answerText(answers, "Q-10");
   const sections: SectionChoice[] = [
-    { id: "opening", title: "Opening", purpose: `Welcome visitors to ${business}`, included: true },
+    { id: "opening", title: "Opening", purpose: openingCopy(name, business), included: true },
   ];
   const add = (id: string, title: string, purpose: string, included = true): void => {
     if (sections.some((section) => section.id === id)) return;
     sections.push({ id, title, purpose, included });
   };
   for (const page of pages.split(/,| and /).map((part) => part.trim()).filter((part) => part !== "" && !/^home$/i.test(part))) {
-    add(slug(page), page, `${page} for ${business}`);
+    add(slug(page), page, pageCopy(page, name));
   }
   if (/\b(?:search|filter)\b/.test(`${text} ${features}`)) {
-    add("search", "Search and filters", `Help a visitor find what ${business} offers`);
+    add("search", "Search and filters", "Find what this place offers.");
   }
   const namedMenu = sections.some((section) => section.id === "menu" || /^menus?$/i.test(section.title));
   const listingWords = namedMenu
     ? /\b(?:listing|listings|catalog|catalogue|products|shop)\b/
     : /\b(?:listing|listings|catalog|catalogue|menu|products|shop)\b/;
   if (listingWords.test(`${text} ${features}`)) {
-    add("listings", "Listings", `Show what ${business} offers`);
+    add("listings", "Listings", `What ${name} offers, in a short list.`);
   }
   const accountsAnswer = answerText(answers, "Q-11");
   if (
@@ -161,17 +169,17 @@ export function seedSectionsFromAnswers(answers: readonly SectionAnswer[], proje
     add("accounts", "Accounts", "Sign in and manage an account");
   }
   if (/\b(?:book|booking|appointment|reserve)\b/.test(text)) {
-    add("booking", "Booking", `Book with ${name}`);
+    add("booking", "Booking", `Book a time with ${name}.`);
   }
-  add("how-it-works", "How it works", journey || `How a visitor can ${action}`);
-  add("about", "About", `Who runs ${name} and why`, false);
+  add("how-it-works", "How it works", journey || `How a visitor can ${action}.`);
+  add("about", "About", `Who runs ${name}.`, false);
   const blogAnswer = answers.find((answer) => answer.id === "Q-11");
   const blogText = `${blogAnswer?.value ?? ""} ${blogAnswer?.text ?? ""}`.trim().toLowerCase();
   if ((/\bblog\b/.test(text) || /^(?:yes|yep)\b/.test(blogText)) && !/\bno blog\b/.test(text) && !/^(?:no|nope)\b/.test(blogText)) {
-    add("blog", "Blog", `Notes and guides about ${business}`);
+    add("blog", "Blog", `Notes from ${name}.`);
   }
-  add("contact", "Contact", `How visitors can ${action}`);
-  add("footer", "Footer", "Links, languages, privacy and terms");
+  add("contact", "Contact", `A short way to ${action}.`);
+  add("footer", "Footer", "Links, languages, privacy and terms.");
   return sections;
 }
 
@@ -227,7 +235,7 @@ export function beginSectionDesign(
   const current = included[state.index] ?? included[0];
   if (current === undefined) return state;
   const generation = state.generation > 0 && state.options.length > 0 ? state.generation : 1;
-  const options = optionsFor(current, context ?? plainContext(brandName, taste), generation);
+  const options = optionsFor(current, designFor(state, current, context ?? plainContext(brandName, taste)), generation);
   return writeSectionFlow(projectDir, {
     ...state,
     designing: true,
@@ -264,18 +272,38 @@ export function pickSectionOption(projectDir: string, optionId: string): Section
   const current = included[state.index];
   if (option === undefined || current === undefined) return state;
   const picks = state.picks.filter((pick) => pick.sectionId !== current.id);
-  picks.push({ sectionId: current.id, optionId: option.id, title: option.title });
-  const last = state.index >= included.length - 1;
-  const next = included[state.index + 1];
-  const seamReady =
-    next !== undefined && state.seams.some((seam) => seam.from === current.id && seam.to === next.id);
+  picks.push({
+    sectionId: current.id,
+    optionId: option.id,
+    title: option.title,
+    look: lookOf(option),
+  });
+  const allPicked = included.every((section) => picks.some((pick) => pick.sectionId === section.id));
+  if (!allPicked) {
+    const nextIndex = Math.min(state.index + 1, included.length - 1);
+    return writeSectionFlow(projectDir, {
+      ...state,
+      picks,
+      index: nextIndex,
+      awaitingTransition: false,
+      options: [],
+      built: false,
+    });
+  }
+  const seamsDone =
+    included.length < 2 ||
+    included.slice(1).every((next, index) => {
+      const from = included[index];
+      return from !== undefined && state.seams.some((seam) => seam.from === from.id && seam.to === next.id);
+    });
   return writeSectionFlow(projectDir, {
     ...state,
     picks,
-    index: seamReady && !last ? state.index + 1 : state.index,
-    awaitingTransition: !last && !seamReady,
-    options: seamReady && !last ? [] : state.options,
+    index: 0,
+    awaitingTransition: !seamsDone && included.length > 1,
+    options: [],
     built: false,
+    transitionError: "",
   });
 }
 
@@ -285,7 +313,7 @@ export function moreSectionOptions(projectDir: string, brandName: string, contex
   const current = included[state.index];
   if (current === undefined) return state;
   const generation = state.generation + 1;
-  const options = optionsFor(current, context ?? plainContext(brandName, ""), generation);
+  const options = optionsFor(current, designFor(state, current, context ?? plainContext(brandName, "")), generation);
   return writeSectionFlow(projectDir, { ...state, options, generation, imagineError: "" });
 }
 
@@ -310,15 +338,15 @@ export function chooseTransition(
     }
   }
   const nextIndex = state.index + 1;
-  const done = nextIndex >= included.length;
+  const more = !everywhere && nextIndex < included.length - 1;
   return writeSectionFlow(projectDir, {
     ...state,
     seams,
-    index: done ? state.index : nextIndex,
-    awaitingTransition: false,
+    index: more ? nextIndex : state.index,
+    awaitingTransition: more,
     useEverywhere: everywhere ? transition : state.useEverywhere,
     chosenTransition: transition,
-    options: done ? state.options : [],
+    options: [],
     built: false,
   });
 }
@@ -374,7 +402,10 @@ export function askSectionChange(
   const current = included[state.index];
   if (current === undefined) return writeSectionFlow(projectDir, { ...state, changeNote: text, built: false });
   const generation = state.generation + 1;
-  const design = { ...(context ?? plainContext("the site", "")), changeNote: text };
+  const design = {
+    ...designFor(state, current, context ?? plainContext("the site", "")),
+    changeNote: text,
+  };
   const fresh = optionsFor(current, design, generation);
   const options =
     optionId === ""
@@ -385,7 +416,15 @@ export function askSectionChange(
           if (replacement === undefined) return option;
           return { ...replacement, id: `${option.id}-edit-${generation}`, letter: option.letter, title: `${option.letter} · Revised` };
         });
-  return writeSectionFlow(projectDir, { ...state, options, generation, changeNote: text, built: false, imagineError: "" });
+  return writeSectionFlow(projectDir, {
+    ...state,
+    options,
+    generation,
+    changeNote: text,
+    changeNoteSection: current.id,
+    built: false,
+    imagineError: "",
+  });
 }
 
 export function recordSectionImage(projectDir: string, optionId: string, bytes: Buffer, ext = "png"): SectionFlowState {
@@ -404,6 +443,17 @@ export function failSectionImagine(projectDir: string, message: string): Section
   const state = readSectionFlow(projectDir);
   const options = state.options.map((option) => (option.status === "ready" ? option : { ...option, status: "failed" as const }));
   return writeSectionFlow(projectDir, { ...state, options, imagineError: message });
+}
+
+export function failTransitionImagine(projectDir: string, message: string): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  return writeSectionFlow(projectDir, { ...state, transitionError: message });
+}
+
+export function clearTransitionError(projectDir: string): SectionFlowState {
+  const state = readSectionFlow(projectDir);
+  if (state.transitionError === "") return state;
+  return writeSectionFlow(projectDir, { ...state, transitionError: "" });
 }
 
 export function retrySectionImagine(projectDir: string): SectionFlowState {
@@ -431,21 +481,70 @@ function plainContext(brandName: string, taste: string): SectionDesignContext {
   return { brandName, business: brandName, taste, logo: "", photos: "", earlier: "", changeNote: "" };
 }
 
+function openingCopy(name: string, business: string): string {
+  const place = shortBusiness(business, name);
+  return place === name ? `The first screen for ${name}.` : `${place}, on the first screen.`;
+}
+
+function pageCopy(page: string, name: string): string {
+  return `${page} at ${name}.`;
+}
+
+function shortBusiness(business: string, name: string): string {
+  const trimmed = business.trim();
+  if (trimmed === "" || trimmed.toLowerCase() === name.toLowerCase()) return name;
+  const cut = trimmed.split(/[.!?]/)[0]?.trim() ?? trimmed;
+  return cut.length > 72 ? name : cut;
+}
+
+function lookOf(option: SectionOption): string {
+  const caption = option.caption.trim();
+  if (caption !== "") return caption;
+  return option.title.replace(/^[A-D]\s*[·.]\s*/u, "").replace(/\s*·\s*Revised$/u, "").trim();
+}
+
+function designFor(
+  state: SectionFlowState,
+  section: SectionChoice,
+  context: SectionDesignContext,
+): SectionDesignContext {
+  const earlier = state.picks
+    .map((pick) => {
+      const title = state.sections.find((row) => row.id === pick.sectionId)?.title ?? pick.sectionId;
+      const look = (pick.look ?? "").trim() || lookFromTitle(pick.title);
+      return look === "" ? "" : `${title}: ${look}`;
+    })
+    .filter((line) => line !== "")
+    .join(" ");
+  const note =
+    state.changeNoteSection === section.id ? (context.changeNote.trim() || state.changeNote.trim()) : "";
+  return { ...context, earlier, changeNote: note };
+}
+
+function lookFromTitle(title: string): string {
+  return title.replace(/^[A-D]\s*[·.]\s*/u, "").replace(/\s*·\s*Revised$/u, "").trim();
+}
+
 function optionsFor(section: LineupSection | SectionChoice, context: SectionDesignContext, generation: number): SectionOption[] {
   const letters = ["A", "B", "C", "D"];
   const layouts = layoutsFor(section, generation);
+  const opening = section.id === "opening";
   return letters.map((letter, index) => {
     const layout = layouts[index] ?? layouts[0] ?? { title: letter, caption: section.purpose };
     const change = context.changeNote.trim() === "" ? "" : ` Change requested: ${context.changeNote.trim()}.`;
     const prompt = [
       `Website section design for ${context.brandName}.`,
       `Business: ${context.business}.`,
-      `Section: ${section.title}. Purpose: ${section.purpose}.`,
+      `Section: ${section.title}. ${section.purpose}`,
       `Layout: ${layout.title}. ${layout.caption}.`,
       `Taste: ${context.taste || "calm and clear"}.`,
-      context.logo === "" ? "No logo file yet." : `Use this logo: ${context.logo}.`,
+      opening
+        ? context.logo === ""
+          ? "No logo file yet."
+          : `Use this logo: ${context.logo}.`
+        : "Do not repeat the full site header or the logo. Design only this section.",
       context.photos === "" ? "" : `Photos: ${context.photos}.`,
-      context.earlier === "" ? "" : `Earlier picks: ${context.earlier}.`,
+      context.earlier === "" ? "" : `Earlier designs: ${context.earlier}`,
       change,
       "Show the page layout as a designed screen. Keep words readable. No browser chrome.",
     ]
@@ -603,7 +702,12 @@ function parseFlow(value: unknown): SectionFlowState | null {
           if (typeof item !== "object" || item === null) return [];
           const row = item as Record<string, unknown>;
           if (typeof row.sectionId !== "string" || typeof row.optionId !== "string") return [];
-          return [{ sectionId: row.sectionId, optionId: row.optionId, title: typeof row.title === "string" ? row.title : "" }];
+          return [{
+            sectionId: row.sectionId,
+            optionId: row.optionId,
+            title: typeof row.title === "string" ? row.title : "",
+            look: typeof row.look === "string" ? row.look : "",
+          }];
         })
       : [],
     seams: Array.isArray(record.seams)
@@ -630,5 +734,7 @@ function parseFlow(value: unknown): SectionFlowState | null {
       : null,
     imagineError: typeof record.imagineError === "string" ? record.imagineError : "",
     transitionNote: typeof record.transitionNote === "string" ? record.transitionNote : "",
+    changeNoteSection: typeof record.changeNoteSection === "string" ? record.changeNoteSection : "",
+    transitionError: typeof record.transitionError === "string" ? record.transitionError : "",
   };
 }

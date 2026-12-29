@@ -65,7 +65,7 @@ test("a slow judge still reports Checking within 2s and the log records each sta
       assert.equal(typeof row.durationMs, "number");
       assert.ok((row.durationMs ?? -1) >= 0);
       assert.equal(row.model, "grok-4.7-build-fast");
-      assert.equal(row.effort, "xhigh");
+      assert.equal(row.effort, "medium");
     }
   } finally {
     removeTempDir(projectDir);

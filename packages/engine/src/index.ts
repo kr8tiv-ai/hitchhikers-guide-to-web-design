@@ -58,6 +58,9 @@ export {
   GrokUnavailableError,
   PROMPT_FILE_BYTES,
   READ_ONLY_TOOLS,
+  INTERVIEW_TOOLS,
+  INTERVIEW_DISALLOWED_TOOLS,
+  GALLERY_MATCH_TOOLS,
   ThinkInputError,
   BILLING_TOP_UP,
   GrokBillingError,
@@ -357,6 +360,8 @@ export {
   clickToEditHint,
   emptySectionFlow,
   failSectionImagine,
+  failTransitionImagine,
+  clearTransitionError,
   retrySectionImagine,
   goBackSection,
   moreSectionOptions,
@@ -1167,7 +1172,7 @@ export {
 } from "./guide/guidance.ts";
 export { judgePushback, followUpChoices } from "./guide/pushback-judge.ts";
 export { STATIC_ANSWER_ERROR, bannedAnswer } from "./guide/answer-guard.ts";
-export { INTERVIEW_MODEL, planInterview, interviewEffort, callCwd, isInterviewTask } from "./guide/interview-call.ts";
+export { INTERVIEW_MODEL, INTERVIEW_CALL_EFFORT, INTERVIEW_MAX_TURNS, planInterview, interviewEffort, callCwd, isInterviewTask } from "./guide/interview-call.ts";
 export {
   loadSessionState,
   gateQuestion,
