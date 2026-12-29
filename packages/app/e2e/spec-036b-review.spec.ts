@@ -2,7 +2,7 @@
  * Spec 036b Part 12. Playwright desk test for the four-pass review panel.
  * The exported site must not contain review or preview scripts.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -70,9 +70,12 @@ test("the desk review panel shows four passes and both recordings", async ({ pag
     await expect(page.locator('[data-review-pass="resilience"]')).toBeVisible();
     await expect(page.locator("[data-review-forward]")).toBeVisible();
     await expect(page.locator("[data-review-reverse]")).toBeVisible();
+    await expect(page.locator("[data-preview-review-recordings]")).toHaveCount(1);
     const exported = await page.request.get(`${url.replace(/\/$/, "")}/site-preview/`);
     const body = await exported.text();
     expect(body).not.toMatch(/data-review-panel|review-protocol|preview-only/i);
+    const built = readFileSync(path.join(projectDir, "dist", "index.html"), "utf8");
+    expect(built).not.toMatch(/data-review-panel|review-protocol|preview-inspector|preview-edit|preview-only/i);
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

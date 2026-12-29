@@ -9,14 +9,22 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   acceptCorrection,
+  acceptElementEdit,
   acceptSectionRepair,
   lessonsForRepair,
+  outputDigest,
   readLessons,
   readSectionRepairLatest,
   recheckLessons,
+  recordElementEdit,
   recordSectionRepair,
+  runElementEdit,
+  setProjectBuildRunner,
+  clearProjectBuildRunner,
+  writeBuildRevision,
   writeDesignLock,
   writeReviewProtocol,
+  type BuildSpawn,
 } from "../src/index.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -163,6 +171,86 @@ test("accepting a Spec 032 repair saves a lesson with the revision recordings", 
     assert.match(lessonsForRepair(dir, { ruleId: "motion", sectionKind: "hero" }), /faded on screen/);
     assert.equal(readFileSync(path.join(dir, "DESIGN.md"), "utf8"), before);
   } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("accepting a Spec 035 element edit saves a lesson and leaves DESIGN.md unchanged", async () => {
+  const dir = tempDir();
+  const calls: string[] = [];
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    writeFileSync(path.join(dir, "DESIGN.md"), "# Design\n\n## Brand idea\n\nA still lake.\n", "utf8");
+    writeDesignLock(dir, "quiet", "2026-12-29T01:00:00.000Z");
+    const before = readFileSync(path.join(dir, "DESIGN.md"), "utf8");
+    const html = `<!doctype html><html><body><section id="hero" data-section="hero"><button type="button" id="visit-toggle">Visit hours</button></section></body></html>\n`;
+    writeFileSync(path.join(dir, "index.html"), html, "utf8");
+    writeFileSync(path.join(dir, "dist", "index.html"), html, "utf8");
+    writeBuildRevision(dir, {
+      exported: "rev-1",
+      queued: "rev-1",
+      built: "rev-1",
+      verified: "rev-1",
+      outputDigest: outputDigest(dir),
+      outputDir: "dist",
+      generation: 1,
+      taskHashes: {},
+      builtTaskHashes: {},
+    });
+    mkdirSync(path.join(dir, ".hitchhiker", "qa", "review", "rev-1"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "qa", "review", "rev-1", "forward.webm"), Buffer.from("forward-clip"));
+    writeFileSync(path.join(dir, ".hitchhiker", "qa", "review", "rev-1", "reverse.webm"), Buffer.from("reverse-clip"));
+    writeReviewProtocol(dir, {
+      revision: "rev-1",
+      motionRequired: true,
+      recordings: {
+        forward: ".hitchhiker/qa/review/rev-1/forward.webm",
+        reverse: ".hitchhiker/qa/review/rev-1/reverse.webm",
+      },
+      passes: {
+        movement: { status: "pending", reason: "Confirm the movement reads before polish." },
+        composition: { status: "pending", reason: "Compare the built scene with the approved reference." },
+        comprehension: { status: "pending", reason: "Answer the five-second questions." },
+        resilience: { status: "skipped", reason: "Viewport and resilience gates land with Spec 036a." },
+      },
+    });
+    const runner: BuildSpawn = (request) => {
+      const at = request.args.indexOf("--prompt-file");
+      const file = at >= 0 ? request.args[at + 1] : undefined;
+      if (typeof file !== "string") throw new Error("The stub runner needs a prompt file.");
+      calls.push(readFileSync(file, "utf8"));
+      const next = html.replace("Visit hours", "Book a Call");
+      writeFileSync(path.join(dir, "index.html"), next, "utf8");
+      writeFileSync(path.join(dir, "dist", "index.html"), next, "utf8");
+      return { pid: 36036, done: Promise.resolve({ code: 0, stdout: "edited", stderr: "", errorCode: null }) };
+    };
+    setProjectBuildRunner(dir, runner);
+    const recorded = recordElementEdit(dir, {
+      route: "/",
+      selector: "#visit-toggle",
+      tagName: "button",
+      textSnippet: "Visit hours",
+      outerHtmlSnippet: `<button type="button" id="visit-toggle">Visit hours</button>`,
+      sectionId: "hero",
+      boundingBox: { x: 12, y: 24, width: 120, height: 44 },
+      instruction: "Change button text to Book a Call",
+    });
+    await runElementEdit(dir, recorded.id);
+    assert.match(calls[0] ?? "", /Lesson /);
+    const accepted = await acceptElementEdit(dir, recorded.id);
+    assert.equal(accepted.status, "accepted");
+    const lessons = readLessons(dir);
+    assert.equal(lessons.length, 1);
+    assert.equal(lessons[0]?.sectionId, "hero");
+    assert.equal(lessons[0]?.ruleId, "element");
+    assert.match(lessons[0]?.note ?? "", /Book a Call\./);
+    assert.equal(existsSync(path.join(dir, lessons[0]?.forwardClip ?? "")), true);
+    assert.equal(existsSync(path.join(dir, lessons[0]?.reverseClip ?? "")), true);
+    assert.equal(existsSync(path.join(dir, ".hitchhiker", "qa", "scene-review.json")), false);
+    assert.equal(readFileSync(path.join(dir, "DESIGN.md"), "utf8"), before);
+  } finally {
+    clearProjectBuildRunner(dir);
     removeTempDir(dir);
   }
 });

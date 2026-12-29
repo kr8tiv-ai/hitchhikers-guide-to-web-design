@@ -773,6 +773,7 @@ export type {
 export {
   compareEvidenceHolds,
   readBlueprintCompareReport,
+  rerunSceneReviewAfterEdit,
   runCompGate,
 } from "./spec/comp-gate.ts";
 export type {

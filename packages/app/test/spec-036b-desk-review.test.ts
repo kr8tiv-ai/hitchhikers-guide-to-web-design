@@ -82,3 +82,19 @@ test("a revision round shows forward and reverse recordings", () => {
     removeTempDir(dir);
   }
 });
+
+test("the preview before-and-after shows the same forward and reverse recordings", () => {
+  const dir = lockedProject();
+  try {
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    writeFileSync(path.join(dir, "dist", "index.html"), "<!doctype html><html><body><h1>Still water</h1></body></html>\n", "utf8");
+    const html = renderBlueprintDesk(dir, "token");
+    assert.match(html, /data-preview-compare/);
+    assert.match(html, /data-preview-review-recordings/);
+    assert.match(html, /data-preview-review-forward/);
+    assert.match(html, /data-preview-review-reverse/);
+    assert.doesNotMatch(html, /preview-inspector/);
+  } finally {
+    removeTempDir(dir);
+  }
+});

@@ -27,7 +27,7 @@ import { listPrimaryPages } from "./page-renders.ts";
 import { readBlueprints, sceneApprovalHolds, seamApprovalHolds } from "./scene-blueprints.ts";
 import { visualTargetOf } from "./site-prompts.ts";
 import { readVisualIdentity, type VisualIdentity } from "./visual-identity.ts";
-import { resolveSiteOutputDir } from "./site-output.ts";
+import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import {
   approvedRevisionDigest,
   chromiumInstalled,
@@ -541,6 +541,30 @@ async function runProductionSceneReview(
   const skipped = report.checks.some((check) => check.required && check.status === "skipped");
   const reason = report.checks.find((check) => check.status === "skipped")?.reason ?? "";
   return { faults, skipped, reason };
+}
+
+/**
+ * Spec 036b. An accepted Spec 035 element edit is a revision round, so the
+ * scene-review gates rerun for that route when the project has approved scenes
+ * or comps and Chromium is available. Plain pages with no visual target skip.
+ */
+export async function rerunSceneReviewAfterEdit(projectDir: string, route: string): Promise<void> {
+  if (!siteOutputReady(projectDir)) return;
+  const routeHint = route.trim() === "" ? "/" : route.trim();
+  const hasTarget = isBlueprintProject(projectDir) || approvedCompViews(projectDir, routeHint).length > 0;
+  if (!hasTarget) return;
+  if (!chromiumInstalled(projectDir)) return;
+  const browser = await loadBrowserDeps();
+  if (browser.begin !== undefined) await browser.begin();
+  let session: CompPreviewSession | null = null;
+  try {
+    session = await withTimeout(browser.preview(projectDir), PREVIEW_MS, "Preview timed out.");
+    const url = pageUrl(session.url, routeHint);
+    await runProductionSceneReview(projectDir, url, routeHint);
+  } finally {
+    if (session !== null) await shutPreview(session);
+    if (browser.end !== undefined) await browser.end();
+  }
 }
 
 function withLessons(projectDir: string, text: string, faults: readonly CompFault[]): string {
