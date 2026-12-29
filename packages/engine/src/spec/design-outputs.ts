@@ -178,6 +178,7 @@ export function renderDesignMd(
     `World: ${scale.world}.`,
     `Display over body minimum: ${scale.minimum}.`,
     "Body floor: 16px. Preferred body: 18px.",
+    "Keep a distinctive display face for titles. Use one quiet variable sans for UI and body text. Use sentence case for UI and body. Use at most 3 weights of the UI and body face. Body text is 16-18px. Navigation is 14-16px. Do not add decorative lines, rules, or dividers without meaning. A brand the owner approved in DESIGN.md overrides these defaults, and the override is recorded.",
     ...(rhythm.words.length === 0 ? [] : ["", rhythmSentence(rhythm)]),
     "",
     `- display: ${scale.display}, line-height ${rhythm.lineHeight}, tracking ${rhythm.letterSpacing}${weightNote}`,

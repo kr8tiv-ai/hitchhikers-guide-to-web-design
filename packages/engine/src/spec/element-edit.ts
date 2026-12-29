@@ -17,6 +17,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { packagedModule } from "../packaged-dir.ts";
 import {
   BuildRunnerMissingError,
   resolveBuildRunner,
@@ -91,6 +93,9 @@ const editJobs = new Map<string, Promise<ElementEditRecord>>();
 type TargetedRepairHook = (projectDir: string, record: ElementEditRecord) => Promise<void>;
 let targetedRepairHook: TargetedRepairHook | null = null;
 
+type ElementEditGateHook = (projectDir: string, record: ElementEditRecord) => Promise<void>;
+let elementEditGateHook: ElementEditGateHook | null = null;
+
 setProjectWriterHold((projectDir) => editJobs.has(path.resolve(projectDir)));
 
 /**
@@ -99,6 +104,11 @@ setProjectWriterHold((projectDir) => editJobs.has(path.resolve(projectDir)));
  */
 export function setElementEditRepairHook(hook: TargetedRepairHook | null): void {
   targetedRepairHook = hook;
+}
+
+/** Tests can replace the Spec 036 gate rerun. Null restores the real runner. */
+export function setElementEditGateHook(hook: ElementEditGateHook | null): void {
+  elementEditGateHook = hook;
 }
 
 export function recordElementEdit(
@@ -213,7 +223,9 @@ export async function acceptElementEdit(projectDir: string, editId: string): Pro
     generation: record.generation + 1,
   });
   writeAfterManifest(projectDir, current.id);
-  return updateElementEdit(projectDir, current.id, { status: "accepted", reason: "" });
+  const accepted = updateElementEdit(projectDir, current.id, { status: "accepted", reason: "" });
+  await rerunDesignGatesForEdit(projectDir, accepted);
+  return accepted;
 }
 
 export async function revertElementEdit(projectDir: string, editId: string): Promise<ElementEditRecord> {
@@ -278,6 +290,96 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
     }
     return updateElementEdit(projectDir, current.id, { status: "failed", reason, backupRef });
   }
+}
+
+async function rerunDesignGatesForEdit(projectDir: string, record: ElementEditRecord): Promise<void> {
+  if (elementEditGateHook !== null) {
+    await elementEditGateHook(projectDir, record);
+    return;
+  }
+  const report = path.join(projectDir, ".hitchhiker", "qa", "SITE-DESIGN-GATES.json");
+  try {
+    if (!siteOutputReady(projectDir)) {
+      writeSkippedGateReport(projectDir, record, "The exported site is not ready, so the design gates were skipped.");
+      return;
+    }
+    const output = resolveSiteOutputDir(projectDir);
+    const htmlPath = routeHtmlPath(output.abs, record.route);
+    if (htmlPath === null) {
+      writeSkippedGateReport(projectDir, record, `No exported HTML was found for ${record.route}.`);
+      return;
+    }
+    const html = readFileSync(htmlPath, "utf8");
+    const designPath = path.join(projectDir, "DESIGN.md");
+    const designMd = existsSync(designPath) ? readFileSync(designPath, "utf8") : undefined;
+    const loaded = (await import(pathToFileURL(packagedModule("qa", "src/site-design-gates.ts")).href)) as {
+      runSiteDesignGates(request: {
+        html: string;
+        root: string;
+        designMd?: string;
+        route?: string;
+        sectionId?: string;
+        editId?: string;
+        outputDir?: string;
+      }): Promise<unknown>;
+    };
+    await loaded.runSiteDesignGates({
+      html,
+      root: projectDir,
+      route: record.route,
+      sectionId: record.sectionId,
+      editId: record.id,
+      outputDir: output.abs,
+      ...(designMd === undefined ? {} : { designMd }),
+    });
+  } catch (error: unknown) {
+    const reason = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The design gates could not run.";
+    if (!existsSync(report)) writeSkippedGateReport(projectDir, record, reason);
+  }
+}
+
+function routeHtmlPath(outputAbs: string, route: string): string | null {
+  const clean = route.trim() === "" || route.trim() === "/" ? "" : route.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  const candidates =
+    clean === ""
+      ? [path.join(outputAbs, "index.html")]
+      : [path.join(outputAbs, `${clean}.html`), path.join(outputAbs, clean, "index.html")];
+  for (const file of candidates) {
+    if (existsSync(file)) return file;
+  }
+  return null;
+}
+
+function writeSkippedGateReport(projectDir: string, record: ElementEditRecord, reason: string): void {
+  const file = path.join(projectDir, ".hitchhiker", "qa", "SITE-DESIGN-GATES.json");
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    `${JSON.stringify(
+      {
+        hold: false,
+        route: record.route,
+        sectionId: record.sectionId,
+        editId: record.id,
+        checks: [
+          {
+            id: "design-runner",
+            ruleId: "design.runner",
+            status: "skipped",
+            level: "hard",
+            required: true,
+            route: record.route,
+            sectionId: record.sectionId,
+            reason,
+          },
+        ],
+        metrics: null,
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
 }
 
 function writeEditPrompt(projectDir: string, record: ElementEditRecord): string {

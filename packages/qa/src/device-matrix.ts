@@ -29,6 +29,26 @@ export const DESKTOP_VIEWPORT_HEIGHT = 900;
 
 export const WIDTH_CHECK_HEIGHT = 812;
 
+/**
+ * Spec 036a layout and accessibility viewports. Existing matrix widths stay.
+ * Tablet probes sit on both sides of the 820px band.
+ */
+export const LAYOUT_GATE_TABLET_HEIGHT = 1180;
+
+export const LAYOUT_GATE_VIEWPORTS = [
+  { id: "desktop-1440", width: 1440, height: 900, touch: false },
+  { id: "laptop-1366", width: 1366, height: 768, touch: false },
+  { id: "phone-320", width: 320, height: 568, touch: true },
+  { id: "phone-360", width: 360, height: 640, touch: true },
+  { id: "phone-390", width: 390, height: 844, touch: true },
+  { id: "phone-landscape-844", width: 844, height: 390, touch: true },
+  { id: "tablet-819", width: 819, height: LAYOUT_GATE_TABLET_HEIGHT, touch: true },
+  { id: "tablet-820", width: 820, height: LAYOUT_GATE_TABLET_HEIGHT, touch: true },
+  { id: "tablet-821", width: 821, height: LAYOUT_GATE_TABLET_HEIGHT, touch: true },
+] as const;
+
+export type LayoutGateViewport = (typeof LAYOUT_GATE_VIEWPORTS)[number];
+
 export const EMULATION_LIMITS = [
   "Playwright WebKit is not iOS Safari. A green matrix run is not a real iPhone.",
   "Do not assert a GPU tier inside an emulated project. The page asks for a tier. The phone measures it.",

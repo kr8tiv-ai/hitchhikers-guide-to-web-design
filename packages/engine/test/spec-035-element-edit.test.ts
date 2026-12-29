@@ -21,6 +21,7 @@ import {
   recordElementEdit,
   revertElementEdit,
   runElementEdit,
+  setElementEditGateHook,
   setProjectBuildRunner,
   writeBuildRevision,
   writeDesignLock,
@@ -28,6 +29,10 @@ import {
   type ElementEditTarget,
 } from "../src/index.ts";
 import { removeTempDir } from "./remove-temp.ts";
+
+// Spec 036a reruns the design gates on Accept. These Spec 035 cases stub that
+// rerun so they stay about apply, accept, and revert.
+setElementEditGateHook(async () => undefined);
 
 const WHEN = "2026-12-29T01:00:00.000Z";
 const BEFORE_BUTTON = "Visit hours";

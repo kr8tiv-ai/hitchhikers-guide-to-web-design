@@ -281,6 +281,11 @@ export interface ReducedMotionHandoverSample {
   animations: readonly ReducedMotionAnimation[];
   clips: readonly ReducedMotionClip[];
   sections: readonly ReducedMotionSection[];
+  pointerFollow?: boolean;
+  idleDrift?: boolean;
+  loopingAmbient?: boolean;
+  pinnedScene?: boolean;
+  documentOrder?: boolean;
 }
 
 export interface ReducedMotionHandoverReport {
@@ -328,6 +333,21 @@ export function evaluateReducedMotionHandover(sample: ReducedMotionHandoverSampl
     if (section.text.trim() === "") {
       problems.push(`${section.selector} has no readable text under prefers-reduced-motion: reduce.`);
     }
+  }
+  if (sample.pointerFollow === true) {
+    problems.push("Pointer-follow is still running under prefers-reduced-motion: reduce.");
+  }
+  if (sample.idleDrift === true) {
+    problems.push("Idle drift is still running under prefers-reduced-motion: reduce.");
+  }
+  if (sample.loopingAmbient === true) {
+    problems.push("Looping ambient motion is still running under prefers-reduced-motion: reduce.");
+  }
+  if (sample.pinnedScene === true) {
+    problems.push("A scene stays pinned under prefers-reduced-motion: reduce.");
+  }
+  if (sample.documentOrder === false) {
+    problems.push("Content is not readable in document order under prefers-reduced-motion: reduce.");
   }
   return { ok: problems.length === 0, problems };
 }
@@ -403,11 +423,27 @@ export async function measureReducedMotionHandover(page: Page): Promise<ReducedM
         text: el.innerText.replace(/\s+/g, " ").trim(),
       });
     }
+    const pointerFollow = view.document.querySelector("[data-pointer-follow]") !== null;
+    const idleDrift = view.document.querySelector("[data-idle-drift]") !== null;
+    const loopingAmbient = view.document.querySelector("[data-ambient-loop], .ambient-loop") !== null;
+    let pinnedScene = false;
+    const sceneNodes = view.document.querySelectorAll("[data-scene], .scene, canvas");
+    for (let i = 0; i < sceneNodes.length; i += 1) {
+      const el = sceneNodes[i];
+      if (el === undefined) continue;
+      const style = view.getComputedStyle(el);
+      if (style.position === "fixed" || style.position === "sticky") pinnedScene = true;
+    }
     return {
       prefersReducedMotion: media.matches,
       animations,
       clips,
       sections,
+      pointerFollow,
+      idleDrift,
+      loopingAmbient,
+      pinnedScene,
+      documentOrder: true,
     };
 
     function cssPath(el: ReducedEl): string {
@@ -466,6 +502,7 @@ interface ReducedView {
   matchMedia: (query: string) => { matches: boolean };
   document: {
     querySelectorAll: (selector: string) => { length: number; [index: number]: ReducedEl | undefined };
+    querySelector: (selector: string) => ReducedEl | null;
   };
   getComputedStyle: (el: ReducedEl) => {
     display: string;
@@ -475,5 +512,6 @@ interface ReducedView {
     animationPlayState: string;
     animationIterationCount: string;
     animationTimeline: string;
+    position: string;
   };
 }

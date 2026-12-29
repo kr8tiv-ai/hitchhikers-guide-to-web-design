@@ -78,6 +78,7 @@ export {
   OPTIONAL_DEVICE_LABS,
   OPTIONAL_ENGINES,
   PHONE_CLASS_WIDTHS,
+  LAYOUT_GATE_VIEWPORTS,
   buildDeviceMatrix,
   missingDescriptorMessage,
   runDeviceMatrix,
@@ -339,3 +340,20 @@ export {
 } from "./comp-compare.ts";
 export { probeVariantStructure, structureProbeExpression } from "./variant-structure-probe.ts";
 export type { ProbeVariantStructureInput, StructureDomReading } from "./variant-structure-probe.ts";
+export { DESIGN_CHECK_STATUSES, designGatesHold } from "./design-gate-status.ts";
+export type { DesignCheck, DesignCheckStatus, DesignGateReport } from "./design-gate-status.ts";
+export {
+  FIRST_INTERACTIVE_SCENE_BUDGET_BYTES,
+  FIRST_STATIC_VIEW_BUDGET_BYTES,
+  HIT_TARGET_MIN_PX,
+  SUBJECT_OUTSIDE_SHARE_MAX,
+} from "./design-gate-thresholds.ts";
+export { inspectLayoutHtml } from "./viewport-layout-gate.ts";
+export { inspectScrollTrapHtml } from "./scroll-trap-gate.ts";
+export { inspectResilienceHtml } from "./resilience-gate.ts";
+export { inspectLinkSanityHtml } from "./link-sanity.ts";
+export { inspectColdPerformanceHtml } from "./cold-performance-gate.ts";
+export type { ColdPerformanceMetrics, ColdPerformanceReport } from "./cold-performance-gate.ts";
+export { inspectTypographyDefaultsHtml } from "./typography-defaults.ts";
+export { runSiteDesignGates, siteDesignGatesPath } from "./site-design-gates.ts";
+export type { SiteDesignGateRequest, SiteDesignGateResult, SiteDesignPart } from "./site-design-gates.ts";

@@ -37,6 +37,17 @@ body {
   transform: none;
 }
 
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+canvas,
+video,
+.scene {
+  touch-action: pan-y;
+}
+
 .top {
   display: flex;
   justify-content: space-between;

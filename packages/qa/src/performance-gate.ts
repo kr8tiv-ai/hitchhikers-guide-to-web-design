@@ -503,11 +503,37 @@ export function evaluateBlueprintPerformance(input: BlueprintBudgetInput): Bluep
 export function performanceBesideCompare(
   compareReasons: readonly string[],
   performance: BlueprintBudgetResult,
+  metrics?: {
+    firstStaticViewBytes?: number;
+    firstInteractiveSceneBytes?: number;
+    firstUsefulPaintMs?: number;
+    firstControllableFrameMs?: number;
+    droppedFrames?: number;
+    peakJsHeapBytes?: number;
+  },
 ): string[] {
+  const metricLines =
+    metrics === undefined
+      ? []
+      : [
+          metrics.firstStaticViewBytes === undefined
+            ? ""
+            : `Performance: first static view ${metrics.firstStaticViewBytes} bytes.`,
+          metrics.firstInteractiveSceneBytes === undefined
+            ? ""
+            : `Performance: first interactive scene ${metrics.firstInteractiveSceneBytes} bytes.`,
+          metrics.firstUsefulPaintMs === undefined ? "" : `Performance: first useful paint ${metrics.firstUsefulPaintMs} ms.`,
+          metrics.firstControllableFrameMs === undefined
+            ? ""
+            : `Performance: first controllable frame ${metrics.firstControllableFrameMs} ms.`,
+          metrics.droppedFrames === undefined ? "" : `Performance: dropped frames ${metrics.droppedFrames}.`,
+          metrics.peakJsHeapBytes === undefined ? "" : `Performance: peak JS heap ${metrics.peakJsHeapBytes} bytes.`,
+        ].filter((line) => line !== "");
   return [
     ...compareReasons.map((line) => `Blueprint compare: ${line}`),
     ...performance.reasons.map((line) => `Performance: ${line}`),
     ...performance.warnings.map((line) => `Performance warning: ${line}`),
+    ...metricLines,
   ];
 }
 

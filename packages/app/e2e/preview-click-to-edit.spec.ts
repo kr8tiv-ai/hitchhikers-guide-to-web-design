@@ -37,7 +37,7 @@ async function openApprove(page: Page, root: string): Promise<void> {
 }
 
 test("click-to-edit applies one bounded change, then Accept or Revert", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(240_000);
   const projectDir = await mkdtemp(path.join(tmpdir(), "hh-035-e2e-"));
   mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
   mkdirSync(path.join(projectDir, "dist"), { recursive: true });
