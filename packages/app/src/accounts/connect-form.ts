@@ -13,7 +13,10 @@ export function renderBackendConnectForm(connected: boolean, token = "", error =
     return `<section data-backend-connect><p>The database and sign-in service are connected.</p></section>`;
   }
   const csrf = token === "" ? "" : `<input type="hidden" name="csrf" value="${token.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}" />`;
-  const inline = error.trim() === "" ? "" : `<p class="hh-error" data-backend-error>${error.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</p>`;
+  const inline =
+    error.trim() === ""
+      ? ""
+      : `<p class="hh-error" role="alert" data-backend-error>${error.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</p>`;
   return [
     `<section data-backend-connect>`,
     `<h2>${BACKEND_CONNECT_TITLE}</h2>`,

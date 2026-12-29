@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -119,6 +119,11 @@ test("publish checks sign-in and a test listing after the public key is connecte
       () => writeBackendConnection(dir, "https://example.supabase.co", "service_role_secret"),
       /service-role/,
     );
+    const serviceJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: "service_role" })).toString("base64url")}.sig`;
+    assert.throws(
+      () => writeBackendConnection(dir, "https://example.supabase.co", serviceJwt),
+      /service-role/,
+    );
     const check = await checkAccountsPublish(dir, ANSWERS, "Sign in and listings.");
     assert.equal(check.ok, true);
     assert.equal(check.live, true);
@@ -132,4 +137,44 @@ test("publish checks sign-in and a test listing after the public key is connecte
 test("accounts keep the static stack and still react to sign-in by planning a backend", () => {
   const pick = decideStack("# Site Brief\n\n## Hosting\n\nHostinger.\n\n## Features\n\nSign in and listings.\n");
   assert.equal(pick.pick, "astro");
+});
+
+test("listings join the designed site and a connection bakes live into that output page", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-047-designed-"));
+  try {
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "dist", "site.css"),
+      "body{font-family:Georgia,serif;background:#f4efe6;color:#1b1b1b} header{padding:16px}",
+      "utf8",
+    );
+    writeFileSync(
+      path.join(dir, "dist", "index.html"),
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Finca Directa</title><link rel="stylesheet" href="site.css"><style>header strong{letter-spacing:.04em}</style></head><body data-site="farm"><header><strong>Finca Directa</strong></header><main><h1>Find farmland</h1></main></body></html>`,
+      "utf8",
+    );
+    const written = writeAccountsSite(dir, ANSWERS, "Accounts and listings.");
+    assert.equal(written.written, true);
+    assert.equal(written.live, false);
+    const designed = readFileSync(path.join(dir, "dist", "listings.html"), "utf8");
+    const designedCss = readFileSync(path.join(dir, "dist", "listings.css"), "utf8");
+    const published = readFileSync(path.join(dir, "public", "listings.html"), "utf8");
+    assert.match(designed, /href="site\.css"/);
+    assert.match(designed, /<header><strong>Finca Directa<\/strong><\/header>/);
+    assert.match(designedCss, /letter-spacing:\.04em/);
+    assert.match(designed, /data-listings-page/);
+    assert.match(designed, /<body data-site="farm">/);
+    assert.match(designed, /"live":false/);
+    assert.equal(designedCss.includes("background: #fff"), false);
+    assert.match(published, /Sign-in is not live yet/);
+    writeBackendConnection(dir, "https://example.supabase.co", "public-anon-key");
+    const liveDesigned = readFileSync(path.join(dir, "dist", "listings.html"), "utf8");
+    const livePublic = readFileSync(path.join(dir, "public", "listings.html"), "utf8");
+    assert.match(liveDesigned, /"live":true/);
+    assert.match(liveDesigned, /href="site\.css"/);
+    assert.match(liveDesigned, /Finca Directa/);
+    assert.match(livePublic, /"live":true/);
+  } finally {
+    removeTempDir(dir);
+  }
 });

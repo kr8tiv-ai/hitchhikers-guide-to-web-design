@@ -28,14 +28,14 @@ export function writeAccountsSite(
   const pub = path.join(projectDir, "public");
   mkdirSync(hidden, { recursive: true });
   mkdirSync(pub, { recursive: true });
-  const publicHtml = siteHtml(live, connection?.url ?? "", connection?.anonKey ?? "", "", "");
+  const publicHtml = siteHtml(live, connection?.url ?? "", connection?.anonKey ?? "", "", "", "");
   writeFileSync(path.join(hidden, "schema.sql"), LISTINGS_SCHEMA_SQL, "utf8");
   writeFileSync(path.join(hidden, "PLAN.md"), planMarkdown(live), "utf8");
   writeFileSync(path.join(hidden, "site.html"), publicHtml.replace('src="listings-runtime.js"', 'src="runtime.js"'), "utf8");
   writeFileSync(path.join(hidden, "runtime.js"), runtime, "utf8");
   writeFileSync(path.join(pub, "listings.html"), publicHtml, "utf8");
   writeFileSync(path.join(pub, "listings-runtime.js"), runtime, "utf8");
-  writeFileSync(path.join(pub, "listings.css"), listingsCss(), "utf8");
+  writeFileSync(path.join(pub, "listings.css"), listingsCss(false), "utf8");
   if (siteOutputReady(projectDir)) {
     writeDesignedListings(projectDir, live, connection?.url ?? "", connection?.anonKey ?? "", runtime);
   }
@@ -46,17 +46,19 @@ function writeDesignedListings(projectDir: string, live: boolean, url: string, a
   const output = resolveSiteOutputDir(projectDir);
   const home = existsSync(output.entryAbs) ? readFileSync(output.entryAbs, "utf8") : "";
   const chrome = siteChrome(home);
-  const html = siteHtml(live, url, anonKey, chrome.head, chrome.header);
+  const html = siteHtml(live, url, anonKey, chrome.head, chrome.header, chrome.bodyAttrs);
   writeFileSync(path.join(output.abs, "listings.html"), html, "utf8");
   writeFileSync(path.join(output.abs, "listings-runtime.js"), runtime, "utf8");
-  writeFileSync(path.join(output.abs, "listings.css"), listingsCss(), "utf8");
+  writeFileSync(path.join(output.abs, "listings.css"), `${listingsCss(true)}${chrome.inlineCss}`, "utf8");
 }
 
-function siteChrome(home: string): { head: string; header: string } {
+function siteChrome(home: string): { head: string; header: string; bodyAttrs: string; inlineCss: string } {
   const links = [...home.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*>/gi)].map((match) => match[0]);
-  const styles = [...home.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((match) => match[0]);
+  const styles = [...home.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1] ?? "");
   const header = /<header\b[\s\S]*?<\/header>/i.exec(home)?.[0] ?? "";
-  return { head: [...links, ...styles].join("\n  "), header };
+  const bodyAttrs = /<body\b([^>]*)>/i.exec(home)?.[1] ?? "";
+  const inlineCss = styles.length === 0 ? "" : `\n${styles.join("\n")}\n`;
+  return { head: links.join("\n  "), header, bodyAttrs, inlineCss };
 }
 
 function planMarkdown(live: boolean): string {
@@ -75,19 +77,22 @@ function planMarkdown(live: boolean): string {
   ].join("\n");
 }
 
-function listingsCss(): string {
-  return [
-    "body { margin: 0; font-family: Inter, \"Segoe UI\", sans-serif; background: #fff; color: #17191c; }",
+function listingsCss(designed: boolean): string {
+  const rules = [
     "main.hh-listings { max-width: 720px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }",
-    "form, article, ul { display: grid; gap: 8px; }",
-    "label { display: grid; gap: 4px; }",
-    "input, textarea, button { font: inherit; padding: 8px 10px; }",
-    "button { background: #111418; color: #fff; border: 0; border-radius: 8px; }",
+    "main.hh-listings form, main.hh-listings article, main.hh-listings ul { display: grid; gap: 8px; }",
+    "main.hh-listings label { display: grid; gap: 4px; }",
+    "main.hh-listings input, main.hh-listings textarea, main.hh-listings button { font: inherit; padding: 8px 10px; }",
+    "main.hh-listings button, [data-sign-out] { background: #111418; color: #fff; border: 0; border-radius: 8px; }",
     "",
-  ].join("\n");
+  ];
+  if (!designed) {
+    rules.unshift('body { margin: 0; font-family: Inter, "Segoe UI", sans-serif; background: #fff; color: #17191c; }');
+  }
+  return rules.join("\n");
 }
 
-function siteHtml(live: boolean, url: string, anonKey: string, head: string, header: string): string {
+function siteHtml(live: boolean, url: string, anonKey: string, head: string, header: string, bodyAttrs: string): string {
   const status = live
     ? "The connected service is saved. Sign-in stays unavailable until the page runtime is ready."
     : NOT_LIVE_LINE;
@@ -100,7 +105,7 @@ function siteHtml(live: boolean, url: string, anonKey: string, head: string, hea
   <title>Listings</title>
   ${chromeHead}
 </head>
-<body>
+<body${bodyAttrs}>
   ${chromeHeader}
   <main class="hh-listings" data-listings-page>
   <p data-accounts-status>${status}</p>
