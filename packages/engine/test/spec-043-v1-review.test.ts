@@ -101,6 +101,34 @@ test("scroll film is written onto the homepage with the chosen file", () => {
   }
 });
 
+test("scroll film binds Imagine output and owner uploads onto the built homepage", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-bind-"));
+  try {
+    mkdirSync(path.join(dir, "out"), { recursive: true });
+    mkdirSync(path.join(dir, "src", "assets", "generated", "clips"), { recursive: true });
+    mkdirSync(path.join(dir, ".hitchhiker", "uploads", "owner"), { recursive: true });
+    writeFileSync(path.join(dir, "package.json"), `${JSON.stringify({ dependencies: { next: "15.0.0" } })}\n`);
+    writeFileSync(
+      path.join(dir, "out", "index.html"),
+      `<!doctype html><html><body><section><h1>Farm</h1></section><section><h2>Listings</h2></section></body></html>`,
+    );
+    writeFileSync(path.join(dir, "src", "assets", "generated", "clips", "hero-film.mp4"), "imagine-mp4");
+    writeFileSync(path.join(dir, ".hitchhiker", "uploads", "owner", "hero-film.jpg"), "owner-jpg");
+    const file = writeScrollFilm(dir, "hero-film.mp4", "hero-film.jpg");
+    assert.equal(file, path.join(dir, "out", "index.html"));
+    assert.equal(file, homepagePath(dir));
+    assert.equal(readFileSync(path.join(dir, "out", "hero-film.mp4"), "utf8"), "imagine-mp4");
+    assert.equal(readFileSync(path.join(dir, "out", "hero-film.jpg"), "utf8"), "owner-jpg");
+    const html = readFileSync(file, "utf8");
+    assert.match(html, /hero-film\.mp4/);
+    assert.equal(html.includes("The section after the opening film."), false);
+    assert.equal(html.includes("Choose a video file for the opening"), false);
+    assert.equal(existsSync(path.join(dir, "public", "index.html")), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("an existing prompt plan still rewrites the media plan and homepage film", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-043-rebuild-"));
   try {
