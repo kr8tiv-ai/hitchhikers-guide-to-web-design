@@ -27,6 +27,7 @@ import {
   ownerHasLogo,
   pickLogo,
   pickSectionOption,
+  ensureGalleryMatchReady,
   prepareTailoredGallery,
   readApprovedPreview,
   readFlow,
@@ -38,6 +39,7 @@ import {
   readTailored,
   readTaste,
   recordTailoredReaction,
+  scheduleGalleryMatch,
   refineLogo,
   refreshGalleryMatch,
   savedLogoFile,
@@ -88,7 +90,7 @@ export function openTaste(projectDir: string, change: boolean): string {
   return renderTasteView(readTaste(projectDir), flow);
 }
 
-export function openTailoredGallery(projectDir: string): string {
+export async function openTailoredGallery(projectDir: string): Promise<string> {
   const flow = ensureFlow(projectDir);
   if (!canStartPhase(flow, "taste") && flow.phase !== "taste" && flow.phase !== "brand") {
     // Gallery stays reachable from the desk nav. A missing earlier approval still shows the four sites.
@@ -97,6 +99,7 @@ export function openTailoredGallery(projectDir: string): string {
   if (pack.error !== null) {
     return `<section id="hh-gallery" data-phase="error"><h1 class="hh-headline">The gallery pack is invalid</h1><p>${escapeHtml(pack.error)}</p></section>`;
   }
+  await ensureGalleryMatchReady(projectDir, pack.entries);
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   refreshGalleryMatch(projectDir, pack.entries, answers);
   const opened = prepareTailoredGallery(projectDir, pack.entries, answers);
@@ -188,17 +191,12 @@ async function applyScope(projectDir: string, scope: string, form: FormBody): Pr
 function applyTaste(projectDir: string, form: FormBody): string {
   const choice = form.action as TasteChoice;
   const next = writeTaste(projectDir, applyTasteChoice(readTaste(projectDir), choice, form.note));
+  scheduleGalleryMatch(projectDir);
   applyFlowChoice(projectDir, `taste-${choice}`, tasteSummary(next));
   if (next.done) {
     let flow = ensureFlow(projectDir);
     if (!flow.approved.includes("taste")) flow = approvePhase(flow, "taste");
     writeFlow(projectDir, flow);
-    const pack = galleryPackEntries().entries;
-    refreshGalleryMatch(
-      projectDir,
-      pack,
-      loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value })),
-    );
     return "/gallery";
   }
   return "/taste";

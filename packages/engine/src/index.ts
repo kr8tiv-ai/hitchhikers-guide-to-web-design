@@ -199,9 +199,15 @@ export {
 export type { TailoredAnswer, TailoredCard, TailoredReaction, TailoredReactionRow, TailoredState } from "./guide/tailored-gallery.ts";
 export {
   answersFromProject,
+  awaitGalleryMatch,
+  ensureGalleryMatchReady,
+  galleryPackForMatch,
   matchGalleryWithGrok,
   prepareTailoredGallery,
   refreshGalleryMatch,
+  scheduleGalleryMatch,
+  setGalleryMatchThink,
+  sourceGalleryPool,
 } from "./guide/gallery-match.ts";
 export {
   FLOW_BUILD_REL,

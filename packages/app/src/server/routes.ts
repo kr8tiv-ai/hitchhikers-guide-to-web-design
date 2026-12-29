@@ -50,6 +50,7 @@ import {
   loadTree,
   loveCount,
   openInterview,
+  scheduleGalleryMatch,
   readRevisitId,
   readSaveNoticeSync,
   writeRevisitId,
@@ -3495,7 +3496,7 @@ async function handleGet(
     return;
   }
   if (pathname === "/gallery") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", await openTailoredGallery(projectDir), notice), projectDir, token, false);
     return;
   }
   if (pathname === "/api/gallery") {
@@ -6631,6 +6632,7 @@ async function editStoredAnswer(
     confirmOwnerReplace: true,
   });
   if (!saved.ok) return false;
+  scheduleGalleryMatch(projectDir);
   return true;
 }
 
