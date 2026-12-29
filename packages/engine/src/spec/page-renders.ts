@@ -180,6 +180,7 @@ async function runRender(key: string): Promise<void> {
  */
 export function onDesignLocked(projectDir: string): void {
   if (!designLockMatches(projectDir)) return;
+  if (existsSync(path.join(projectDir, ".hitchhiker", "chat-site-build.json"))) return;
   schedulePageRenders(projectDir);
 }
 
