@@ -53,6 +53,7 @@ export interface GateEl {
   querySelector: (selector: string) => GateEl | null;
   querySelectorAll: (selector: string) => GateNodeList;
   focus?: (opts?: { focusVisible?: boolean }) => void;
+  scrollIntoView: (opts?: { block?: string; inline?: string }) => void;
   blur: () => void;
   click: () => void;
   addEventListener: (type: string, listener: (event: GateEvent) => void) => void;

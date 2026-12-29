@@ -595,6 +595,9 @@ export function guidedSiteHtml(view: GuidedSampleView = defaultView()): string {
     ${seamMarkup(shopVisit)}
     ${sectionMarkup(visit, false)}
   </main>
+  <footer>
+    <p>Mostly Towels keeps the cloth, the hours, and the visit details in the page.</p>
+  </footer>
   <script src="./site.js"></script>
 </body>
 </html>
@@ -608,7 +611,10 @@ export function guidedSiteCss(view: GuidedSampleView = defaultView()): string {
 .skip:focus { transform: none; }
 header { padding: 12px 16px; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; }
-nav a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+nav a, button, a.cta { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; }
+a.cta { margin-top: 8px; background: #f4ecdc; color: #2a2018; text-decoration: none; }
+a:focus-visible, button:focus-visible { outline: 3px solid #2a2018; outline-offset: 2px; }
+footer { padding: 24px 20px; }
 section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
 #hero, #shop, #visit { color: #f4ecdc; }
 #hero { background: ${heroTone(hero.tone)}; }
@@ -621,6 +627,8 @@ section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
 .hero-layout[data-hero-layout="center"] { justify-items: center; text-align: center; }
 .hero-layout[data-hero-layout="wide"] { grid-template-columns: 1fr; }
 .hero-layout img, .section-still { width: min(100%, 28rem); height: auto; display: block; }
+img, video, .glass, .hero-layout, main, section { max-width: 100%; min-width: 0; box-sizing: border-box; }
+h1, h2, p, a.cta { overflow-wrap: anywhere; }
 .hero-layout[data-hero-crop="left"] img { object-fit: cover; object-position: left center; max-height: 16rem; }
 .hero-layout[data-hero-crop="right"] img { object-fit: cover; object-position: right center; max-height: 18rem; }
 .hero-layout[data-hero-crop="top"] img { object-fit: cover; object-position: center top; max-height: 14rem; }
@@ -628,7 +636,7 @@ section { min-height: 100vh; padding: 32px 20px; box-sizing: border-box; }
 .glass { max-width: 36rem; padding: 24px; border: 1px solid rgba(244, 236, 220, 0.45); background: rgba(244, 236, 220, 0.16); backdrop-filter: blur(12px); }
 .sample-note { font-size: 0.95rem; }
 .seam { min-height: 12rem; display: grid; place-items: center; background: #2a2018; color: #f4ecdc; padding: 16px; }
-.seam video, .seam img { width: min(100%, 36rem); height: auto; }
+.seam video, .seam img { width: min(100%, 36rem); height: auto; touch-action: pan-y; }
 .seam[data-motion-preset="cinematic-dolly"] { letter-spacing: 0.02em; }
 .seam[data-motion-preset="refractive-glass"] { background: linear-gradient(90deg, #2a2018, #a87a4e, #2a2018); }
 .seam[data-motion-preset="perspective-morph"] { transform: perspective(800px) rotateX(2deg); }
@@ -894,13 +902,14 @@ function sectionMarkup(section: GuidedSectionView, hero: boolean): string {
   const note = editNoteMarkup(section);
   const image = `<img class="section-still" src="./${escapeHtml(section.imageRel)}" alt="${escapeHtml(`${section.title} towel still`)}" data-asset="${escapeHtml(section.id)}" onerror="this.onerror=null;this.src='./assets/fallback.png';">`;
   if (hero) {
-    return `<section id="hero" data-section="hero" data-hero-variant="${section.variant}" data-hero-digest="${escapeHtml(section.digest)}" class="hero-${escapeHtml(section.layout)}${tweakClass}">
+    return `<section id="hero" tabindex="-1" data-section="hero" data-hero-variant="${section.variant}" data-hero-digest="${escapeHtml(section.digest)}" class="hero-${escapeHtml(section.layout)}${tweakClass}">
       <div class="hero-layout" data-hero-layout="${escapeHtml(section.layout)}" data-hero-crop="${escapeHtml(section.crop)}" data-hero-tone="${escapeHtml(section.tone)}">
         ${image}
         <div class="glass">
           <p>${escapeHtml(section.kicker)}</p>
           <h1>${escapeHtml(section.heading)}</h1>
           <p>${escapeHtml(section.body)}</p>
+          <a class="cta" data-primary href="#shop">See the towels</a>
           ${note}
         </div>
       </div>

@@ -56,7 +56,10 @@ export function siteDesignGatesPath(root: string): string {
 
 export async function runSiteDesignGates(request: SiteDesignGateRequest): Promise<SiteDesignGateResult> {
   const parts = request.parts ?? ALL_PARTS;
-  const assets = request.assets ?? {};
+  const assets = {
+    ...(request.outputDir === undefined || request.outputDir.trim() === "" ? {} : await loadOutputAssets(request.outputDir)),
+    ...(request.assets ?? {}),
+  };
   return withDesignBrowser(async (browser) => {
     const checks: DesignCheck[] = [];
     let performance: ColdPerformanceReport | undefined;
@@ -77,7 +80,7 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
         checks.push(...(await inspectLayoutHtml(request.html, { assets, browser })).checks);
       }
       if (parts.includes("reduced-motion")) {
-        const reduced = await inspectReducedMotionHtml(request.html);
+        const reduced = await inspectReducedMotionHtml(request.html, { assets, browser });
         checks.push({
           id: "reduced-motion",
           ruleId: "viewport.reduced-motion",
@@ -156,6 +159,42 @@ export async function runSiteDesignGates(request: SiteDesignGateRequest): Promis
     );
     return result;
   });
+}
+
+async function loadOutputAssets(outputDir: string): Promise<Record<string, Buffer>> {
+  const assets: Record<string, Buffer> = {};
+  await collectOutputAssets(outputDir, "", assets);
+  return assets;
+}
+
+async function collectOutputAssets(dir: string, prefix: string, assets: Record<string, Buffer>): Promise<void> {
+  let names: string[] = [];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const abs = path.join(dir, name);
+    let info;
+    try {
+      info = await stat(abs);
+    } catch {
+      continue;
+    }
+    const rel = `${prefix}${name}`;
+    if (info.isDirectory()) {
+      await collectOutputAssets(abs, `${rel}/`, assets);
+      continue;
+    }
+    if (!info.isFile()) continue;
+    if (!/\.(css|js|mjs|png|jpe?g|webp|gif|svg|mp4|webm|mov|woff2?|glb)$/i.test(name)) continue;
+    try {
+      assets[`/${rel.replace(/\\/g, "/")}`] = await readFile(abs);
+    } catch {
+      // A missing export file stays absent so the gate can report the page as served.
+    }
+  }
 }
 
 async function previewScriptLeak(request: SiteDesignGateRequest): Promise<string | null> {

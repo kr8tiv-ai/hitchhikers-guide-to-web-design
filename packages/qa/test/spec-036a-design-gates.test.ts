@@ -287,6 +287,41 @@ test("scroll-trap fixtures: touch-action none fails, preventDefault fails, pan-y
   );
 });
 
+test("scroll-trap checks every seam video, including the second clip", { timeout: 90_000 }, async () => {
+  const trapped = await inspectScrollTrapHtml(
+    shell(
+      `${passingBody()}
+      <video data-seam-clip="hero-shop" muted playsinline style="width:100%;height:40vh;display:block;touch-action:pan-y"></video>
+      <video data-seam-clip="shop-visit" muted playsinline style="width:100%;height:40vh;display:block;touch-action:pan-y"></video>
+      <script>
+        document.querySelector('[data-seam-clip="shop-visit"]').addEventListener("touchmove", (event) => { event.preventDefault(); }, { passive: false });
+        document.querySelector('[data-seam-clip="shop-visit"]').addEventListener("wheel", (event) => { event.preventDefault(); }, { passive: false });
+      </script>
+      <div style="height:200vh"></div>`,
+    ),
+  );
+  const hit = trapped.checks.find(
+    (check) =>
+      (check.ruleId === "scroll-trap.swipe" || check.ruleId === "scroll-trap.prevent-default") &&
+      check.status === "fail",
+  );
+  assert.ok(hit, JSON.stringify(trapped.checks.filter((check) => check.status === "fail")));
+  assert.match(`${hit?.selector ?? ""} ${hit?.reason ?? ""}`, /shop-visit|video/);
+});
+
+test("resilience blocks each seam clip named in the HTML", { timeout: 180_000 }, async () => {
+  const html = shell(
+    `${passingBody()}
+    <div class="seam" data-seam="hero-shop"><video data-seam-clip="hero-shop" muted playsinline poster="${POSTER}"><source src="/seams/hero-shop.mp4" type="video/mp4"></video></div>
+    <div class="seam" data-seam="shop-visit"><video data-seam-clip="shop-visit" muted playsinline poster="${POSTER}"><source src="/seams/shop-visit.mp4" type="video/mp4"></video></div>`,
+  );
+  const report = await inspectResilienceHtml(html);
+  const blocked = report.checks.filter((check) => check.ruleId.startsWith("resilience.matrix.video-blocked:"));
+  assert.equal(blocked.some((check) => check.ruleId.includes("hero-shop.mp4")), true, JSON.stringify(blocked.map((check) => check.ruleId)));
+  assert.equal(blocked.some((check) => check.ruleId.includes("shop-visit.mp4")), true, JSON.stringify(blocked.map((check) => check.ruleId)));
+  assert.equal(blocked.some((check) => check.ruleId.includes("hero.mp4") && !check.ruleId.includes("hero-shop")), false);
+});
+
 test("HTML-first fails when content exists only on canvas, and an empty page fails", { timeout: 90_000 }, async () => {
   const canvasOnly = await inspectResilienceHtml(
     `<!doctype html><html><head><title>Scene</title></head><body>
