@@ -188,6 +188,16 @@ opentype.js 2.0.0
 Fonts, self-hosted, SIL OFL-1.1, no CDN
 ---------------------------------------
 
+Inter (app chrome)
+  Designer: Rasmus Andersson
+  Copyright 2016 The Inter Project Authors
+  (https://github.com/rsms/inter)
+  License file: packages/app/public/fonts/Inter-OFL.txt
+  Shipped weights (static instances, woff2 only):
+    Inter-Regular.woff2
+    Inter-SemiBold.woff2
+    Inter-Bold.woff2
+
 Bricolage Grotesque (display and UI)
   Designer: Mathieu Triay
   Copyright 2022 The Bricolage Grotesque Project Authors

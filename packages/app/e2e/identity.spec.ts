@@ -137,15 +137,15 @@ test.describe("desk identity", () => {
   test("theme-color and the favicon follow the color scheme", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    expect(await activeTheme(page)).toBe("#8e2f1a");
+    expect(await activeTheme(page)).toBe("#111418");
     await page.goto(new URL("/favicon.svg", url).href, { waitUntil: "domcontentloaded" });
-    expect(await paperFill(page)).toBe("rgb(243, 235, 221)");
+    expect(await paperFill(page)).toBe("rgb(255, 255, 255)");
 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    expect(await activeTheme(page)).toBe("#e6a15c");
+    expect(await activeTheme(page)).toBe("#d5d8dc");
     await page.goto(new URL("/favicon.svg", url).href, { waitUntil: "domcontentloaded" });
-    expect(await paperFill(page)).toBe("rgb(18, 16, 14)");
+    expect(await paperFill(page)).toBe("rgb(255, 255, 255)");
   });
 
   test("desk and dashboard boxes stay within 1px of the pre-identity baseline", async ({ browser }) => {

@@ -743,6 +743,13 @@ export function recordedField(
   if (key === "imagery" && /grok imagine|upload my own videos/i.test(text) && !/hero film/i.test(text)) {
     text = `${text} Hero film.`.trim();
   }
+  if ((key === "motion" || key === "imagery") && text !== "") {
+    const ids = key === "motion" ? ["Q-21"] : ["Q-22", "Q-22a"];
+    const assumed = facts.answers.some(
+      (answer) => ids.includes(answer.id) && (answer.status === "SKIPPED" || answer.status === "SUGGESTED" || /^ASSUMED:/i.test(answer.value)),
+    );
+    if (assumed && !/\bAssumed\b/.test(text)) text = `${text} Assumed.`.trim();
+  }
   if (key === "hosting") {
     const legal = (byId.get("Q-24") ?? "").trim();
     const named = /hosting:\s*([^.]+)/i.exec(legal)?.[1]?.trim() ?? "";

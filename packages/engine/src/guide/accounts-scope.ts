@@ -1,6 +1,6 @@
 /**
  * Record accounts and listings when the interview asks for them.
- * This spec does not build the backend.
+ * The site build writes the working accounts pages from this scope.
  */
 
 export const ACCOUNTS_SCOPE_LINE =
@@ -30,7 +30,8 @@ export function accountsScopeFromAnswers(
   answers: ReadonlyArray<{ id: string; value?: string; text?: string }>,
 ): AccountsScope {
   const blob = answers.map((answer) => answer.value ?? answer.text ?? "").join("\n");
-  const accounts = ACCOUNT.test(blob);
+  const noAccounts = /\b(?:no|without)\s+(?:accounts?|sign[- ]?in|log[- ]?in)\b/i.test(blob);
+  const accounts = ACCOUNT.test(blob) && !noAccounts;
   const listings = LISTING.test(blob);
   const uploads = UPLOAD.test(blob) && listings;
   const search = SEARCH.test(blob);

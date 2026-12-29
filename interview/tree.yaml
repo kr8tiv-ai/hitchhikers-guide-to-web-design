@@ -450,7 +450,7 @@ questions:
     module: motion-and-video
     part: "Part 5 of 6. Motion and video"
     depth: [express, standard, deep]
-    ask: "Do you want video on the site? If yes, should Grok Imagine make it, or will you use your own videos or images?"
+    ask: "Where should video come from?"
     why: "Video choice sets the hero film slot and the imagery plan. Generation uses your Grok subscription."
     input: [choice, upload, text, voice]
     buttons: ["Make videos with Grok Imagine", "I will upload my own videos", "Photos only, no video"]

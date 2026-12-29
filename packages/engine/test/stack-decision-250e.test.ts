@@ -126,7 +126,7 @@ test("approveSitePlan writes a STACK-DECISION deploy can parse from Hosting and 
   assert.equal(await approvedPick(draft({ hosting: "Next.js" })), "next");
   assert.equal(await approvedPick(draft({ features: "a React app" })), "next");
   assert.equal(await approvedPick(draft({ features: "needs a server" })), "next");
-  assert.equal(await approvedPick(draft({ features: "user accounts" })), "next");
+  assert.equal(await approvedPick(draft({ features: "user accounts" })), "astro");
   assert.equal(await approvedPick(draft({ hosting: "Vite" })), "vite-react");
   assert.equal(await approvedPick(draft({ features: "React SPA" })), "vite-react");
   assert.equal(await approvedPick(draft({ hosting: "Vite or Next.js" })), "vite-react");
@@ -159,11 +159,10 @@ test("draftBriefPlan and prepareSiteBuild pass the chosen stack and name the sta
   try {
     await draftBriefPlan(nextDir, markdown("Hostinger.", "user accounts"));
     const nextText = scaffoldPrompt(nextDir);
-    assert.match(nextText, /packages\/templates\/next-app/);
-    assert.match(nextText, /next\.config\.ts/);
-    assert.equal(nextText.includes("astro.config.ts"), false);
+    assert.match(nextText, /astro\.config/);
+    assert.equal(nextText.includes("next.config.ts"), false);
     const nextDecision = await parseSiteShape(readFileSync(stackPath(nextDir), "utf8"));
-    assert.equal(nextDecision.pick, "next");
+    assert.equal(nextDecision.pick, "astro");
 
     await prepareSiteBuild(viteDir, markdown("Vite", "A contact form."));
     const viteText = scaffoldPrompt(viteDir);

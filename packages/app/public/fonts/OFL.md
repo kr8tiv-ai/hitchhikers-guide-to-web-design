@@ -2,6 +2,19 @@
 
 No font CDN. `type.css` loads these files with `font-display: swap`. Only the weights the comps use are shipped. Each file is a static instance of the upstream variable font, subset to Latin-1 plus punctuation, with `kern`, `liga`, `calt`, `locl`, and `ccmp`.
 
+## Inter
+
+App chrome and interview. Rasmus Andersson. A clean modern sans-serif for the gallery-white desk.
+
+- Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+- Licence: SIL Open Font License 1.1, full text in `Inter-OFL.txt`
+
+| File | Use |
+| --- | --- |
+| `Inter-Regular.woff2` | Body |
+| `Inter-SemiBold.woff2` | Emphasis |
+| `Inter-Bold.woff2` | Titles |
+
 ## Bricolage Grotesque
 
 Display and UI. Designer Mathieu Triay. Friendly, slightly uneven, confident at large sizes, which is the Don't Panic wordmark without a comic face or a book-cover clone.

@@ -8,8 +8,8 @@ import { DEFAULT_DESCRIPTION, identityHead } from "../server/head.ts";
 import { escapeHtml } from "../card.ts";
 
 const FONT_PRELOADS = [
-  "/public/fonts/BricolageGrotesque-opsz96-wght800.woff2",
-  "/public/fonts/Literata-opsz16-wght400.woff2",
+  "/public/fonts/Inter-Regular.woff2",
+  "/public/fonts/Inter-SemiBold.woff2",
 ] as const;
 
 export function documentHeadExtras(description: string): string {

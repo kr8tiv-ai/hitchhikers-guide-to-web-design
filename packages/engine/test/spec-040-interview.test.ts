@@ -55,7 +55,7 @@ const BASE_ASKS = [
   "Do you have fonts you like, or should we pick? Here are sample pairings.",
   "What is the one moment on the site you want people to remember?",
   "How should the site move?",
-  "Do you want video on the site? If yes, should Grok Imagine make it, or will you use your own videos or images?",
+  "Where should video come from?",
   "Do you have the words for the site, or should the Guide write them for you to approve?",
   "Which legal pages do you need? And is there anything else, such as a web address you already own?",
 ] as const;

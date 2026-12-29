@@ -1,0 +1,81 @@
+.hh-motion-video {
+  display: grid;
+  gap: 16px;
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #17191c;
+}
+
+.hh-motion-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.hh-motion-tile {
+  display: grid;
+  gap: 6px;
+  padding: 0 0 12px;
+  border: 1.5px solid #e3e3e0;
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hh-motion-tile.is-picked {
+  border-color: #111418;
+  box-shadow: 0 0 0 2px #111418;
+}
+
+.hh-motion-tile__preview {
+  display: block;
+  height: 120px;
+  background: linear-gradient(#dfe7e2, #f6f6f4);
+}
+
+.hh-motion-tile__title,
+.hh-motion-tile__detail,
+.hh-motion-tile__picked {
+  padding: 0 12px;
+}
+
+.hh-motion-tile__detail {
+  color: #6b7078;
+  font-size: 13px;
+}
+
+.hh-motion-tile__picked {
+  color: #1d7a43;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.hh-video-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hh-video-chip {
+  border: 1.5px solid #d9dad6;
+  background: #fff;
+  border-radius: 999px;
+  padding: 11px 18px;
+  font: inherit;
+}
+
+.hh-video-chip.is-on {
+  border-color: #111418;
+  background: #111418;
+  color: #fff;
+}
+
+.hh-added-list strong {
+  color: #1d7a43;
+}
+
+@media (max-width: 720px) {
+  .hh-motion-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

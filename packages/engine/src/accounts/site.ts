@@ -1,0 +1,101 @@
+/**
+ * Write the accounts and listings runtime into a project.
+ * The designed front end stays. The browser talks to the connected backend.
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { accountsScopeFromAnswers } from "../guide/accounts-scope.ts";
+import { NOT_LIVE_LINE } from "./backend.ts";
+import { backendConnected, readBackendConnection } from "./connect.ts";
+import { VIDEO_LIMIT_LINE } from "./limits.ts";
+import { listingsRuntimeJs } from "./runtime.ts";
+import { LISTINGS_SCHEMA_SQL } from "./schema.ts";
+
+export function writeAccountsSite(
+  projectDir: string,
+  answers: ReadonlyArray<{ id: string; value?: string; text?: string }>,
+  brief = "",
+): { written: boolean; live: boolean } {
+  const scope = accountsScopeFromAnswers(answers);
+  const needed = scope.needed || accountsScopeFromAnswers([{ id: "Q-10", value: brief }]).needed;
+  if (!needed) return { written: false, live: false };
+  const live = backendConnected(projectDir);
+  const connection = readBackendConnection(projectDir);
+  const html = siteHtml(live, connection?.url ?? "", connection?.anonKey ?? "");
+  const runtime = listingsRuntimeJs();
+  const hidden = path.join(projectDir, ".hitchhiker", "accounts");
+  const pub = path.join(projectDir, "public");
+  mkdirSync(hidden, { recursive: true });
+  mkdirSync(pub, { recursive: true });
+  writeFileSync(path.join(hidden, "schema.sql"), LISTINGS_SCHEMA_SQL, "utf8");
+  writeFileSync(path.join(hidden, "PLAN.md"), planMarkdown(live), "utf8");
+  writeFileSync(path.join(hidden, "site.html"), html.replace('src="listings-runtime.js"', 'src="runtime.js"'), "utf8");
+  writeFileSync(path.join(hidden, "runtime.js"), runtime, "utf8");
+  writeFileSync(path.join(pub, "listings.html"), html, "utf8");
+  writeFileSync(path.join(pub, "listings-runtime.js"), runtime, "utf8");
+  return { written: true, live };
+}
+
+function planMarkdown(live: boolean): string {
+  return [
+    "# Accounts and listings",
+    "",
+    live
+      ? "The backend is connected. Sign-in, listings, and uploads can go live."
+      : NOT_LIVE_LINE,
+    "",
+    "Connect the project URL and the public anon key at publish. This is separate from the Grok connection.",
+    "Never paste a service-role secret. Passwords stay with the sign-in service.",
+    VIDEO_LIMIT_LINE,
+    "Payments stay out of scope unless asked.",
+    "",
+  ].join("\n");
+}
+
+function siteHtml(live: boolean, url: string, anonKey: string): string {
+  const status = live
+    ? "Sign-in is ready once the published site can reach the connected service."
+    : NOT_LIVE_LINE;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Listings</title>
+</head>
+<body>
+  <p data-accounts-status>${status}</p>
+  <p>${VIDEO_LIMIT_LINE}</p>
+  <form data-sign-up>
+    <label>Email <input name="email" type="email" autocomplete="username" /></label>
+    <label>Password <input name="password" type="password" autocomplete="new-password" /></label>
+    <button type="submit">Create account</button>
+  </form>
+  <form data-sign-in>
+    <label>Email <input name="email" type="email" autocomplete="username" /></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" /></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <button type="button" data-sign-out>Sign out</button>
+  <form data-reset>
+    <label>Email <input name="email" type="email" /></label>
+    <button type="submit">Reset password</button>
+  </form>
+  <form data-filter>
+    <label>Filter <input name="q" type="search" /></label>
+    <button type="submit">Show listings</button>
+  </form>
+  <ul data-listings></ul>
+  <form data-listing>
+    <label>Title <input name="title" /></label>
+    <label>Place <input name="place" /></label>
+    <label>Details <textarea name="body"></textarea></label>
+    <label>Photo or video <input name="media" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" /></label>
+    <button type="submit">Save listing</button>
+  </form>
+  <script type="application/json" data-backend>${JSON.stringify({ url, anonKey, live })}</script>
+  <script src="listings-runtime.js"></script>
+</body>
+</html>
+`;
+}

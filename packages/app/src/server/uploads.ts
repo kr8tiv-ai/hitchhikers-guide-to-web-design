@@ -35,6 +35,8 @@ const ALLOWED_EXTENSIONS = [
   "wav",
   "webm",
   "m4a",
+  "mp4",
+  "mov",
 ] as const;
 
 type AllowedExtension = (typeof ALLOWED_EXTENSIONS)[number];
@@ -55,6 +57,8 @@ const MIME_BY_EXT: Record<AllowedExtension, readonly string[]> = {
   wav: ["audio/wav", "audio/wave", "audio/x-wav"],
   webm: ["audio/webm", "video/webm"],
   m4a: ["audio/mp4", "audio/x-m4a", "audio/m4a"],
+  mp4: ["video/mp4"],
+  mov: ["video/quicktime"],
 };
 
 const BLOCKED_PARTS = new Set(["exe", "html", "htm", "js", "mjs", "com", "bat", "cmd", "ps1"]);
@@ -552,6 +556,9 @@ function canonicalType(ext: string, mime: string): string {
   if (ext === "pdf") return "application/pdf";
   if (ext === "txt" || ext === "md") return "text/plain";
   if (ext === "docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  if (ext === "mp4") return "video/mp4";
+  if (ext === "mov") return "video/quicktime";
+  if (ext === "webm") return "video/webm";
   return `image/${ext}`;
 }
 

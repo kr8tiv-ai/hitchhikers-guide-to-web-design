@@ -4,8 +4,8 @@
 :root {
   --space-4: 16px;
   --radius-sm: 2px;
-  --font-display: "Bricolage Grotesque", sans-serif;
-  --font-text: "Literata", serif;
+  --font-display: "Inter", "Segoe UI", sans-serif;
+  --font-text: "Inter", "Segoe UI", sans-serif;
 }
 
 body {
@@ -13,9 +13,9 @@ body {
 }
 
 .hh-splash {
-  --splash-ink: #f4ede3;
-  --splash-plate: #12100e;
-  --splash-amber: #e6a15c;
+  --splash-ink: #f4f5f6;
+  --splash-plate: #121417;
+  --splash-amber: #d5d8dc;
   position: relative;
   isolation: isolate;
   display: grid;

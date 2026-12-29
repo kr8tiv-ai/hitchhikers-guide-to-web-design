@@ -68,6 +68,9 @@ test("tokens.css matches tokens.ts", () => {
 
 test("fonts are self-hosted woff2 with an OFL", () => {
   const faces = [
+    "Inter-Regular.woff2",
+    "Inter-SemiBold.woff2",
+    "Inter-Bold.woff2",
     "BricolageGrotesque-opsz96-wght800.woff2",
     "BricolageGrotesque-opsz16-wght600.woff2",
     "Literata-opsz16-wght400.woff2",
@@ -80,7 +83,7 @@ test("fonts are self-hosted woff2 with an OFL", () => {
     assert.equal(bytes.subarray(0, 4).toString("ascii"), "wOF2", file);
     assert.match(typeCss, new RegExp(file.replace(".", "\\.")));
   }
-  for (const file of ["BricolageGrotesque-OFL.txt", "Literata-OFL.txt"]) {
+  for (const file of ["Inter-OFL.txt", "BricolageGrotesque-OFL.txt", "Literata-OFL.txt"]) {
     const text = readFileSync(path.join(fontDir, file), "utf8");
     assert.match(text, /SIL Open Font License, Version 1\.1/);
   }

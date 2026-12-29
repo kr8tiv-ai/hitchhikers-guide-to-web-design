@@ -4,10 +4,16 @@
  */
 
 import type { ArtDirection } from "./art-direction.ts";
+import { filmWanted, type MotionVideoAnswer } from "./media-plan.ts";
 
 export const FILM_CREDIT = "Concept video, generated with Grok Imagine";
 
-export function artCallsForFilm(brief: string, art: Pick<ArtDirection, "signatureHero" | "scroll" | "motionCharacter" | "motion">): boolean {
+export function artCallsForFilm(
+  brief: string,
+  art: Pick<ArtDirection, "signatureHero" | "scroll" | "motionCharacter" | "motion">,
+  answers: readonly MotionVideoAnswer[] = [],
+): boolean {
+  if (filmWanted(brief, answers)) return true;
   const text = [brief, art.signatureHero, art.scroll, art.motionCharacter, art.motion.techniques.join(" ")].join("\n");
   return /hero film|scroll film|scroll-scrubbed video|image sequence/i.test(text);
 }

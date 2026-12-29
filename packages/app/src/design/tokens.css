@@ -1,24 +1,24 @@
 /* Desk Lamp. Canonical values live once. Themes only rebind the aliases. */
 
 :root {
-  --color-surface-light: #f3ebdd;
-  --color-surface-dark: #12100e;
-  --color-ink-light: #1c1612;
-  --color-ink-dark: #f4ede3;
-  --color-muted-light: #564a40;
-  --color-muted-dark: #b0a090;
-  --color-accent-light: #8e2f1a;
-  --color-accent-dark: #e6a15c;
-  --color-accent-ink-light: #fbf6ee;
-  --color-accent-ink-dark: #1a120c;
-  --color-success-light: #1b5c3a;
-  --color-success-dark: #9dceb6;
+  --color-surface-light: #f6f6f4;
+  --color-surface-dark: #121417;
+  --color-ink-light: #17191c;
+  --color-ink-dark: #f4f5f6;
+  --color-muted-light: #5f646b;
+  --color-muted-dark: #b4b8be;
+  --color-accent-light: #111418;
+  --color-accent-dark: #d5d8dc;
+  --color-accent-ink-light: #ffffff;
+  --color-accent-ink-dark: #111418;
+  --color-success-light: #1d7a43;
+  --color-success-dark: #8fd4a8;
   --color-warning-light: #7a4208;
   --color-warning-dark: #f0c98a;
   --color-danger-light: #8e2430;
   --color-danger-dark: #f0b0a6;
-  --color-focus-light: #1c1612;
-  --color-focus-dark: #f4ede3;
+  --color-focus-light: #17191c;
+  --color-focus-dark: #f4f5f6;
 
   --space-0: 0px;
   --space-1: 4px;
@@ -58,8 +58,8 @@
   --type-small: clamp(0.875rem, 0.84rem + 0.15vw, 1rem);
   --type-micro: 0.6875rem;
 
-  --font-display: "Bricolage Grotesque", sans-serif;
-  --font-text: "Literata", serif;
+  --font-display: "Inter", "Segoe UI", sans-serif;
+  --font-text: "Inter", "Segoe UI", sans-serif;
 
   --measure: 40rem;
   --rail: 17.5rem;

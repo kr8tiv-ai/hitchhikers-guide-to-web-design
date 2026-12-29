@@ -1,0 +1,29 @@
+/* Gallery-white chrome. Quiet neutrals, Inter, black mark. Green only for success. */
+
+:root {
+  --gallery-surface: #f6f6f4;
+  --gallery-paper: #ffffff;
+  --gallery-ink: #17191c;
+  --gallery-muted: #5f646b;
+  --gallery-line: #e8e8e5;
+  --gallery-mark: #111418;
+  --gallery-success: #1d7a43;
+}
+
+html, body {
+  background: var(--gallery-surface);
+  color: var(--gallery-ink);
+  font-family: Inter, "Segoe UI", sans-serif;
+}
+
+.hh-gallery-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--gallery-mark);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+}

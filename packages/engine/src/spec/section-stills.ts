@@ -153,7 +153,7 @@ export function writeSectionStillPlan(
     art,
     supplied: findSuppliedStills(projectDir, brief, sections),
   });
-  const videos = artCallsForFilm(brief, art) ? [filmVideoSlot(art, brief)] : [];
+  const videos = artCallsForFilm(brief, art, answers) ? [filmVideoSlot(art, brief)] : [];
   const written = { ...plan, videos };
   const dir = path.join(projectDir, ".hitchhiker", "assets");
   mkdirSync(dir, { recursive: true });

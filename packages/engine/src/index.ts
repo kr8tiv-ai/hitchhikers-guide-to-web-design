@@ -170,6 +170,31 @@ export { InterviewError, emitDesignStages, openInterview, readRevisitId, writeRe
 export { BASE_QUESTION_IDS, canonicalQuestionId, idsFor, latestRecord, latestText } from "./guide/answer-ids.ts";
 export { BUILDER_INPUTS } from "./guide/builder-inputs.ts";
 export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
+export {
+  CHOICE_DESTINATIONS,
+  MOTION_COPY,
+  MOTION_STYLES,
+  VIDEO_CHOICES,
+  assumedLine,
+  filmWanted,
+  mediaPlanFromAnswers,
+  mediaPlanFromBrief,
+  motionStyleFromText,
+  videoChoiceFromText,
+} from "./spec/media-plan.ts";
+export type { MediaPlan, MotionStyle, VideoChoice, VideoSource } from "./spec/media-plan.ts";
+export { scrollFilmFrame, scrollFilmMarkup, seamJoin, writeScrollFilm } from "./spec/scroll-film.ts";
+export { FakeAccountsBackend, NOT_LIVE_LINE, AccountsError } from "./accounts/backend.ts";
+export { checkListingUpload, VIDEO_LIMIT_LINE, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES } from "./accounts/limits.ts";
+export { LISTINGS_SCHEMA_SQL, ownerMayEdit } from "./accounts/schema.ts";
+export {
+  backendConnected,
+  parseBackendConnection,
+  readBackendConnection,
+  writeBackendConnection,
+} from "./accounts/connect.ts";
+export { accountsNeeded, assertAccountsReady, checkAccountsPublish } from "./accounts/publish-check.ts";
+export { writeAccountsSite } from "./accounts/site.ts";
 export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
 export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
 export { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";

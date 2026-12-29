@@ -26,17 +26,17 @@ import { removeTempDir } from "./remove-temp.ts";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOT_SAVED = "The answer did not save. Try again, or skip.";
 
-test("focus is ink and light cream, and the ring token is on the button and the field", () => {
-  assert.equal(color.focus.light, "#1c1612");
-  assert.equal(color.focus.dark, "#f4ede3");
+test("focus is ink and light gallery white, and the ring token is on the button and the field", () => {
+  assert.equal(color.focus.light, "#17191c");
+  assert.equal(color.focus.dark, "#f4f5f6");
   assert.notEqual(color.focus.light, color.accent.light);
   assert.notEqual(color.focus.dark, color.accent.dark);
 
   const tokens = readFileSync(path.resolve(here, "../src/design/tokens.css"), "utf8");
-  assert.match(tokens, /--color-focus-light:\s*#1c1612;/);
-  assert.match(tokens, /--color-focus-dark:\s*#f4ede3;/);
-  assert.match(tokens, /--color-accent-light:\s*#8e2f1a;/);
-  assert.match(tokens, /--color-accent-dark:\s*#e6a15c;/);
+  assert.match(tokens, /--color-focus-light:\s*#17191c;/);
+  assert.match(tokens, /--color-focus-dark:\s*#f4f5f6;/);
+  assert.match(tokens, /--color-accent-light:\s*#111418;/);
+  assert.match(tokens, /--color-accent-dark:\s*#d5d8dc;/);
 
   const components = readFileSync(path.resolve(here, "../src/design/components.css"), "utf8");
   assert.match(components, /\.hh-btn--primary:focus-visible,\s*\.hh-qcard__input:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--color-focus\)/s);
