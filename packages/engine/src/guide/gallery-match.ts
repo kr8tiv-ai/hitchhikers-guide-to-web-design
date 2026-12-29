@@ -190,6 +190,7 @@ export async function matchGalleryWithGrok(
  */
 export function scheduleGalleryMatch(projectDir: string): void {
   if (!backgroundMatchAllowed()) return;
+  if (galleryStepClosed(projectDir)) return;
   const key = path.resolve(projectDir);
   if (inflight.has(key)) {
     again.add(key);
@@ -208,39 +209,80 @@ export async function awaitGalleryMatch(projectDir: string): Promise<void> {
   if (pending !== undefined) await pending;
 }
 
+/**
+ * Returns the best four already on disk. A missing Grok match starts in the
+ * background. This never waits on an xhigh call.
+ */
+export function showGalleryMatchNow(
+  projectDir: string,
+  pack: readonly GalleryEntry[] = galleryPackForMatch(),
+): GalleryEntry[] {
+  const answers = answersFromProject(projectDir);
+  const picks = refreshGalleryMatch(projectDir, pack, answers);
+  if (!galleryStepClosed(projectDir) && !matchIsCurrent(projectDir)) scheduleGalleryMatch(projectDir);
+  return picks;
+}
+
+export function galleryMatchPending(projectDir: string): boolean {
+  if (galleryStepClosed(projectDir)) return false;
+  if (inflight.has(path.resolve(projectDir))) return true;
+  return liveGalleryMatchAllowed() && !matchIsCurrent(projectDir);
+}
+
+export function galleryMatchStatus(projectDir: string): {
+  pending: boolean;
+  source: "grok" | "curated" | "none";
+  urls: string[];
+} {
+  const saved = readGalleryMatch(projectDir);
+  const answers = answersFromProject(projectDir);
+  const traits = readTaste(projectDir).traits;
+  const current = saved !== null && saved.fingerprint === matchFingerprint(answers, traits) && saved.urls.length === 4;
+  return {
+    pending: galleryMatchPending(projectDir),
+    source: current ? saved.source : "none",
+    urls: current ? saved.urls : [],
+  };
+}
+
+/** Kept for callers that want the current four without waiting on Grok. */
 export async function ensureGalleryMatchReady(
   projectDir: string,
   pack: readonly GalleryEntry[] = galleryPackForMatch(),
 ): Promise<GalleryEntry[]> {
-  await awaitGalleryMatch(projectDir);
-  const answers = answersFromProject(projectDir);
-  const traits = readTaste(projectDir).traits;
-  const fingerprint = matchFingerprint(answers, traits);
-  const saved = readGalleryMatch(projectDir);
-  if (saved === null || saved.fingerprint !== fingerprint || saved.urls.length !== 4) {
-    await runGalleryMatch(projectDir, pack, answers, traits);
-  }
-  return refreshGalleryMatch(projectDir, pack, answers);
+  return showGalleryMatchNow(projectDir, pack);
+}
+
+export function liveGalleryMatchAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (galleryThink !== null) return true;
+  if (env.HH_CASSETTE === "replay") return false;
+  if (env.HH_PLAYWRIGHT === "1") return false;
+  if (env.TEST_WORKER_INDEX !== undefined && env.TEST_WORKER_INDEX !== "") return false;
+  if (env.NODE_TEST_CONTEXT !== undefined && env.NODE_TEST_CONTEXT !== "") return false;
+  return true;
 }
 
 function grokMatchAllowed(): boolean {
-  if (galleryThink !== null) return true;
-  const live = process.env.HH_LIVE;
-  if (live !== undefined && live !== "") return true;
-  if (process.env.NODE_TEST_CONTEXT !== undefined && process.env.NODE_TEST_CONTEXT !== "") return false;
-  return true;
+  return liveGalleryMatchAllowed();
 }
 
 function backgroundMatchAllowed(): boolean {
-  if (galleryThink !== null) return true;
-  const live = process.env.HH_LIVE;
-  if (live !== undefined && live !== "") return true;
-  if (process.env.NODE_TEST_CONTEXT !== undefined && process.env.NODE_TEST_CONTEXT !== "") return false;
   return true;
 }
 
+function galleryStepClosed(projectDir: string): boolean {
+  const state = readTailored(projectDir);
+  return state.continued || state.skipped;
+}
+
+function matchIsCurrent(projectDir: string): boolean {
+  const saved = readGalleryMatch(projectDir);
+  if (saved === null || saved.urls.length !== 4) return false;
+  return saved.fingerprint === matchFingerprint(answersFromProject(projectDir), readTaste(projectDir).traits);
+}
+
 async function runScheduledMatch(projectDir: string): Promise<void> {
-  if (!existsSync(projectDir)) return;
+  if (!existsSync(projectDir) || galleryStepClosed(projectDir)) return;
   try {
     const pack = galleryPackForMatch();
     await runGalleryMatch(projectDir, pack, answersFromProject(projectDir), readTaste(projectDir).traits);
@@ -255,7 +297,9 @@ async function runGalleryMatch(
   answers: readonly TailoredAnswer[],
   traits: readonly string[],
 ): Promise<void> {
+  if (galleryStepClosed(projectDir)) return;
   const grok = await matchGalleryWithGrok(projectDir, pack, answers, traits);
+  if (galleryStepClosed(projectDir)) return;
   const picks = grok ?? pickTailoredFour(pack, { answers, traits }).filter((entry) => previewReady(entry));
   const four = picks.length === 4 ? picks : pickTailoredFour(pack, { answers, traits }).slice(0, 4);
   writeGalleryMatch(projectDir, {

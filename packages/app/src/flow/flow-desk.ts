@@ -27,7 +27,8 @@ import {
   ownerHasLogo,
   pickLogo,
   pickSectionOption,
-  ensureGalleryMatchReady,
+  galleryMatchPending,
+  showGalleryMatchNow,
   prepareTailoredGallery,
   readApprovedPreview,
   readFlow,
@@ -41,7 +42,6 @@ import {
   recordTailoredReaction,
   scheduleGalleryMatch,
   refineLogo,
-  refreshGalleryMatch,
   savedLogoFile,
   savePickedLogo,
   showMoreLogoIdeas,
@@ -90,7 +90,7 @@ export function openTaste(projectDir: string, change: boolean): string {
   return renderTasteView(readTaste(projectDir), flow);
 }
 
-export async function openTailoredGallery(projectDir: string): Promise<string> {
+export function openTailoredGallery(projectDir: string): string {
   const flow = ensureFlow(projectDir);
   if (!canStartPhase(flow, "taste") && flow.phase !== "taste" && flow.phase !== "brand") {
     // Gallery stays reachable from the desk nav. A missing earlier approval still shows the four sites.
@@ -99,11 +99,10 @@ export async function openTailoredGallery(projectDir: string): Promise<string> {
   if (pack.error !== null) {
     return `<section id="hh-gallery" data-phase="error"><h1 class="hh-headline">The gallery pack is invalid</h1><p>${escapeHtml(pack.error)}</p></section>`;
   }
-  await ensureGalleryMatchReady(projectDir, pack.entries);
+  showGalleryMatchNow(projectDir, pack.entries);
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
-  refreshGalleryMatch(projectDir, pack.entries, answers);
   const opened = prepareTailoredGallery(projectDir, pack.entries, answers);
-  return renderTailoredGallery(opened.cards, opened.state, readTaste(projectDir));
+  return renderTailoredGallery(opened.cards, opened.state, readTaste(projectDir), galleryMatchPending(projectDir));
 }
 
 export function openLogo(projectDir: string): string {

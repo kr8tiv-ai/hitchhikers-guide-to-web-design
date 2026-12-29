@@ -6,13 +6,21 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   awaitGalleryMatch,
+  continueTailored,
+  emptyTailored,
   ensureGalleryMatchReady,
+  liveGalleryMatchAllowed,
   loadGallery,
+  matchGalleryWithGrok,
   openInterview,
   pickTailoredFour,
   prepareTailoredGallery,
+  scheduleGalleryMatch,
   setGalleryMatchThink,
+  showGalleryMatchNow,
+  skipTailored,
   sourceGalleryPool,
+  writeTailored,
   type ThinkRequest,
 } from "../src/index.ts";
 import { removeTempDir } from "./remove-temp.ts";
@@ -133,5 +141,95 @@ test("gallery match falls back to the curated pool when Grok is unavailable", as
   } finally {
     setGalleryMatchThink(null);
     removeTempDir(dir);
+  }
+});
+
+test("opening the gallery returns the curated four before a slow Grok match finishes", async () => {
+  const pack = loadGallery(packFile);
+  const curated = pickTailoredFour(pack, { answers: [{ id: "Q-01", value: "Finca Directa" }] });
+  const grokIds = sourceGalleryPool(pack)
+    .filter((entry) => !curated.some((card) => card.url === entry.url))
+    .slice(0, 4)
+    .map((entry) => entry.id ?? entry.name);
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  setGalleryMatchThink(async () => {
+    await gate;
+    return { value: { ids: grokIds }, raw: JSON.stringify({ ids: grokIds }), durationMs: 1, cassette: "live" };
+  });
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-gallery-open-"));
+  try {
+    const session = await openInterview(dir, "standard");
+    await session.command({ type: "answer", text: "Finca Directa" });
+    const started = Date.now();
+    const shown = showGalleryMatchNow(dir, pack);
+    assert.ok(Date.now() - started < 500);
+    assert.deepEqual(
+      shown.map((entry) => entry.url),
+      curated.map((entry) => entry.url),
+    );
+    release?.();
+    await awaitGalleryMatch(dir);
+    const ready = showGalleryMatchNow(dir, pack);
+    assert.deepEqual(
+      ready.map((entry) => entry.id ?? entry.name),
+      grokIds,
+    );
+  } finally {
+    release?.();
+    setGalleryMatchThink(null);
+    removeTempDir(dir);
+  }
+});
+
+test("a continued or skipped gallery does not start another match", async () => {
+  let calls = 0;
+  setGalleryMatchThink(async () => {
+    calls += 1;
+    return { value: { ids: [] }, raw: "{\"ids\":[]}", durationMs: 1, cassette: "live" };
+  });
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-gallery-closed-"));
+  try {
+    writeTailored(dir, continueTailored(emptyTailored()));
+    const session = await openInterview(dir, "standard");
+    await session.command({ type: "answer", text: "Finca Directa" });
+    scheduleGalleryMatch(dir);
+    await awaitGalleryMatch(dir);
+    assert.equal(calls, 0);
+
+    writeTailored(dir, skipTailored(emptyTailored()));
+    scheduleGalleryMatch(dir);
+    await awaitGalleryMatch(dir);
+    assert.equal(calls, 0);
+  } finally {
+    setGalleryMatchThink(null);
+    removeTempDir(dir);
+  }
+});
+
+test("cassette replay and Playwright do not allow a live gallery match", async () => {
+  setGalleryMatchThink(null);
+  assert.equal(liveGalleryMatchAllowed({ HH_CASSETTE: "replay" }), false);
+  assert.equal(liveGalleryMatchAllowed({ HH_PLAYWRIGHT: "1" }), false);
+  assert.equal(liveGalleryMatchAllowed({ TEST_WORKER_INDEX: "0" }), false);
+  const pack = loadGallery(packFile);
+  const previousCassette = process.env.HH_CASSETTE;
+  const previousPlaywright = process.env.HH_PLAYWRIGHT;
+  const previousWorker = process.env.TEST_WORKER_INDEX;
+  process.env.HH_CASSETTE = "replay";
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-gallery-replay-"));
+  try {
+    const picked = await matchGalleryWithGrok(dir, pack, [{ id: "Q-01", value: "Finca Directa" }], []);
+    assert.equal(picked, null);
+  } finally {
+    removeTempDir(dir);
+    if (previousCassette === undefined) delete process.env.HH_CASSETTE;
+    else process.env.HH_CASSETTE = previousCassette;
+    if (previousPlaywright === undefined) delete process.env.HH_PLAYWRIGHT;
+    else process.env.HH_PLAYWRIGHT = previousPlaywright;
+    if (previousWorker === undefined) delete process.env.TEST_WORKER_INDEX;
+    else process.env.TEST_WORKER_INDEX = previousWorker;
   }
 });

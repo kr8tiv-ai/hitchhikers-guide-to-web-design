@@ -60,6 +60,7 @@ export function renderTailoredGallery(
   cards: readonly GalleryEntry[],
   state: TailoredState,
   taste: TasteState,
+  matchPending = false,
 ): string {
   if (state.skipped) {
     return `<section id="hh-gallery" data-phase="skipped">
@@ -101,7 +102,7 @@ export function renderTailoredGallery(
   const assumed = taste.assumed
     ? `<p class="hh-assumed">${escapeHtml(assumedLabel({ id: "taste", label: "Taste", value: tasteSummary(taste), assumed: true }))} <a href="/taste?change=1">Change</a></p>`
     : "";
-  return `<section id="hh-gallery" data-phase="picking" data-round="${state.round}">
+  return `<section id="hh-gallery" data-phase="picking" data-round="${state.round}" data-match="${matchPending ? "pending" : "ready"}">
   <p class="hh-kicker">Part 3 of 6 · Four sites picked for you · Round ${Math.max(state.round, 1)}</p>
   <h1 class="hh-headline">I picked these four sites from what you described.</h1>
   <p>These are curated examples. Mark each one Love or Not for me. Your reactions choose the next four. Skip if you would rather not.</p>

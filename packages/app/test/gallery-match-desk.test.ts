@@ -33,7 +33,7 @@ test("opening the gallery uses the Grok match started by the interview", async (
     await session.command({ type: "answer", text: "Finca Directa" });
     await awaitGalleryMatch(dir);
     assert.ok(calls >= 1);
-    const html = await openTailoredGallery(dir);
+    const html = openTailoredGallery(dir);
     for (const entry of picks) {
       assert.match(html, new RegExp(entry.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
       assert.match(html, new RegExp(`/gallery-preview/${entry.id ?? entry.name}\\.jpg`));

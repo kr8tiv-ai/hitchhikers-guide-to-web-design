@@ -201,12 +201,16 @@ export {
   answersFromProject,
   awaitGalleryMatch,
   ensureGalleryMatchReady,
+  galleryMatchPending,
+  galleryMatchStatus,
   galleryPackForMatch,
+  liveGalleryMatchAllowed,
   matchGalleryWithGrok,
   prepareTailoredGallery,
   refreshGalleryMatch,
   scheduleGalleryMatch,
   setGalleryMatchThink,
+  showGalleryMatchNow,
   sourceGalleryPool,
 } from "./guide/gallery-match.ts";
 export {

@@ -3496,12 +3496,17 @@ async function handleGet(
     return;
   }
   if (pathname === "/gallery") {
-    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", await openTailoredGallery(projectDir), notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice, "/client/gallery-match.js"), projectDir, token, false);
     return;
   }
   if (pathname === "/api/gallery") {
     const opened = await enqueue(() => openGallery(projectDir, rawUrl));
     sendJson(req, res, 200, galleryJson(opened));
+    return;
+  }
+  if (pathname === "/api/gallery-match") {
+    const { galleryMatchStatus } = await import("@hitchhiker/engine");
+    sendJson(req, res, 200, galleryMatchStatus(projectDir));
     return;
   }
 
@@ -3754,6 +3759,16 @@ async function handleGet(
   }
   if (pathname === "/client/save-status.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(SAVE_SOURCE)));
+    return;
+  }
+  if (pathname === "/client/gallery-match.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "gallery-match.ts"))),
+    );
     return;
   }
   if (pathname === "/client/voice-engine.js") {
@@ -6158,7 +6173,13 @@ function galleryJson(opened: OpenedGallery): Record<string, unknown> {
   };
 }
 
-function renderFlowPage(token: string, title: string, main: string, notice: string | null = null): string {
+function renderFlowPage(
+  token: string,
+  title: string,
+  main: string,
+  notice: string | null = null,
+  script?: string,
+): string {
   return renderPanel({
     notice,
     token,
@@ -6170,6 +6191,7 @@ function renderFlowPage(token: string, title: string, main: string, notice: stri
     board: true,
     extraCss: ["/src/flow/flow.css"],
     main: main.replaceAll("{{csrf}}", token),
+    ...(script === undefined ? {} : { script }),
   });
 }
 
