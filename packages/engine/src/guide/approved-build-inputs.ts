@@ -92,7 +92,7 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
   const flow = readSectionFlow(projectDir);
   const included = flow.sections.filter((section) => section.included);
   const lineup = readSectionLineup(projectDir);
-  const routes = routesFrom(brief, facts.answers, lineup.map((section) => section.title));
+  const routes = routesFrom(facts.answers, lineup.map((section) => section.title));
   const sections = included.flatMap((section) => {
     const pick = flow.picks.find((row) => row.sectionId === section.id);
     if (pick === undefined) return [];
@@ -439,19 +439,42 @@ export function writeApprovedSiteOutput(projectDir: string): string {
   return renderApprovedPreview(projectDir);
 }
 
+/** Page names come from the pages answer only. Merged brief prose is not a route list. */
+export function routesFromPagesAnswer(value: string): string[] {
+  const named: string[] = [];
+  for (const part of value.split(/,| and /i)) {
+    const title = cleanPageName(part);
+    if (title === "" || named.includes(title)) continue;
+    named.push(title);
+  }
+  return named;
+}
+
 function routesFrom(
-  brief: string,
   answers: ReadonlyArray<{ id: string; value: string }>,
   lineup: readonly string[],
 ): string[] {
-  const pages = headingOf(brief, "Pages") || answers.find((answer) => answer.id === "Q-09")?.value || "";
-  const named = pages
-    .split(/,| and /)
-    .map((part) => part.trim())
-    .filter((part) => part !== "" && !/^[a-z]+-\d+-[a-d]$/i.test(part) && !/^gentle-fade|slide-up|slow-zoom|none$/i.test(part));
+  const pages = answers.find((answer) => answer.id === "Q-09")?.value ?? "";
+  const named = routesFromPagesAnswer(pages);
   if (named.length > 0) return named;
   if (lineup.length > 0) return ["Home", ...lineup.filter((title) => title !== "Opening" && title !== "Footer")];
   return ["Home"];
+}
+
+function cleanPageName(raw: string): string {
+  const stripped = raw
+    .replace(/^Pages:\s*/i, "")
+    .replace(/^(and|or)\s+/i, "")
+    .replace(/[.]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (stripped === "" || stripped.length > 32) return "";
+  if (/[.!?]/.test(stripped)) return "";
+  if (stripped.split(" ").length > 4) return "";
+  if (/^[a-z]+-\d+-[a-d]$/i.test(stripped)) return "";
+  if (/^(gentle-fade|slide-up|slow-zoom|none)$/i.test(stripped)) return "";
+  if (/^(privacy|terms)$/i.test(stripped)) return stripped.charAt(0).toUpperCase() + stripped.slice(1).toLowerCase();
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
 function constraintsFrom(brief: string, answers: ReadonlyArray<{ id: string; value: string }>): string[] {

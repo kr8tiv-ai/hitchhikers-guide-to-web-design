@@ -32,6 +32,8 @@ import { chooseDirection, dealDirections, readDirectionDeal, saveDirectionDeal }
 import { writeDesignLock } from "../spec/design-lock.ts";
 import { approveComp, compsWaiting } from "../spec/comps.ts";
 import { PlanCoverageError } from "../spec/plan-coverage.ts";
+import { markChatSiteBuild } from "./chat-site-build.ts";
+import { writeApprovedBuildInputs } from "./approved-build-inputs.ts";
 import {
   assertSiteBuildReady,
   BuildRunnerMissingError,
@@ -603,6 +605,8 @@ export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskV
   ensureChatDirection(projectDir);
   ensureChatReferences(projectDir);
   approveChatDesignStages(projectDir);
+  markChatSiteBuild(projectDir);
+  writeApprovedBuildInputs(projectDir);
   return startSiteBuild(projectDir);
 }
 

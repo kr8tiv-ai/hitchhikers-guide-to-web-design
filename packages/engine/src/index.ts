@@ -264,6 +264,7 @@ export {
   approvedInputsDigest,
   approvedRendererBlock,
   compileApprovedBuildInputs,
+  routesFromPagesAnswer,
   readApprovedPreview,
   readFlowBuildJob,
   renderApprovedMarkdown,
@@ -315,7 +316,7 @@ export type { AssumedField, FlowChoice, FlowPhase, FlowState } from "./guide/flo
 export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
 export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
 export { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
-export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
+export { advanceDesignStages, chosenFlowSectionIds, designGateReason, designReadyForBuild, writeChosenSitemap } from "./spec/design-stages.ts";
 export { readDesignLock, writeDesignLock } from "./spec/design-lock.ts";
 export type { DesignLockRecord } from "./spec/design-lock.ts";
 export {
@@ -704,6 +705,19 @@ export {
 } from "./guide/brief-desk.ts";
 export type { BriefDeskView, BriefSource } from "./guide/brief-desk.ts";
 export { generateBriefPlan, planFromBrief } from "./spec/brief-plan.ts";
+export {
+  CHAT_BUILD_PLAN_REL,
+  CHAT_BUILD_PROGRESS_REL,
+  CHAT_SITE_BUILD_REL,
+  chatBuildStepTitle,
+  chatSiteBuildActive,
+  markChatSiteBuild,
+  planChatSiteBuild,
+  prepareChatSiteBuild,
+  readChatBuildPlan,
+  readChatBuildProgress,
+} from "./guide/chat-site-build.ts";
+export type { ChatBuildEffort, ChatBuildPlan, ChatBuildProgress, ChatBuildStep } from "./guide/chat-site-build.ts";
 export {
   PHONE_FRAME_MAX_MS,
   PHONE_LONG_TASK_MAX_MS,
