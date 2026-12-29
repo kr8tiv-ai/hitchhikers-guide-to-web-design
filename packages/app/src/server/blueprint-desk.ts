@@ -66,7 +66,7 @@ export function renderBlueprintDesk(projectDir: string, token: string): string {
       ${renderReferences(projectDir, csrf, token)}
       ${renderLineup(projectDir, csrf)}
       ${renderScenes(projectDir, csrf, token, doc)}
-      ${renderSeams(projectDir, csrf, doc)}
+      ${renderSeams(projectDir, csrf, token, doc)}
       ${renderExport(projectDir, csrf)}
     </section>`;
 }
@@ -729,6 +729,7 @@ function renderSceneSection(
         <label>Upload my own
           <input type="file" name="file" accept="image/png,image/jpeg,image/webp" />
         </label>
+        <p>Import a hand-made Grok Imagine picture for this section. $0. This import calls no provider.</p>
         <button class="hh-btn hh-btn--secondary" type="submit">Upload scene</button>
       </form>
       ${approved ? renderProductionLayers(projectDir, csrf, token, section.id) : ""}
@@ -848,10 +849,10 @@ function renderTweakPreview(
       </div>`;
 }
 
-function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof readBlueprints>): string {
+function renderSeams(projectDir: string, csrf: string, token: string, doc: ReturnType<typeof readBlueprints>): string {
   if (doc.seams.length === 0) return "";
   const quote = estimateTransitionBatch(projectDir);
-  const blocks = doc.seams.map((seam) => renderSeam(projectDir, csrf, seam)).join("");
+  const blocks = doc.seams.map((seam) => renderSeam(projectDir, csrf, token, seam)).join("");
   return `<div class="hh-blueprint-panel" data-blueprint-seams>
       <h3>Transition options</h3>
       <p data-transition-quote>${escapeHtml(sceneCostLine(projectDir, quote.usd, quote.lines))}</p>
@@ -883,6 +884,7 @@ function renderSeams(projectDir: string, csrf: string, doc: ReturnType<typeof re
 function renderSeam(
   projectDir: string,
   csrf: string,
+  token: string,
   seam: ReturnType<typeof readBlueprints>["seams"][number],
 ): string {
   const approved = seamApprovalHolds(projectDir, seam);
@@ -980,6 +982,13 @@ function renderSeam(
         <input type="hidden" name="from" value="${escapeHtml(seam.from)}" />
         <input type="hidden" name="to" value="${escapeHtml(seam.to)}" />
         <button class="hh-btn hh-btn--secondary" type="submit">Use a designed handover</button>
+      </form>
+      <form method="post" action="${escapeHtml(`/api/blueprint-upload?csrf=${encodeURIComponent(token)}&kind=transition&from=${encodeURIComponent(seam.from)}&to=${encodeURIComponent(seam.to)}`)}" enctype="multipart/form-data">
+        <label>Import a hand-made transition clip
+          <input type="file" name="file" accept="video/mp4,.mp4" />
+        </label>
+        <p>Bring your own clip for this transition. $0. This import calls no provider. Approve it the same way as a drawn option.</p>
+        <button class="hh-btn hh-btn--secondary" type="submit">Upload clip</button>
       </form>
     </article>`;
 }

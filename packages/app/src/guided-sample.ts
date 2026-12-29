@@ -329,7 +329,7 @@ export function tweakGuidedSampleScene(projectDir: string, sectionId: string, ca
     stillForSection(sectionId, 1, true),
     ".png",
     `Guided sample tweak: ${note}`,
-    { parentFile: candidateFile, editNote: note },
+    { parentFile: candidateFile, editNote: note, provenance: "generated" },
   );
   return saved.file;
 }

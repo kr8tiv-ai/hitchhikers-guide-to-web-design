@@ -8,7 +8,7 @@ import { parseYaml, type YamlMap, type YamlValue } from "./ci-workflows.test.ts"
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const releasePath = path.join(repoRoot, ".github", "workflows", "release.yml");
 
-test("release workflow triggers are only dispatch and v tags, and publish needs pack smoke", () => {
+test("release workflow triggers are only dispatch and v tags, and publish needs pack smoke, e2e, and audit", () => {
   const raw = readFileSync(releasePath, "utf8");
   const doc = parseYaml(raw);
   assert.equal(doc.name, "Release");
@@ -46,16 +46,22 @@ test("release workflow triggers are only dispatch and v tags, and publish needs 
 
   const jobs = doc.jobs;
   assert.ok(isMap(jobs), "jobs");
-  assert.deepEqual(Object.keys(jobs), ["confirm", "ci", "pack-smoke", "publish"]);
+  assert.deepEqual(Object.keys(jobs), ["confirm", "ci", "pack-smoke", "e2e", "audit", "publish"]);
 
   const confirm = jobs.confirm;
   const ci = jobs.ci;
   const pack = jobs["pack-smoke"];
+  const e2e = jobs.e2e;
+  const audit = jobs.audit;
   const publish = jobs.publish;
-  assert.ok(isMap(confirm) && isMap(ci) && isMap(pack) && isMap(publish));
+  assert.ok(isMap(confirm) && isMap(ci) && isMap(pack) && isMap(e2e) && isMap(audit) && isMap(publish));
   assert.deepEqual(ci.needs, ["confirm"]);
   assert.deepEqual(pack.needs, ["confirm"]);
-  assert.deepEqual(publish.needs, ["ci", "pack-smoke"]);
+  assert.deepEqual(e2e.needs, ["confirm"]);
+  assert.deepEqual(audit.needs, ["confirm"]);
+  assert.equal(e2e.uses, "./.github/workflows/e2e.yml");
+  assert.equal(audit.uses, "./.github/workflows/audit.yml");
+  assert.deepEqual(publish.needs, ["ci", "pack-smoke", "e2e", "audit"]);
 
   const ciRuns = stepRuns(ci.steps);
   assert.ok(ciRuns.some((run) => run.includes("pnpm -r run --if-present lint")));
@@ -87,6 +93,7 @@ test("release workflow triggers are only dispatch and v tags, and publish needs 
   const uses = [...raw.matchAll(/uses:\s*(\S+)/g)].map((match) => match[1] ?? "");
   assert.ok(uses.length > 0);
   for (const ref of uses) {
+    if (ref === "./.github/workflows/e2e.yml" || ref === "./.github/workflows/audit.yml") continue;
     assert.match(ref, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, ref);
   }
 });

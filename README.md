@@ -132,7 +132,7 @@ Read this file in two passes if you like. Newcomers can stay with [Who it's for]
 
 ## Try it
 
-Node.js 22 or newer is the only thing you install yourself. There are two doors. Neither one asks for an account until you choose to publish a site, and neither one spends money on its own.
+Node.js 22 through the current release is supported. Node.js 22 is the only thing you must install yourself when pnpm is already on the computer. Official Node.js 25 and newer no longer ship Corepack. There are two doors. Neither one asks for an account until you choose to publish a site, and neither one spends money on its own.
 
 The alpha package entry, once it is on npm, is:
 
@@ -149,6 +149,8 @@ From a fresh clone, one command installs the workspace and opens the desk:
 ```
 node scripts/start.mjs
 ```
+
+That script uses an installed pnpm 10 when it finds one, then Corepack when that tool is present. If neither is available, it prints `npm install -g pnpm@10.32.1` and stops.
 
 The desk prints a localhost URL and opens a browser. On an empty desk, choose **Try the Guided Sample (Mostly Towels)** to walk Describe, Imagine, Approve, Build, and Preview with no Grok login, no API key, no network, and $0 spend. **Open the sample** still loads the Mostly Towels project file, already answered once, with no secrets and no path from another machine. A short tour walks the desk, the sample, the brief, Suggest, the approval step, and where saves live. Skip tour puts it away. Replay tour brings it back.
 
@@ -562,6 +564,10 @@ The critique, the research addendum, and the prompt package are written. The ind
 
 The desk needs this clone. `hh app` and `hh install` resolve the sibling `packages/app` and `packages/grok-plugin`, and the install prompt copies skills into `.grok` from that plugin.
 
+The short form is `node scripts/start.mjs`. It accepts Node 22 through the current release. It uses pnpm 10 when that command is already installed. On Node 22, 23, and 24, Corepack can still supply pnpm. Node.js 25 and newer do not ship Corepack, so install pnpm with `npm install -g pnpm@10.32.1` when `pnpm` is missing.
+
+The six clone steps still work when Corepack is present:
+
 1. Node >=22.18
 2. `corepack enable`
 3. `corepack prepare pnpm@10.32.1 --activate`
@@ -609,7 +615,7 @@ Two installs get mixed up. One puts `hh` on the computer. The other copies Guide
 
 ### From this clone
 
-The six steps in [Quick start](#quick-start) are the supported door today. `node scripts/start.mjs` is the short form. It refuses Node older than 22, runs `corepack pnpm install`, then `corepack pnpm exec hh app`, and prints the localhost URL that command writes. `--print-plan` lists the step ids and exits. It does not call a host.
+The six steps in [Quick start](#quick-start) are the supported door today. `node scripts/start.mjs` is the short form. It refuses Node older than 22, uses an installed pnpm 10 or Corepack, runs install, then `hh app`, and prints the localhost URL that command writes. `--print-plan` lists the step ids and exits. It does not call a host. If pnpm and Corepack are both missing, it prints `npm install -g pnpm@10.32.1`.
 
 ```text
 node scripts/start.mjs
@@ -658,7 +664,7 @@ hh install --project <dir>
 
 ### Node and pnpm
 
-Root `engines.node` is `>=22`. Quick start asks for Node >=22.18, which can strip types without a flag. The source bin still starts with `node --experimental-strip-types`, so an older 22.x can run the TypeScript entry in this clone. `packageManager` is `pnpm@10.32.1`, activated with corepack as in the quick start. pnpm 10 skips dependency lifecycle scripts until you approve them. If a later bundle build cannot find the esbuild binary, the FAQ has the `pnpm approve-builds` step.
+Root `engines.node` is `>=22`. Quick start asks for Node >=22.18, which can strip types without a flag. The source bin still starts with `node --experimental-strip-types`, so an older 22.x can run the TypeScript entry in this clone. `packageManager` is `pnpm@10.32.1`. Quick start can activate that pin with Corepack when Corepack is present. `node scripts/start.mjs` uses an installed pnpm 10 first. pnpm 10 skips dependency lifecycle scripts until you approve them. If a later bundle build cannot find the esbuild binary, the FAQ has the `pnpm approve-builds` step.
 
 ## Desk walkthrough
 
@@ -807,13 +813,13 @@ The same script copies the files the program looks up at runtime into `packages/
 
 Code finds those paths by walking up from `import.meta.url`. In this repo the walk lands on `packages/`. In the built file it lands on `dist/shipped` first, because that directory sits next to `dist/main.js`. When the program is the bundle, a file-URL load prefers the compiled `.js` if that file is present. Node will not execute TypeScript from an installed package. Scaffold sources that a new site copies, and the two engine files the spacing check reads as text, stay in the tree as text.
 
-`packages/cli/package.json` keeps `"bin": { "hh": "./src/main.ts" }` on purpose. `npm pack`, run from `packages/cli`, runs `prepack`: the build, then a swap that copies `publishConfig` onto the manifest that goes into the tarball. `postpack` writes the git file back, so a finished pack does not leave the working tree on the packed bin. The tarball's bin is `./dist/main.js`, its `files` list is `dist`, and its dependencies are ordinary version numbers. There is no `workspace:` specifier in that packed manifest. Read `package/package.json` inside the tarball to see the overlay. The file in git stays on the source bin. The version is `0.1.0`. Do not run `npm publish`. The registry package is still not published.
+`packages/cli/package.json` keeps `"bin": { "hh": "./src/main.ts" }` on purpose. `npm pack`, run from `packages/cli`, runs `prepack`: the build, then a swap that copies `publishConfig` onto the manifest that goes into the tarball. `postpack` writes the git file back, so a finished pack does not leave the working tree on the packed bin. The tarball's bin is `./dist/main.js`, its `files` list is `dist`, `LICENSE`, and `README.md`, and its dependencies are ordinary version numbers. There is no `workspace:` specifier in that packed manifest. Read `package/package.json` inside the tarball to see the overlay. The file in git stays on the source bin. The version is `0.1.0`. Do not run `npm publish`. The registry package is still not published.
 
 `hh --version` prints that version and exits. The program reads the `package.json` one directory above the file that is running. In this clone that is [`packages/cli/package.json`](packages/cli/package.json). After a packed install it is the `package.json` inside the installed package, which carries the same version until a release changes it. `hh --version --help`, or any extra word, prints `Usage: hh --version` and exits 2. The flag does not open the desk, does not run doctor, and does not talk to a host. If the version line is missing or not a `major.minor.patch` number, the command says it could not read its version and exits 1.
 
 ### What the tarball is allowed to contain
 
-The packed `files` field is an allowlist. The entry today is `dist`. npm also puts `package.json` in every tarball, and a README or LICENSE when those files sit in `packages/cli`. The allowlist must not name these trees:
+The packed `files` field is an allowlist. The entries today are `dist`, `LICENSE`, and `README.md`. `prepack` copies the repo MIT LICENSE and the README into `packages/cli` for the pack, and `postpack` removes those copies. npm also puts `package.json` in every tarball. The allowlist must not name these trees:
 
 | Left out | Why it stays in git |
 |---|---|
@@ -881,7 +887,7 @@ It does not run when you push a branch. It does not run on a pull request. Nothi
 - **By hand.** In GitHub, open Actions, choose Release, and run the workflow. The confirm box has to be the word `publish`. Any other word stops the run before lint and tests, and npm receives nothing.
 - **A version tag.** Pushing a tag whose name starts with `v` (for example `v0.1.0`) starts the same workflow. A person creates that tag. This repo's workflow does not create one.
 
-Either start runs the jobs in order. A confirm job checks the hand start. The CI job then runs the same lint, typecheck, unit tests, and cassette evals as [`.github/workflows/ci.yml`](.github/workflows/ci.yml), on Windows, macOS, and Linux. The pack smoke job runs [`packages/cli/test/pack-243.test.ts`](packages/cli/test/pack-243.test.ts) on those same three systems. The publish job waits for both. Only then does it run `npm publish --provenance --access public` inside `packages/cli`.
+Either start runs the jobs in order. A confirm job checks the hand start. The CI job then runs the same lint, typecheck, unit tests, and cassette evals as [`.github/workflows/ci.yml`](.github/workflows/ci.yml), on Windows, macOS, and Linux. The pack smoke job runs [`packages/cli/test/pack-243.test.ts`](packages/cli/test/pack-243.test.ts) on those same three systems. The same commit also has to pass the Playwright E2E workflow and the audit workflow. The publish job waits for all four. Only then does it run `npm publish --provenance --access public` inside `packages/cli`.
 
 Provenance tells npm that GitHub built this tarball. The publish job asks GitHub for a short-lived token (`id-token: write`). The workflow file does not contain an npm token. The CI and pack smoke jobs do not get that permission. Ordinary pushes never reach the publish job, because they do not start this workflow at all.
 
@@ -1336,7 +1342,7 @@ Pull requests, issues, ideas and strongly worded opinions about easing curves ar
 
 ### Set up, then send a change
 
-Clone the repo and follow [Quick start](#quick-start). You need Node >=22.18, corepack, and pnpm 10.32.1. From the repo root:
+Clone the repo and follow [Quick start](#quick-start). You need Node >=22.18 and pnpm 10.32.1. Corepack can supply that pnpm on Node 22, 23, and 24. From the repo root:
 
 ```powershell
 pnpm exec tsc -b --pretty false
@@ -1360,7 +1366,7 @@ Good places to start:
 - **Try `hh so-long`.** The command is [`packages/cli/src/commands/so-long.ts`](packages/cli/src/commands/so-long.ts). [`packages/cli/test/so-long-243.test.ts`](packages/cli/test/so-long-243.test.ts) covers a blocked check, a check for a different version, a declined yes, the local preview, and the Hostinger question you get when you leave the host off. Run that file before you open the pull request. Do not point it at a live host.
 - **Build the local CLI bundle.** From the repo root, `pnpm --filter hitchhikers-guide run build` (the script is [`packages/cli/build.mjs`](packages/cli/build.mjs)). It should leave `packages/cli/dist/main.js` asking for `node` on `PATH`, with no type-stripping flag, and it must not write this repo's absolute path into that file. Then run `node --experimental-strip-types --test packages/cli/test/hh-bin.test.ts`, the same runner on `packages/cli/test/shebang.test.ts` and `packages/cli/test/start.test.ts`, and `pnpm exec tsc -b`. Those checks keep the source bin, the shebang, and `node scripts/start.mjs` honest. Packing with `npm pack` inside `packages/cli` is local only. Do not `npm publish`.
 - **Run the pack smoke once.** [`packages/cli/test/pack-243.test.ts`](packages/cli/test/pack-243.test.ts) packs the CLI, checks the 25 MB cap and the file allowlist, installs the tarball in a temporary folder, and runs `hh --version`, `hh doctor`, and `hh app --no-open` on a free port other than 4175. The command is `node --experimental-strip-types --test packages/cli/test/pack-243.test.ts`. Once is enough. The package test script skips that file, so `pnpm test` does not pack. Open the pull request after it passes. Do not publish from that run.
-- **Check doctor and the release workflow.** [`packages/cli/test/doctor.test.ts`](packages/cli/test/doctor.test.ts) covers Node.js 22, the Grok sign-in lines, and the browser install that waits for `--yes`. [`packages/engine/test/release-workflow.test.ts`](packages/engine/test/release-workflow.test.ts) reads [`.github/workflows/release.yml`](.github/workflows/release.yml) and checks that the only triggers are a hand start and a `v` tag, and that publish waits for the pack smoke. Run each file with `node --experimental-strip-types --test <file>`, then `pnpm exec tsc -b`. Do not start the Release workflow, and do not create a tag, as part of that check. Pull requests that fix a wrong sentence in the doctor report, or that keep the release file from publishing on an ordinary push, are welcome.
+- **Check doctor and the release workflow.** [`packages/cli/test/doctor.test.ts`](packages/cli/test/doctor.test.ts) covers Node.js 22, the Grok sign-in lines, and the browser install that waits for `--yes`. [`packages/engine/test/release-workflow.test.ts`](packages/engine/test/release-workflow.test.ts) reads [`.github/workflows/release.yml`](.github/workflows/release.yml) and checks that the only triggers are a hand start and a `v` tag, and that publish waits for CI, the pack smoke, Playwright E2E, and the audit. Run each file with `node --experimental-strip-types --test <file>`, then `pnpm exec tsc -b`. Do not start the Release workflow, and do not create a tag, as part of that check. Pull requests that fix a wrong sentence in the doctor report, or that keep the release file from publishing on an ordinary push, are welcome.
 - **Read the alpha notes before you publish anything.** [`CHANGELOG.md`](CHANGELOG.md) records `0.1.0`. [`docs/RELEASE-v0.1.md`](docs/RELEASE-v0.1.md) lists the Specs 01, 02, and 03 tests by file, plus the towel sample and the ship-gate fixture. The `v0.1.0` tag and the registry upload need Matt's explicit yes. The checks for that wording are [`packages/qa/test/readme-quickstart.test.ts`](packages/qa/test/readme-quickstart.test.ts), [`packages/qa/test/release-doc.test.ts`](packages/qa/test/release-doc.test.ts), [`packages/qa/test/docs-truth.test.ts`](packages/qa/test/docs-truth.test.ts), and [`packages/cli/test/hh-bin.test.ts`](packages/cli/test/hh-bin.test.ts). Run each with `node --experimental-strip-types --test <file>`, then `pnpm exec tsc -b`. Do not npm publish, and do not create a tag, as part of that check. A pull request that fixes a stale version sentence, or that keeps the checklist from telling someone to upload, is a good first PR.
 - **Try the live check and the Launch card.** [`packages/deploy/test/post-check.test.ts`](packages/deploy/test/post-check.test.ts) covers the post-check section, including a page that comes back 404. [`packages/deploy/test/launch-kit.test.ts`](packages/deploy/test/launch-kit.test.ts) keeps the launch kit on disk and checks that the desk card names the cost, Hostinger, and the yes button without publishing. [`packages/deploy/test/launch-wired-241k.test.ts`](packages/deploy/test/launch-wired-241k.test.ts) checks that appending the section does not turn the checklist into a deploy. The phone screen is [`packages/app/e2e/launch-card-245d.spec.ts`](packages/app/e2e/launch-card-245d.spec.ts). Run the node files with `node --experimental-strip-types --test <file>`, and that one Playwright spec with `pnpm --filter @hitchhiker/app exec playwright test e2e/launch-card-245d.spec.ts`. Leave the rest of the Playwright suite alone unless you mean to run it.
 - **Lock the phase changes.** The one table is [`packages/orchestrator/src/phase-lock.ts`](packages/orchestrator/src/phase-lock.ts). [`packages/orchestrator/test/phase-lock-247.test.ts`](packages/orchestrator/test/phase-lock-247.test.ts) walks every legal edge, a sample of illegal ones, and the commands that call the table. Run it with `node --experimental-strip-types --test packages/orchestrator/test/phase-lock-247.test.ts`, then `pnpm exec tsc -b`. A pull request that adds a skip around the table is the bug. When you touch the queue, the Elevate runner, or the launch check, also run [`packages/orchestrator/test/progress.test.ts`](packages/orchestrator/test/progress.test.ts), [`packages/orchestrator/test/runner.test.ts`](packages/orchestrator/test/runner.test.ts), and [`packages/orchestrator/test/ship-gate-243.test.ts`](packages/orchestrator/test/ship-gate-243.test.ts) with the same node command.

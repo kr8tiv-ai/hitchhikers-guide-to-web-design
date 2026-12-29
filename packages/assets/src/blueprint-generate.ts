@@ -386,6 +386,7 @@ export async function tweakSceneOption(
     const added = addSceneCandidateBytes(projectDir, sectionId, drawn.bytes, ext, prompt, {
       parentFile: candidateFile,
       editNote: words,
+      provenance: "generated",
     });
     const finished = await readGeneration(projectDir, assetId);
     await saveGeneration(projectDir, {

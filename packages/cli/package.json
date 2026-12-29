@@ -33,7 +33,9 @@
       "hh": "./dist/main.js"
     },
     "files": [
-      "dist"
+      "dist",
+      "LICENSE",
+      "README.md"
     ],
     "main": "./dist/main.js",
     "exports": {

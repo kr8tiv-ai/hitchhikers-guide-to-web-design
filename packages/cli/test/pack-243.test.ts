@@ -87,6 +87,7 @@ test("npm pack stays within 25 MB and the installed hh serves the desk", { timeo
     assert.equal(JSON.stringify(manifest).includes("workspace:"), false);
     assertNoRuntimeTypeScript(manifest);
     assertAllowlist(manifest.files);
+    assertPackedLicense(archive);
     for (const name of archive.names) {
       const rel = name.replaceAll("\\", "/").replace(/^\.\//, "").replace(/^package\//, "");
       const hit = tarballExcluded(rel);
@@ -197,6 +198,7 @@ test(
       ]) {
         assert.ok(archive.files.has(`package/${rel}`), `tarball is missing ${rel}`);
       }
+      assertPackedLicense(archive);
 
       writeFileSync(
         path.join(prefix, "package.json"),
@@ -483,9 +485,20 @@ function tarballFromPack(stdout: string, packDest: string): string {
   return file;
 }
 
+function assertPackedLicense(archive: { files: Map<string, Buffer> }): void {
+  const license = archive.files.get("package/LICENSE");
+  assert.ok(license, "tarball is missing package/LICENSE");
+  assert.match(license.toString("utf8"), /^MIT License/);
+  const readme = archive.files.get("package/README.md");
+  assert.ok(readme, "tarball is missing package/README.md");
+  assert.match(readme.toString("utf8"), /node scripts\/start\.mjs/);
+}
+
 function assertAllowlist(files: unknown): void {
   assert.ok(Array.isArray(files) && files.length > 0, "packed files allowlist is empty");
   assert.ok(files.includes("dist"), "packed files allowlist does not ship dist");
+  assert.ok(files.includes("LICENSE"), "packed files allowlist does not ship LICENSE");
+  assert.ok(files.includes("README.md"), "packed files allowlist does not ship README.md");
   for (const entry of files) {
     assert.equal(typeof entry, "string");
     const hit = allowlistExcluded(entry);

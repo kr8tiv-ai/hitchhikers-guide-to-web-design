@@ -126,6 +126,7 @@ import {
   saveRenderUpload,
   addOwnerReferenceBytes,
   addSceneCandidateBytes,
+  addTransitionCandidateBytes,
   approveScene,
   approveTransition,
   chooseHandoverFallback,
@@ -2211,6 +2212,11 @@ async function handleBlueprintUpload(
       sendJson(req, res, 415, { error: "Upload a .glb model." });
       return;
     }
+  } else if (kind === "transition") {
+    if (ext !== ".mp4") {
+      sendJson(req, res, 415, { error: "Upload an mp4 clip." });
+      return;
+    }
   } else if (ext !== ".png" && ext !== ".jpg" && ext !== ".jpeg" && ext !== ".webp") {
     sendJson(req, res, 415, { error: "Upload a png, jpg, or webp image." });
     return;
@@ -2224,6 +2230,10 @@ async function handleBlueprintUpload(
     } else if (kind === "scene") {
       const section = queryValue(req.url ?? "", "section") ?? "";
       addSceneCandidateBytes(projectDir, section, part.data, ext);
+    } else if (kind === "transition") {
+      const from = queryValue(req.url ?? "", "from") ?? "";
+      const to = queryValue(req.url ?? "", "to") ?? "";
+      addTransitionCandidateBytes(projectDir, from, to, part.data);
     } else if (kind === "glb") {
       const section = queryValue(req.url ?? "", "section") ?? "";
       if (section.trim() === "") throw new Error("Name the section for this GLB.");

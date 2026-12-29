@@ -11,10 +11,13 @@ test("the documented start command is the root script", () => {
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { scripts?: { start?: string } };
   assert.equal(pkg.scripts?.start, "node scripts/start.mjs");
   const source = readFileSync(path.join(root, "scripts", "start.mjs"), "utf8");
-  const ids = [...source.matchAll(/id: "([^"]+)"/g)].map((match) => match[1]);
+  const plan = source.slice(source.indexOf("export const START_PLAN"), source.indexOf("];"));
+  const ids = [...plan.matchAll(/id: "([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(ids, ["check-node", "ensure-pnpm", "install", "desk"]);
-  assert.match(source, /command: "corepack pnpm install"/);
-  assert.match(source, /command: "corepack pnpm exec hh app"/);
+  assert.match(source, /id: "install"/);
+  assert.match(source, /id: "desk"/);
+  assert.equal(source.includes('command: "corepack pnpm install"'), false);
+  assert.equal(source.includes("Run: corepack pnpm install"), false);
 });
 
 test("start --print-plan lists the steps in order and does not install", async () => {
