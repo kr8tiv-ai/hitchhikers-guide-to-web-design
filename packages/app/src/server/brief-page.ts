@@ -201,7 +201,7 @@ export function brandBriefMain(desk: BriefDeskView): string {
   if (desk.planApproved) {
     return `<section class="hh-specimen hh-rise hh-rise--2" aria-labelledby="brand-title">
         <p class="hh-kicker" id="brand-title">Brand kit</p>
-        <h1 class="hh-specimen__display">The design is waiting for a yes</h1>
+        <h1 class="hh-specimen__display">The design needs your approval</h1>
         <p class="hh-specimen__text" data-brief-goal>${goal}</p>
         <p data-next-action>Approve the design, then start the build</p>
         <p><a class="hh-btn hh-btn--primary" href="/approve">Review the design</a></p>
@@ -218,7 +218,7 @@ export function brandBriefMain(desk: BriefDeskView): string {
   }
   return `<section class="hh-specimen hh-rise hh-rise--2" aria-labelledby="brand-title">
         <p class="hh-kicker" id="brand-title">Brand kit</p>
-        <h1 class="hh-specimen__display">The brief is ready for a yes</h1>
+        <h1 class="hh-specimen__display">The brief is ready for your approval</h1>
         <p class="hh-specimen__text" data-brief-goal>${goal}</p>
         <p><a class="hh-btn hh-btn--primary" href="/approve">Review the Site Brief</a></p>
       </section>`;
@@ -232,7 +232,7 @@ export function dashboardBriefNote(desk: BriefDeskView): string {
     return `<p data-build-phase="${escapeHtml(desk.phase)}" data-brief-goal="${goal}">${escapeHtml(desk.phase)} is the next phase. The build is started.</p>`;
   }
   if (desk.planApproved) {
-    return `<p data-next-action data-brief-goal="${goal}">The design is waiting for a yes.</p>`;
+    return `<p data-next-action data-brief-goal="${goal}">The design needs your approval.</p>`;
   }
   return `<p data-next-action data-brief-goal="${goal}">The plan is drafted. Approve the plan.</p>`;
 }

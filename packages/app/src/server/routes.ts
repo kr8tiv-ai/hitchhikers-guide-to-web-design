@@ -3193,7 +3193,7 @@ async function handleApproveForm(
       res.end();
       return;
     }
-    sendJson(req, res, 400, { error: "That action is not on this plate." });
+    sendJson(req, res, 400, { error: "That action is not on this page." });
   } catch (error: unknown) {
     if (error instanceof PlanCoverageError) {
       if (mime === "application/json") {
@@ -4928,10 +4928,10 @@ function renderBrand(
     notice,
     token,
     title: "Brand kit",
-    description: "Palette, letters, and voice land on this plate after the brief is approved.",
+    description: "Your brand kit appears here after the brand step.",
     current: "/brand",
     kicker: "Brand kit",
-    status: "The kit waits on the brief.",
+    status: "Your brand kit appears here after the brand step.",
     main: renderEmptyBrand(questionId, intake),
     ...(extraCss === undefined ? {} : { extraCss }),
   });
@@ -4941,9 +4941,9 @@ function approveStatusLine(desk: BriefDeskView): string {
   if (desk.buildStarted) return "The build is started.";
   if (desk.status === "drafting") return "Drafting the Site Brief";
   if (desk.status === "revising") return "Revising the Site Brief";
-  if (desk.planApproved) return "The design is waiting for a yes.";
+  if (desk.planApproved) return "The design needs your approval.";
   if (desk.status === "approved") return "The plan is drafted.";
-  return "The Site Brief is ready for a yes.";
+  return "The Site Brief is ready for your approval.";
 }
 
 function renderBrandBrief(token: string, notice: string | null, desk: BriefDeskView): string {
@@ -5132,7 +5132,7 @@ function loadPickModels(projectDir: string): { items: ElevatePickModel[]; note: 
 function renderPickDesk(token: string, notice: string | null, projectDir: string): string {
   const loaded = loadPickModels(projectDir);
   const cards = loaded.note === "" ? renderElevatePickCards(loaded.items) : renderElevatePickCards([], loaded.note);
-  const waiting = loaded.items.length === 0 ? "Nothing is waiting for a yes." : "A pick stays here until you approve it.";
+  const waiting = loaded.items.length === 0 ? "Nothing needs your approval right now." : "A pick stays here until you approve it.";
   return renderPanel({
     notice,
     token,
@@ -5364,13 +5364,13 @@ function renderApprove(
     notice,
     token,
     title: "Approvals",
-    description: "Nothing is waiting for a yes. Publish waits until a site exists and you confirm the host.",
+    description: "Nothing needs your approval right now. Publish waits until a site exists and you confirm the host.",
     current: "/approve",
     kicker: "Approvals",
-    status: "Nothing is waiting for a yes.",
+    status: "Nothing needs your approval right now.",
     main: `<div class="hh-empty hh-rise hh-rise--2">
-        <h1 class="hh-empty__title">Nothing is waiting for a yes</h1>
-        <p>A plate shows up here when a brief or a prompt is ready for a decision.</p>
+        <h1 class="hh-empty__title">Nothing needs your approval right now</h1>
+        <p>A brief or a prompt appears here when it is ready for a decision.</p>
         <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="${href}" data-tip="Opens the question that is still waiting.">${APPROVE_EMPTY_ACTION}</a></p>
       </div>
       ${projectDir === "" ? "" : launchCard(token, projectDir)}`,
@@ -5388,7 +5388,7 @@ function renderTools(
   const main =
     preflight === null
       ? `<div class="hh-empty hh-rise hh-rise--2"><h1 class="hh-empty__title">Install tools</h1><p>No tool report is on this desk yet.</p>${back}</div>`
-      : `<div class="hh-rise hh-rise--2"><h1 class="hh-title">Install tools</h1><p>These checks match the doctor. An install stays on this machine and waits for a yes.</p>${renderPreflight(preflight)}${back}</div>`;
+      : `<div class="hh-rise hh-rise--2"><h1 class="hh-title">Install tools</h1><p>These checks match the doctor. An install stays on this machine and waits for your approval.</p>${renderPreflight(preflight)}${back}</div>`;
   return renderPanel({
     notice,
     token,
@@ -5780,7 +5780,7 @@ function routeNav(current: RouteName | null): string {
     { href: "/", label: "Desk", icon: "desk", tip: "The interview. One question, then the next." },
     { href: "/context", label: "Context", icon: "context", tip: "What the Guide knows. Decisions, assets, and the running summary." },
     { href: "/brand", label: "Brand", icon: "brand", tip: "The brand kit. Palette, letters, and voice after the brief is approved." },
-    { href: "/approve", label: "Approvals", icon: "approve", tip: "Decisions waiting for a yes. The queue does not start without one." },
+    { href: "/approve", label: "Approvals", icon: "approve", tip: "Decisions that need your approval. The queue does not start without one." },
     { href: "/hh-dashboard", label: "Drive", icon: "drive", tip: "The local queue. Pause, cost, and what the build is doing." },
     { href: "/settings", label: "Settings", icon: "settings", tip: "Voice, model, and effort for this project." },
     { href: "/tools", label: "Install tools", icon: "tools", tip: "Which tools are on this machine, and how to install a missing one." },

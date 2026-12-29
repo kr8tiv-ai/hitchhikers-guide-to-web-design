@@ -104,7 +104,7 @@ test("with no kit on disk /brand still shows the empty plate", async () => {
     const html = await response.text();
     assert.equal(response.status, 200);
     assert.match(html, /No kit on the desk/);
-    assert.match(html, /Approve the brief to print the kit/);
+    assert.match(html, /Back to the chat/);
     assert.match(html, /href="\/\?question=Q-01"/);
     assert.equal(html.includes("The kit is not printed yet"), false);
     assert.equal(html.includes("Draft. Not approved."), false);
@@ -112,7 +112,7 @@ test("with no kit on disk /brand still shows the empty plate", async () => {
     assert.equal(html.includes("data-brand-desk"), false);
     assert.equal((response.headers.get("content-security-policy") ?? "").includes("unsafe-inline"), false);
     const approve = await fetch(new URL("/approve", handle.url));
-    assert.match(await approve.text(), /Nothing is waiting for a yes/);
+    assert.match(await approve.text(), /Nothing needs your approval right now/);
   });
 });
 
@@ -147,7 +147,7 @@ test("a kit file on disk renders the brand kit and keeps /approve on its own pla
     assert.equal((desk.headers.get("content-security-policy") ?? "").includes("unsafe-inline"), false);
     const approve = await fetch(new URL("/approve", handle.url));
     const approveHtml = await approve.text();
-    assert.match(approveHtml, /Nothing is waiting for a yes/);
+    assert.match(approveHtml, /Nothing needs your approval right now/);
     assert.equal(approveHtml.includes("North Glass cuts the pane."), false);
 
     const script = await fetch(new URL("/client/brand.js", handle.url));
