@@ -1,0 +1,133 @@
+/**
+ * V1 review section 4. Video choices survive slot writing and the homepage.
+ * These checks fail if photos or upload still write a Grok Imagine job,
+ * if the opening subject is dropped, or if the film is only a standalone page.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { writeSectionStillPlan } from "../src/spec/section-stills.ts";
+import { mediaPlanFromAnswers, resolveMedia, resolveProjectMedia } from "../src/spec/media-plan.ts";
+import { homepagePath, writeScrollFilm } from "../src/spec/scroll-film.ts";
+import { draftBriefPlan } from "../src/guide/site-build.ts";
+import type { PlannedPage } from "../src/spec/brief-plan.ts";
+import { removeTempDir } from "./remove-temp.ts";
+
+const pages: PlannedPage[] = [
+  { id: "home", title: "Home", route: "/", sections: ["hero"], contentSources: [] },
+];
+
+test("photos only never writes an Imagine slot, even when the brief says no hero film", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-photos-"));
+  try {
+    const answers = [{ id: "Q-22", value: "Photos only, no video" }];
+    const plan = mediaPlanFromAnswers(answers);
+    assert.equal(resolveMedia(plan).kind, "still");
+    const written = writeSectionStillPlan(dir, "# Site Brief\n\nCalm design with no hero film.\n", answers, pages);
+    assert.equal(written.videos.length, 0);
+    const slots = readFileSync(path.join(dir, ".hitchhiker", "assets", "slots.json"), "utf8");
+    assert.equal(slots.includes("grok-imagine-video"), false);
+    assert.equal(slots.includes("hero-film"), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("upload writes no Imagine job and waits for a file or binds the chosen file", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-upload-"));
+  try {
+    const answers = [{ id: "Q-22", value: "I will upload my own videos" }];
+    const waiting = resolveProjectMedia(dir, answers);
+    assert.equal(waiting.resolved.kind, "awaiting-upload");
+    const written = writeSectionStillPlan(dir, "# Site Brief\n\nCalm editorial.\n", answers, pages);
+    assert.equal(written.videos.length, 0);
+    const slots = readFileSync(path.join(dir, ".hitchhiker", "assets", "slots.json"), "utf8");
+    assert.equal(slots.includes("grok-imagine-video"), false);
+    mkdirSync(path.join(dir, ".hitchhiker", "uploads"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "uploads", "opening.mp4"), "fake-mp4");
+    const bound = resolveProjectMedia(dir, answers);
+    assert.equal(bound.resolved.kind, "video");
+    if (bound.resolved.kind === "video") {
+      assert.match(bound.resolved.asset, /opening\.mp4/);
+      assert.equal(bound.resolved.route, "/");
+      assert.equal(bound.resolved.jobs.length, 0);
+    }
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("Imagine keeps the opening subject in the video slot prompt", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-imagine-"));
+  try {
+    const answers = [
+      { id: "Q-22", value: "Make videos with Grok Imagine" },
+      { id: "Q-22a", value: "A tractor crossing a field at dawn" },
+    ];
+    const written = writeSectionStillPlan(dir, "# Site Brief\n\nCalm editorial.\n", answers, pages);
+    assert.equal(written.videos.length, 1);
+    assert.match(written.videos[0]?.prompt ?? "", /tractor crossing a field at dawn/);
+    const resolved = resolveMedia(mediaPlanFromAnswers(answers));
+    assert.equal(resolved.kind, "imagine");
+    if (resolved.kind === "imagine") assert.equal(resolved.subject, "A tractor crossing a field at dawn");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("scroll film is written onto the homepage with the chosen file", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-home-"));
+  try {
+    mkdirSync(path.join(dir, "public"), { recursive: true });
+    writeFileSync(path.join(dir, "public", "opening.mp4"), "fake-mp4");
+    writeFileSync(path.join(dir, "public", "opening.jpg"), "fake-jpg");
+    const file = writeScrollFilm(dir, "opening.mp4", "opening.jpg");
+    assert.equal(file, homepagePath(dir));
+    assert.equal(existsSync(path.join(dir, "public", "scroll-film.html")), false);
+    const html = readFileSync(file, "utf8");
+    assert.match(html, /opening\.mp4/);
+    assert.match(html, /data-scroll-film/);
+    assert.match(html, /data-next-section/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("an existing prompt plan still rewrites the media plan and homepage film", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-rebuild-"));
+  try {
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      `${JSON.stringify({
+        answers: [
+          { id: "Q-22", value: "Make videos with Grok Imagine" },
+          { id: "Q-22a", value: "A tractor crossing a field at dawn" },
+        ],
+      })}\n`,
+    );
+    const brief = "# Site Brief\n\n## Features\n\nA catalog.\n\n## Imagery\n\nMake videos with Grok Imagine.\n";
+    await draftBriefPlan(dir, brief);
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "interview.json"),
+      `${JSON.stringify({ answers: [{ id: "Q-22", value: "Photos only, no video" }] })}\n`,
+    );
+    await draftBriefPlan(dir, "# Site Brief\n\n## Features\n\nA catalog.\n\n## Imagery\n\nPhotos only, no video.\n");
+    const plan = JSON.parse(readFileSync(path.join(dir, ".hitchhiker", "media-plan.json"), "utf8")) as {
+      source: string;
+      resolved: { kind: string };
+    };
+    assert.equal(plan.source, "photos");
+    assert.equal(plan.resolved.kind, "still");
+    const homepage = path.join(dir, "public", "index.html");
+    if (existsSync(homepage)) {
+      assert.equal(readFileSync(homepage, "utf8").includes("data-scroll-film"), false);
+    }
+    const slots = readFileSync(path.join(dir, ".hitchhiker", "assets", "slots.json"), "utf8");
+    assert.equal(slots.includes("grok-imagine-video"), false);
+  } finally {
+    removeTempDir(dir);
+  }
+});

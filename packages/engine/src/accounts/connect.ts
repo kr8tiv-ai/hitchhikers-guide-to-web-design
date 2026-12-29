@@ -71,7 +71,27 @@ export function writeBackendConnection(projectDir: string, url: string, anonKey:
   const connection = parseBackendConnection(url, anonKey);
   mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
   writeFileSync(backendPath(projectDir), `${JSON.stringify(connection, null, 2)}\n`, "utf8");
+  refreshBakedConnection(projectDir, connection);
   return connection;
+}
+
+function refreshBakedConnection(projectDir: string, connection: BackendConnection): void {
+  const files = [
+    path.join(projectDir, "public", "listings.html"),
+    path.join(projectDir, ".hitchhiker", "accounts", "site.html"),
+  ];
+  const baked = JSON.stringify({ url: connection.url, anonKey: connection.anonKey, live: true });
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    const html = readFileSync(file, "utf8");
+    const next = html
+      .replace(/<script type="application\/json" data-backend>[\s\S]*?<\/script>/, `<script type="application/json" data-backend>${baked}</script>`)
+      .replace(
+        /<p data-accounts-status>[\s\S]*?<\/p>/,
+        "<p data-accounts-status>The connected service is saved. Sign-in stays unavailable until the page runtime is ready.</p>",
+      );
+    writeFileSync(file, next, "utf8");
+  }
 }
 
 export function backendConnected(projectDir: string): boolean {

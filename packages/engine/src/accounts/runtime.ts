@@ -11,14 +11,23 @@ export function listingsRuntimeJs(): string {
 const config = JSON.parse(document.querySelector("[data-backend]")?.textContent || "{}");
 const status = document.querySelector("[data-accounts-status]");
 const list = document.querySelector("[data-listings]");
+const detail = document.querySelector("[data-listing-detail]");
 const LIMIT = ${JSON.stringify(VIDEO_LIMIT_LINE)};
 const PHOTO_MAX = ${PHOTO_MAX_BYTES};
 const VIDEO_MAX = ${VIDEO_MAX_BYTES};
 const NOT_LIVE = ${JSON.stringify(NOT_LIVE_LINE)};
+const OP_KEY = "hh-listing-op";
+const DRAFT_KEY = "hh-listing-draft";
 let session = null;
 
 function say(text) {
   if (status) status.textContent = text;
+}
+
+function setControls(ready) {
+  for (const node of document.querySelectorAll("[data-sign-up] button, [data-sign-in] button, [data-reset] button, [data-listing] button, [data-sign-out]")) {
+    if (node instanceof HTMLButtonElement) node.disabled = !ready;
+  }
 }
 
 function headers(auth) {
@@ -53,6 +62,45 @@ function allowedFile(file) {
   return "";
 }
 
+function operationId() {
+  const saved = window.sessionStorage.getItem(OP_KEY);
+  if (saved) return saved;
+  const next = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+  window.sessionStorage.setItem(OP_KEY, next);
+  return next;
+}
+
+async function mediaFor(listingId) {
+  const rows = await api("/rest/v1/listing_media?listing_id=eq." + encodeURIComponent(listingId) + "&select=path,kind", {
+    headers: headers(false),
+  });
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function showDetail(row) {
+  if (!detail) return;
+  const media = await mediaFor(row.id).catch(() => []);
+  const photo = media.find((item) => String(item.kind || "").startsWith("image/"));
+  const src = photo ? config.url + "/storage/v1/object/public/listing-media/" + photo.path : "";
+  detail.hidden = false;
+  detail.replaceChildren();
+  const title = document.createElement("h2");
+  title.textContent = row.title;
+  const place = document.createElement("p");
+  place.textContent = row.place || "";
+  const body = document.createElement("p");
+  body.setAttribute("data-listing-body", "");
+  body.textContent = row.body || "";
+  detail.append(title, place, body);
+  if (src !== "") {
+    const image = document.createElement("img");
+    image.setAttribute("data-listing-photo", "");
+    image.src = src;
+    image.alt = row.title;
+    detail.append(image);
+  }
+}
+
 async function browse(filter) {
   const rows = await api("/rest/v1/listings?published=eq.true&select=id,title,body,place,owner", {
     headers: headers(false),
@@ -66,7 +114,11 @@ async function browse(filter) {
   list.replaceChildren();
   for (const row of shown) {
     const item = document.createElement("li");
-    item.textContent = row.title + (row.place ? " · " + row.place : "");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = row.title + (row.place ? " · " + row.place : "");
+    open.addEventListener("click", () => showDetail(row).catch((error) => say(error instanceof Error ? error.message : "That listing did not open.")));
+    item.append(open);
     if (session && session.user && session.user.id === row.owner) {
       const edit = document.createElement("button");
       edit.type = "button";
@@ -98,12 +150,14 @@ async function removeListing(id) {
     method: "DELETE",
     headers: headers(true),
   });
+  if (detail) {
+    detail.hidden = true;
+    detail.replaceChildren();
+  }
   await browse("");
 }
 
 async function uploadMedia(listingId, file) {
-  const problem = allowedFile(file);
-  if (problem !== "") throw new Error(problem);
   const objectPath = session.user.id + "/" + listingId + "/" + file.name;
   const reply = await fetch(config.url + "/storage/v1/object/listing-media/" + objectPath, {
     method: "POST",
@@ -128,6 +182,28 @@ async function uploadMedia(listingId, file) {
   });
 }
 
+async function getOrCreateDraft(data) {
+  const submissionId = operationId();
+  const saved = window.sessionStorage.getItem(DRAFT_KEY);
+  if (saved) return { id: saved, submissionId };
+  const created = await api("/rest/v1/listings", {
+    method: "POST",
+    headers: { ...headers(true), Prefer: "return=representation" },
+    body: JSON.stringify({
+      owner: session.user.id,
+      title: String(data.get("title") || "").trim(),
+      place: String(data.get("place") || "").trim(),
+      body: String(data.get("body") || "").trim(),
+      published: false,
+      submission_id: submissionId,
+    }),
+  });
+  const listing = Array.isArray(created) ? created[0] : created;
+  if (!listing || !listing.id) throw new Error("The listing draft was not saved.");
+  window.sessionStorage.setItem(DRAFT_KEY, listing.id);
+  return { id: listing.id, submissionId };
+}
+
 function bind(selector, handler) {
   const form = document.querySelector(selector);
   if (!(form instanceof HTMLFormElement)) return;
@@ -137,10 +213,12 @@ function bind(selector, handler) {
   });
 }
 
+setControls(false);
 if (!config.live || !config.url || !config.anonKey) {
   say(NOT_LIVE);
 } else {
   say("Sign-in is ready. " + LIMIT);
+  setControls(true);
   bind("[data-sign-up]", async (data) => {
     await api("/auth/v1/signup", {
       method: "POST",
@@ -176,20 +254,20 @@ if (!config.live || !config.url || !config.anonKey) {
   });
   bind("[data-listing]", async (data) => {
     if (!session || !session.user) throw new Error("Sign in to change a listing.");
-    const created = await api("/rest/v1/listings", {
-      method: "POST",
-      headers: { ...headers(true), Prefer: "return=representation" },
-      body: JSON.stringify({
-        owner: session.user.id,
-        title: String(data.get("title") || "").trim(),
-        place: String(data.get("place") || "").trim(),
-        body: String(data.get("body") || "").trim(),
-        published: true,
-      }),
-    });
-    const listing = Array.isArray(created) ? created[0] : created;
     const file = data.get("media");
-    if (file instanceof File && file.size > 0 && listing && listing.id) await uploadMedia(listing.id, file);
+    if (file instanceof File && file.size > 0) {
+      const problem = allowedFile(file);
+      if (problem !== "") throw new Error(problem);
+    }
+    const draft = await getOrCreateDraft(data);
+    if (file instanceof File && file.size > 0) await uploadMedia(draft.id, file);
+    await api("/rest/v1/listings?id=eq." + encodeURIComponent(draft.id), {
+      method: "PATCH",
+      headers: { ...headers(true), Prefer: "return=minimal" },
+      body: JSON.stringify({ published: true }),
+    });
+    window.sessionStorage.removeItem(OP_KEY);
+    window.sessionStorage.removeItem(DRAFT_KEY);
     say("Listing saved.");
     await browse("");
   });

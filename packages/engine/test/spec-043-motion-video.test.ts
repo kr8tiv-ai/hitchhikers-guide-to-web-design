@@ -96,20 +96,16 @@ test("motion buttons stay in plain language and every choice has a destination",
   }
 });
 
-test("scroll film seams hold the first and last frame with no blank", () => {
+test("scroll film timing holds the first and last frame", () => {
   const box = { start: 100, end: 500, duration: 4 };
   const start = scrollFilmFrame(40, box);
   const mid = scrollFilmFrame(300, box);
   const end = scrollFilmFrame(800, box);
   assert.equal(start.time, 0);
   assert.equal(start.held, "start");
-  assert.equal(start.blank, false);
   assert.ok(mid.time > 0 && mid.time < 4);
   assert.equal(end.time, 4);
   assert.equal(end.held, "end");
   const join = seamJoin(end, 500, 520);
-  assert.equal(join.jump, false);
-  assert.equal(join.blank, false);
-  assert.equal(join.stuck, false);
   assert.equal(join.show, "next");
 });

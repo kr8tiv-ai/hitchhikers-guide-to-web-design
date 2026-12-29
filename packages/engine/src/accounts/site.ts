@@ -55,7 +55,7 @@ function planMarkdown(live: boolean): string {
 
 function siteHtml(live: boolean, url: string, anonKey: string): string {
   const status = live
-    ? "Sign-in is ready once the published site can reach the connected service."
+    ? "The connected service is saved. Sign-in stays unavailable until the page runtime is ready."
     : NOT_LIVE_LINE;
   return `<!doctype html>
 <html lang="en">
@@ -69,29 +69,30 @@ function siteHtml(live: boolean, url: string, anonKey: string): string {
   <form data-sign-up>
     <label>Email <input name="email" type="email" autocomplete="username" /></label>
     <label>Password <input name="password" type="password" autocomplete="new-password" /></label>
-    <button type="submit">Create account</button>
+    <button type="submit" disabled>Create account</button>
   </form>
   <form data-sign-in>
     <label>Email <input name="email" type="email" autocomplete="username" /></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" /></label>
-    <button type="submit">Sign in</button>
+    <button type="submit" disabled>Sign in</button>
   </form>
-  <button type="button" data-sign-out>Sign out</button>
+  <button type="button" data-sign-out disabled>Sign out</button>
   <form data-reset>
     <label>Email <input name="email" type="email" /></label>
-    <button type="submit">Reset password</button>
+    <button type="submit" disabled>Reset password</button>
   </form>
   <form data-filter>
     <label>Filter <input name="q" type="search" /></label>
     <button type="submit">Show listings</button>
   </form>
   <ul data-listings></ul>
+  <article data-listing-detail hidden></article>
   <form data-listing>
     <label>Title <input name="title" /></label>
     <label>Place <input name="place" /></label>
     <label>Details <textarea name="body"></textarea></label>
     <label>Photo or video <input name="media" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" /></label>
-    <button type="submit">Save listing</button>
+    <button type="submit" disabled>Save listing</button>
   </form>
   <script type="application/json" data-backend>${JSON.stringify({ url, anonKey, live })}</script>
   <script src="listings-runtime.js"></script>

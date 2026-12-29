@@ -19,6 +19,7 @@ export interface ListingRecord {
   body: string;
   place: string;
   published: boolean;
+  submissionId: string;
   media: ListingMedia[];
 }
 
@@ -89,22 +90,43 @@ export class FakeAccountsBackend {
     return { sent: true };
   }
 
-  createListing(input: { title: string; body?: string; place?: string }): ListingRecord {
+  createListing(input: { title: string; body?: string; place?: string; published?: boolean; submissionId?: string }): ListingRecord {
     this.#assertLive();
     const user = this.#requireUser();
+    const submissionId = (input.submissionId ?? "").trim();
+    if (submissionId !== "") {
+      const existing = [...this.#listings.values()].find(
+        (listing) => listing.ownerId === user.id && listing.submissionId === submissionId,
+      );
+      if (existing !== undefined) return existing;
+    }
     const listing: ListingRecord = {
       id: `listing-${this.#nextListing}`,
       ownerId: user.id,
       title: input.title.trim(),
       body: (input.body ?? "").trim(),
       place: (input.place ?? "").trim(),
-      published: true,
+      published: input.published !== false,
+      submissionId,
       media: [],
     };
     if (listing.title === "") throw new AccountsError("A listing needs a title.");
     this.#nextListing += 1;
     this.#listings.set(listing.id, listing);
     return listing;
+  }
+
+  publishListing(id: string): ListingRecord {
+    const listing = this.#owned(id);
+    listing.published = true;
+    return listing;
+  }
+
+  listingById(id: string): ListingRecord | null {
+    const listing = this.#listings.get(id);
+    if (listing === undefined) return null;
+    if (!listing.published && listing.ownerId !== this.#session?.id) return null;
+    return cloneListing(listing);
   }
 
   editListing(id: string, input: { title?: string; body?: string; place?: string }): ListingRecord {

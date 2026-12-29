@@ -3,6 +3,8 @@
  * Film slots follow the video choice, not a phrase in the brief.
  */
 
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { latestRecord, latestText } from "../guide/answer-ids.ts";
 
 export const MOTION_STYLES = ["Still", "Gentle fade", "Slow drift", "Cinematic"] as const;
@@ -38,6 +40,17 @@ export interface MediaPlan {
   ownerUpload: boolean;
 }
 
+export interface ResolvedImagineJob {
+  id: "hero-film";
+  subject: string;
+}
+
+export type ResolvedMedia =
+  | { kind: "still"; jobs: [] }
+  | { kind: "video"; asset: string; route: string; jobs: [] }
+  | { kind: "awaiting-upload"; jobs: [] }
+  | { kind: "imagine"; subject: string; jobs: [ResolvedImagineJob] };
+
 export const MOTION_COPY: Record<MotionStyle, { title: MotionStyle; detail: string }> = {
   Still: { title: "Still", detail: "No movement" },
   "Gentle fade": { title: "Gentle fade", detail: "Soft fades as you scroll" },
@@ -51,6 +64,8 @@ export const CHOICE_DESTINATIONS: Readonly<Record<string, readonly string[]>> = 
   "Q-22a": ["SITE-BRIEF.md#imagery", "hero film slot", "opening video subject"],
   "Q-10": ["SITE-BRIEF.md#features", "accounts and listings plan", "backend connection"],
 };
+
+const VIDEO_EXT = new Set([".mp4", ".webm"]);
 
 function rows(answers: readonly MotionVideoAnswer[]): Array<{ id: string; value?: string; text?: string; status?: string }> {
   return answers.flatMap((answer) => (answer.id === undefined ? [] : [{ ...answer, id: answer.id }]));
@@ -93,6 +108,10 @@ export function videoSourceOf(choice: VideoChoice): VideoSource {
   return "photos";
 }
 
+export function hasVideoChoice(answers: readonly MotionVideoAnswer[]): boolean {
+  return textOf(answers, "Q-22").trim() !== "";
+}
+
 export function mediaPlanFromAnswers(answers: readonly MotionVideoAnswer[]): MediaPlan {
   const motionText = textOf(answers, "Q-21");
   const videoText = textOf(answers, "Q-22");
@@ -123,22 +142,106 @@ export function mediaPlanFromAnswers(answers: readonly MotionVideoAnswer[]): Med
 }
 
 export function mediaPlanFromBrief(brief: string, answers: readonly MotionVideoAnswer[] = []): MediaPlan {
-  if (answers.length > 0) return mediaPlanFromAnswers(answers);
-  return mediaPlanFromAnswers([
+  if (hasVideoChoice(answers)) return mediaPlanFromAnswers(answers);
+  const fromBrief = mediaPlanFromAnswers([
     { id: "Q-21", value: brief },
     { id: "Q-22", value: brief },
     { id: "Q-22a", value: brief },
   ]);
+  if (fromBrief.source === "photos" && briefAsksForFilm(brief)) {
+    return mediaPlanFromAnswers([
+      { id: "Q-21", value: brief },
+      { id: "Q-22", value: "Make videos with Grok Imagine" },
+      { id: "Q-22a", value: brief },
+    ]);
+  }
+  return fromBrief;
+}
+
+export function briefNegatesFilm(brief: string): boolean {
+  return /\bno hero film\b|\bno scroll film\b|\bphotos only\b|\bno video\b/i.test(brief);
+}
+
+export function briefAsksForFilm(brief: string): boolean {
+  if (briefNegatesFilm(brief)) return false;
+  return /hero film|scroll film|scroll-scrubbed video|image sequence/i.test(brief);
+}
+
+/**
+ * Resolve the explicit video choice once. Photos never plan Imagine jobs.
+ * Upload binds a file or waits for one. Imagine keeps the opening subject.
+ */
+export function resolveMedia(plan: MediaPlan, uploadFile: string | null = null): ResolvedMedia {
+  switch (plan.source) {
+    case "photos":
+      return { kind: "still", jobs: [] };
+    case "upload":
+      return uploadFile !== null && uploadFile !== ""
+        ? { kind: "video", asset: uploadFile, route: "/", jobs: [] }
+        : { kind: "awaiting-upload", jobs: [] };
+    case "imagine":
+      return {
+        kind: "imagine",
+        subject: plan.opening,
+        jobs: [{ id: "hero-film", subject: plan.opening }],
+      };
+  }
+}
+
+export function findOwnerVideo(projectDir: string): string | null {
+  const roots = [
+    path.join(projectDir, ".hitchhiker", "uploads"),
+    path.join(projectDir, "public"),
+    path.join(projectDir, "src", "assets"),
+  ];
+  for (const root of roots) {
+    const found = firstVideo(root, projectDir);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+export function resolveProjectMedia(
+  projectDir: string,
+  answers: readonly MotionVideoAnswer[],
+  brief = "",
+): { plan: MediaPlan; resolved: ResolvedMedia } {
+  const plan = hasVideoChoice(answers) ? mediaPlanFromAnswers(answers) : mediaPlanFromBrief(brief, answers);
+  const upload = plan.source === "upload" ? findOwnerVideo(projectDir) : null;
+  return { plan, resolved: resolveMedia(plan, upload) };
 }
 
 export function filmWanted(brief: string, answers: readonly MotionVideoAnswer[] = []): boolean {
-  if (answers.length > 0 && mediaPlanFromAnswers(answers).filmSlot) return true;
-  if (mediaPlanFromBrief(brief).filmSlot && /grok imagine|upload my own videos|opening video/i.test(brief)) {
-    return true;
+  if (hasVideoChoice(answers)) return mediaPlanFromAnswers(answers).filmSlot;
+  if (answers.length > 0 && mediaPlanFromAnswers(answers).source !== "photos") {
+    return mediaPlanFromAnswers(answers).filmSlot;
   }
-  return /hero film|scroll film|scroll-scrubbed video|image sequence/i.test(brief);
+  return briefAsksForFilm(brief);
 }
 
 export function assumedLine(label: string, assumedValue: boolean): string {
   return assumedValue ? `${label} Assumed` : label;
+}
+
+function firstVideo(dir: string, root: string): string | null {
+  if (!existsSync(dir)) return null;
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "generated" || entry.name === "node_modules") continue;
+      const nested = firstVideo(abs, root);
+      if (nested !== null) return nested;
+      continue;
+    }
+    if (!VIDEO_EXT.has(path.extname(entry.name).toLowerCase())) continue;
+    const rel = path.relative(root, abs).split(path.sep).join("/");
+    if (!rel.startsWith("..")) return rel;
+  }
+  return null;
 }

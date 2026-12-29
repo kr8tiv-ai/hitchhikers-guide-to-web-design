@@ -69,8 +69,8 @@ import { decideStack, writeStackDecision } from "../spec/stack-from-brief.ts";
 import { styleWorldFrom } from "../spec/art-direction.ts";
 import { writeSectionStillPlan } from "../spec/section-stills.ts";
 import { writeAccountsSite } from "../accounts/site.ts";
-import { mediaPlanFromAnswers } from "../spec/media-plan.ts";
-import { writeScrollFilm } from "../spec/scroll-film.ts";
+import { resolveProjectMedia } from "../spec/media-plan.ts";
+import { clearScrollFilm, writeScrollFilm } from "../spec/scroll-film.ts";
 import {
   designLanguageFor,
   knowledgeRoot,
@@ -844,11 +844,36 @@ export function recordStackDecision(projectDir: string, briefMarkdown: string): 
   return chosenStack(projectDir, briefMarkdown, briefAnswers(projectDir));
 }
 
-function writeMediaPlanFile(projectDir: string, answers: readonly BriefAnswer[]): void {
-  const plan = mediaPlanFromAnswers(answers);
+function writeMediaPlanFile(projectDir: string, answers: readonly BriefAnswer[], brief = ""): void {
+  const { plan, resolved } = resolveProjectMedia(projectDir, answers, brief);
   const dir = path.join(projectDir, ".hitchhiker");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "media-plan.json"), `${JSON.stringify(plan, null, 2)}\n`, "utf8");
+  writeFileSync(path.join(dir, "media-plan.json"), `${JSON.stringify({ ...plan, resolved }, null, 2)}\n`, "utf8");
+}
+
+function writeHomepageFilm(projectDir: string, answers: readonly BriefAnswer[], brief: string): void {
+  const { resolved } = resolveProjectMedia(projectDir, answers, brief);
+  if (resolved.kind === "still") {
+    clearScrollFilm(projectDir);
+    return;
+  }
+  if (resolved.kind === "awaiting-upload") {
+    writeScrollFilm(projectDir, "", "hero-film.jpg", true);
+    return;
+  }
+  if (resolved.kind === "video") {
+    writeScrollFilm(projectDir, resolved.asset, "hero-film.jpg");
+    return;
+  }
+  writeScrollFilm(projectDir, "hero-film.mp4", "hero-film.jpg");
+}
+
+function refreshBuildInputs(projectDir: string, briefMarkdown: string, answers: readonly BriefAnswer[]): void {
+  const planned = planFromBrief(briefMarkdown, answers);
+  writeSectionStillPlan(projectDir, briefMarkdown, answers, planned.pages);
+  writeMediaPlanFile(projectDir, answers, briefMarkdown);
+  writeAccountsSite(projectDir, answers, briefMarkdown);
+  writeHomepageFilm(projectDir, answers, briefMarkdown);
 }
 
 function briefAnswers(projectDir: string): BriefAnswer[] {
@@ -917,6 +942,7 @@ export async function draftBriefPlan(projectDir: string, briefMarkdown: string):
   const stack = chosenStack(projectDir, briefMarkdown, answers);
   const existing = readPromptTasks(projectDir);
   if (existing.length > 0) {
+    refreshBuildInputs(projectDir, briefMarkdown, answers);
     writeVisualTruth(projectDir);
     return existing
       .map((task) => task.promptId)
@@ -924,12 +950,7 @@ export async function draftBriefPlan(projectDir: string, briefMarkdown: string):
   }
   const planned = planFromBrief(briefMarkdown, answers);
   const { prompts } = generateBriefPlan(briefMarkdown, stack, answers);
-  writeSectionStillPlan(projectDir, briefMarkdown, answers, planned.pages);
-  writeMediaPlanFile(projectDir, answers);
-  writeAccountsSite(projectDir, answers, briefMarkdown);
-  if (mediaPlanFromAnswers(answers).filmSlot) {
-    writeScrollFilm(projectDir, "hero-film.mp4", "hero-film.jpg");
-  }
+  refreshBuildInputs(projectDir, briefMarkdown, answers);
   writeBrandKit(projectDir, answers);
   writeMotionModule(
     projectDir,
@@ -975,6 +996,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
   if (existing.length > 0) {
     const coverage = checkPlanCoverage(planned.requirements, existing);
     if (!coverage.ok) throw new PlanCoverageError(coverage.uncovered);
+    refreshBuildInputs(projectDir, briefMarkdown, answers);
     writeVisualTruth(projectDir);
     const ids = existing
       .map((task) => task.promptId)
@@ -1001,12 +1023,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
     );
   }
   const { prompts } = generateBriefPlan(briefMarkdown, stack, answers);
-  writeSectionStillPlan(projectDir, briefMarkdown, answers, planned.pages);
-  writeMediaPlanFile(projectDir, answers);
-  writeAccountsSite(projectDir, answers, briefMarkdown);
-  if (mediaPlanFromAnswers(answers).filmSlot) {
-    writeScrollFilm(projectDir, "hero-film.mp4", "hero-film.jpg");
-  }
+  refreshBuildInputs(projectDir, briefMarkdown, answers);
   writeBrandKit(projectDir, answers);
   writeDesignMd(projectDir, briefMarkdown, answers);
   writeVisualTruth(projectDir);

@@ -89,6 +89,11 @@ test("publish checks sign-in and a test listing after the public key is connecte
       res.end(JSON.stringify([{ id: "listing-1" }]));
       return;
     }
+    if (url.startsWith("/rest/v1/listings") && req.method === "PATCH") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify([{ id: "listing-1" }]));
+      return;
+    }
     if (url.startsWith("/rest/v1/listings") && req.method === "DELETE") {
       listings.length = 0;
       res.writeHead(204);
@@ -97,7 +102,7 @@ test("publish checks sign-in and a test listing after the public key is connecte
     }
     if (url.startsWith("/rest/v1/listings")) {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(listings));
+      res.end(JSON.stringify(listings.filter((row) => url.includes(`id=eq.${row.id}`) || !url.includes("id=eq."))));
       return;
     }
     res.writeHead(404);

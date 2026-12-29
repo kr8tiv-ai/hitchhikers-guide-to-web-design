@@ -8,7 +8,8 @@ import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { translateBrief, type ArtAnswer, type ArtDirection } from "./art-direction.ts";
 import type { PlannedPage } from "./brief-plan.ts";
-import { artCallsForFilm, filmVideoSlot } from "./film-media.ts";
+import { filmVideoSlot } from "./film-media.ts";
+import { findOwnerVideo, mediaPlanFromAnswers, mediaPlanFromBrief, resolveMedia } from "./media-plan.ts";
 
 export const SECTION_STILL_MODEL = "grok-imagine-image-2.0";
 
@@ -148,13 +149,17 @@ export function writeSectionStillPlan(
 ): SectionStillPlan {
   const sections = pages.flatMap((page) => page.sections);
   const art = translateBrief(brief, answers, sections);
-  const plan = planSectionStills({
+  const stills = planSectionStills({
     sections,
     art,
     supplied: findSuppliedStills(projectDir, brief, sections),
   });
-  const videos = artCallsForFilm(brief, art, answers) ? [filmVideoSlot(art, brief)] : [];
-  const written = { ...plan, videos };
+  const media = answers.some((answer) => answer.id === "Q-22" && answer.value.trim() !== "")
+    ? mediaPlanFromAnswers(answers)
+    : mediaPlanFromBrief(brief);
+  const resolved = resolveMedia(media, media.source === "upload" ? findOwnerVideo(projectDir) : null);
+  const videos = resolved.kind === "imagine" ? [filmVideoSlot(art, brief, resolved.subject)] : [];
+  const written = { ...stills, videos };
   const dir = path.join(projectDir, ".hitchhiker", "assets");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "slots.json"), `${JSON.stringify({ slots: [...written.slots, ...written.videos] }, null, 2)}\n`, "utf8");

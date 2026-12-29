@@ -9,7 +9,8 @@ create table if not exists listings (
   title text not null,
   body text not null default '',
   place text not null default '',
-  published boolean not null default true,
+  published boolean not null default false,
+  submission_id text,
   created_at timestamptz not null default now()
 );
 

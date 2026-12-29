@@ -169,7 +169,7 @@ export type { AnswerRecord } from "./required.ts";
 export { InterviewError, emitDesignStages, openInterview, readRevisitId, writeRevisitId } from "./interview.ts";
 export { BASE_QUESTION_IDS, canonicalQuestionId, idsFor, latestRecord, latestText } from "./guide/answer-ids.ts";
 export { BUILDER_INPUTS } from "./guide/builder-inputs.ts";
-export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
+export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers, featuresWithAccounts } from "./guide/accounts-scope.ts";
 export {
   CHOICE_DESTINATIONS,
   MOTION_COPY,
@@ -177,13 +177,16 @@ export {
   VIDEO_CHOICES,
   assumedLine,
   filmWanted,
+  findOwnerVideo,
   mediaPlanFromAnswers,
   mediaPlanFromBrief,
   motionStyleFromText,
+  resolveMedia,
+  resolveProjectMedia,
   videoChoiceFromText,
 } from "./spec/media-plan.ts";
-export type { MediaPlan, MotionStyle, VideoChoice, VideoSource } from "./spec/media-plan.ts";
-export { scrollFilmFrame, scrollFilmMarkup, seamJoin, writeScrollFilm } from "./spec/scroll-film.ts";
+export type { MediaPlan, MotionStyle, ResolvedMedia, VideoChoice, VideoSource } from "./spec/media-plan.ts";
+export { clearScrollFilm, homepagePath, scrollFilmFrame, scrollFilmMarkup, seamJoin, writeScrollFilm } from "./spec/scroll-film.ts";
 export { FakeAccountsBackend, NOT_LIVE_LINE, AccountsError } from "./accounts/backend.ts";
 export { checkListingUpload, VIDEO_LIMIT_LINE, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES } from "./accounts/limits.ts";
 export { LISTINGS_SCHEMA_SQL, ownerMayEdit } from "./accounts/schema.ts";
