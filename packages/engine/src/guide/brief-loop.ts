@@ -747,12 +747,23 @@ export function recordedField(
   if (key === "imagery" && /grok imagine|upload my own videos/i.test(text) && !/hero film/i.test(text)) {
     text = `${text} Hero film.`.trim();
   }
-  if ((key === "motion" || key === "imagery") && text !== "") {
+  if (key === "motion" || key === "imagery") {
     const ids = key === "motion" ? ["Q-21"] : ["Q-22", "Q-22a"];
+    if (text === "") {
+      for (const id of ids) {
+        const skipped = facts.answers.find((answer) => answer.id === id && answer.status === "SKIPPED");
+        if (skipped === undefined) continue;
+        const cleaned = spaceAfterTerminal(cleanAnswer(id, skipped.value.replace(/^ASSUMED:\s*/i, "")));
+        if (cleaned === "") continue;
+        text = cleaned;
+        if (!sourceIds.includes(id)) sourceIds.push(id);
+        break;
+      }
+    }
     const assumed = facts.answers.some(
       (answer) => ids.includes(answer.id) && (answer.status === "SKIPPED" || answer.status === "SUGGESTED" || /^ASSUMED:/i.test(answer.value)),
     );
-    if (assumed && !/\bAssumed\b/.test(text)) text = `${text} Assumed.`.trim();
+    if (text !== "" && assumed && !/\bAssumed\b/.test(text)) text = `${text} Assumed.`.trim();
   }
   if (key === "visitor" || key === "pages" || key === "action") {
     const routing = audienceRoutingFromAnswers(facts.answers);

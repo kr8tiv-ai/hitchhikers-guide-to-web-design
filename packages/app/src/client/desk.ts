@@ -5933,4 +5933,9 @@ const detected = browserEnv();
 if (detected !== null) {
   mountDesk(detected);
   detected.document.querySelector("html")?.setAttribute("data-desk-ready", "");
+  if (detected.document.querySelector("[data-job]") !== null) {
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 1000);
+  }
 }

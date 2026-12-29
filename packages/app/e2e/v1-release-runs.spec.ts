@@ -383,7 +383,9 @@ async function finishChatFlow(
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     if (opts.skipBuild === true) return;
     await page.getByRole("button", { name: "Build the site" }).click();
-    await expect(page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" }))).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" })).or(page.getByRole("link", { name: "Edit this site" })),
+    ).toBeVisible({ timeout: 30_000 });
   }
 }
 
@@ -447,7 +449,15 @@ function buildSpawnSource(): string {
         mkdirSync(path.join(root, ".hitchhiker", "assets", "generated"), { recursive: true });
         writeFileSync(path.join(root, ".hitchhiker", "assets", "generated", "hero-film.mp4"), "generated-film");
         writeFileSync(path.join(root, "dist", "site.css"), "body{font-family:Inter,sans-serif;background:#fff;color:#17191c} header{padding:16px}");
-        writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings for farmers and expats.\\"><link rel=\\"stylesheet\\" href=\\"site.css\\"></head><body><header><strong>Finca Directa</strong></header><main><section id=\\"opening\\"><h1>Find farmland</h1><p>Browse farms and contact a seller.</p></section><section id=\\"listings\\"><h2>Open farms</h2><p>Listings stay on this site.</p></section></main></body></html>");
+        let variant = "statement";
+        try {
+          const ranking = JSON.parse(readFileSync(path.join(root, ".hitchhiker", "design", "variants.json"), "utf8"));
+          const rows = Array.isArray(ranking) ? ranking : ranking.variants ?? ranking.rows ?? [];
+          const hero = rows.find((row) => row.section === "hero" && (row.page === "home" || row.page === "Home" || row.page === undefined));
+          if (hero && typeof hero.variant === "string" && hero.variant !== "") variant = hero.variant;
+        } catch {}
+        const hero = "<section id=\\"hero\\" data-section=\\"hero\\" data-variant=\\"" + variant + "\\" class=\\"hh-hero hh-hero--" + variant + "\\"><div data-slot=\\"media\\" style=\\"height:100vh;width:100%\\"></div><h1 data-slot=\\"title\\">Find farmland</h1><p data-slot=\\"body\\">Browse farms and contact a seller.</p></section>";
+        writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings for farmers and expats.\\"><link rel=\\"stylesheet\\" href=\\"site.css\\"></head><body><header><strong>Finca Directa</strong></header><main>" + hero + "<section id=\\"listings\\"><h2>Open farms</h2><p>Listings stay on this site.</p></section></main></body></html>");
         request.onOutput?.('{"type":"end","stopReason":"end_turn"}\\n');
         return { pid: 4242, done: Promise.resolve({ code: 0, stdout: '{"type":"end","stopReason":"end_turn"}\\n', stderr: "", errorCode: null }) };
       };

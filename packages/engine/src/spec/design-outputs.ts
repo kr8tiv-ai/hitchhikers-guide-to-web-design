@@ -442,7 +442,8 @@ function styleGuideName(brief: string, answers: readonly BrandAnswer[], projectN
 /** The public name from the interview. A later business-name follow-up wins. */
 function interviewProjectName(answers: readonly BrandAnswer[]): string {
   const follow = answeredValue(answers, "Q-01a");
-  const named = follow !== "" ? follow : answeredValue(answers, "Q-01");
+  const given = answeredValue(answers, "Q-01");
+  const named = follow !== "" && !/^use the name already given\.?$/i.test(follow) ? follow : given;
   const clean = named.replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
   if (clean === "" || /^name not given yet$/i.test(clean) || /^use the name already given$/i.test(clean)) return "";
   return clean;

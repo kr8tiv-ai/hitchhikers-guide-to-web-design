@@ -344,7 +344,10 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
       }
       approveNamed(projectDir, "sections");
       applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
-      writeFlowBuildJob(projectDir, { ...job, error: "" });
+      writeFlowBuildJob(
+        projectDir,
+        isGuidedSampleProject(projectDir) ? { ...job, jobId: "", error: "" } : { ...job, error: "" },
+      );
       return "/sections";
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "The build could not start.";
@@ -370,6 +373,13 @@ async function settleChatBuild(projectDir: string): Promise<void> {
       return;
     }
     await finishBuiltSiteWithFilm(projectDir);
+    const job = readFlowBuildJob(projectDir);
+    writeFlowBuildJob(projectDir, {
+      jobId: "",
+      revision: job?.revision ?? "",
+      preview: job?.preview ?? "",
+      error: "",
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "The site build did not finish.";
     const job = readFlowBuildJob(projectDir);

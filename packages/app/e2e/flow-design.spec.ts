@@ -109,8 +109,12 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.getByRole("button", { name: "Build the site" }).click();
-    await expect(page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" }))).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open the preview" })).toBeVisible({ timeout: 60_000 });
+    await expect(
+      page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" })).or(page.getByRole("link", { name: "Edit this site" })),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open the preview" }).or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible({
+      timeout: 60_000,
+    });
     await page.goto(url.replace(/\/$/, "") + "/site-preview/");
     await expect(page.locator("h1")).toBeVisible();
     await expect(page.locator("body")).not.toContainText("Approved preview");
@@ -138,7 +142,14 @@ function childSource(): string {
         if (!existsSync(abs)) writeFileSync(abs, "Built file.\\n");
       }
       mkdirSync(path.join(root, "dist"), { recursive: true });
-      writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings.\\"></head><body><h1>Find farmland</h1><section><h2>Open farms</h2><p>Browse farms and contact a seller.</p></section></body></html>");
+      let variant = "statement";
+      try {
+        const ranking = JSON.parse(readFileSync(path.join(root, ".hitchhiker", "design", "variants.json"), "utf8"));
+        const rows = Array.isArray(ranking) ? ranking : ranking.variants ?? ranking.rows ?? [];
+        const hero = rows.find((row) => row.section === "hero");
+        if (hero && typeof hero.variant === "string" && hero.variant !== "") variant = hero.variant;
+      } catch {}
+      writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings for farmers and expats.\\"></head><body><section data-section=\\"hero\\" data-variant=\\"" + variant + "\\" class=\\"hh-hero hh-hero--" + variant + "\\"><div data-slot=\\"media\\" style=\\"height:100vh;width:100%\\"></div><h1 data-slot=\\"title\\">Find farmland</h1><p data-slot=\\"body\\">Browse farms and contact a seller.</p></section></body></html>");
       request.onOutput?.('{"type":"end","stopReason":"end_turn"}\\n');
       return { pid: 4242, done: Promise.resolve({ code: 0, stdout: '{"type":"end","stopReason":"end_turn"}\\n', stderr: "", errorCode: null }) };
     };

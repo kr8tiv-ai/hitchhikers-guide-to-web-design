@@ -85,6 +85,7 @@ import {
   reviseSiteBrief,
   applyContextCorrection,
   siteOutputReady,
+  readFlowBuildJob,
   writeApprovedBuildInputs,
   finishBuiltSite,
   finishBuiltSiteWithFilm,
@@ -4321,7 +4322,7 @@ function buildSession(
       value: dropInternalCopy(answer.value, hidden),
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
-  const siteReady = projectDir !== "" && siteOutputReady(projectDir);
+  const siteReady = chatSiteBuilt(projectDir);
   const rebuildNeeded = projectDir !== "" && siteNeedsRebuild(projectDir).needed;
   const flowPanel = done && (!siteReady || rebuildNeeded) && projectDir !== "" ? chatFlowPanel(projectDir) : null;
   const renderedCard = renderCard(card);
@@ -4652,6 +4653,14 @@ function renderDeskMap(mapHtml: string, phase: string, compactLabel: string): st
           </details>`;
 }
 
+/** The chat shows the built site only after the flow build job has finished cleanly. */
+function chatSiteBuilt(projectDir: string): boolean {
+  if (projectDir.trim() === "" || !siteOutputReady(projectDir)) return false;
+  const job = readFlowBuildJob(projectDir);
+  if (job === null) return true;
+  return job.jobId.trim() === "" && job.error.trim() === "";
+}
+
 function renderDesk(
   token: string,
   session: DeskSession,
@@ -4673,7 +4682,7 @@ function renderDesk(
     logoStatusNote(projectDir),
     logo,
   );
-  const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
+  const siteReady = chatSiteBuilt(projectDir);
   if (siteReady && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed) {
     void finishBuiltSiteWithFilm(projectDir);
   }

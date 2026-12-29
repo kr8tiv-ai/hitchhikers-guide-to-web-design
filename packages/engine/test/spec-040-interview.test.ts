@@ -459,6 +459,13 @@ test("the project name, logo, fonts, and signature moment reach the builder", ()
     { id: "Q-20", value: "The opening farm listing with photos of the land.", status: "ANSWERED" },
   ];
   assert.equal(derivedSiteName("A farmland marketplace.", answers), "Finca Directa");
+  assert.equal(
+    derivedSiteName("A farmland marketplace.", [
+      ...answers,
+      { id: "Q-01a", value: "Use the name already given.", status: "ANSWERED" },
+    ]),
+    "Finca Directa",
+  );
   const kit = brandKitFromAnswers(answers);
   assert.match(kit.markdown, /I have a logo/);
   assert.match(kit.markdown, /Fraunces and Source Sans/);
