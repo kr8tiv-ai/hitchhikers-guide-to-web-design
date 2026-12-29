@@ -30,6 +30,9 @@ import {
   quoteBlueprintScenes,
   quoteBlueprintTransitions,
   quoteBlueprintTweak,
+  blueprintNextAction,
+  planBlueprintGeneration,
+  validateBlueprintAction,
   setBlueprintMode,
   setSeamPrompt,
   tweakBlueprintScene,
@@ -42,9 +45,10 @@ import {
 } from "@hitchhiker/engine";
 
 const USAGE = [
-  "Usage: hh imagine <status|refs|lineup|mode|scenes|transitions|export> --project <dir>",
+  "Usage: hh imagine <status|refs|lineup|mode|next|scenes|transitions|export> --project <dir>",
   "       hh imagine refs add --project <dir> --file <path> --role inspiration|verbatim [--notes <text>]",
   "       hh imagine mode --project <dir> --mode quick|studio|cinematic",
+  "       hh imagine next quote|generate --project <dir>",
   "       hh imagine scenes quote|generate|approve|tweak|upload --project <dir> [--mode quick|studio|cinematic] [--explore]",
   "       hh imagine transitions quote|generate|approve|fallback|prompt --project <dir> [--mode quick|studio|cinematic] [--explore]",
   "       Paid draws need --yes after the quote.",
@@ -88,6 +92,7 @@ async function dispatch(
   if (command === "refs") return refsCommand(argv.slice(1), project);
   if (command === "lineup") return lineupCommand(argv.slice(1), project);
   if (command === "mode") return modeCommand(argv.slice(1), project);
+  if (command === "next") return nextCommand(argv.slice(1), project, deps);
   if (command === "scenes") return scenesCommand(argv.slice(1), project, deps);
   if (command === "transitions") return transitionsCommand(argv.slice(1), project, deps);
   if (command === "export") {
@@ -162,6 +167,53 @@ function modeCommand(argv: readonly string[], project: string): { exitCode: numb
   if (!isBlueprintMode(mode)) return { exitCode: 2, stdout: `${USAGE}\n` };
   const saved = setBlueprintMode(project, mode);
   return { exitCode: 0, stdout: `Mode: ${saved.mode}\n` };
+}
+
+async function nextCommand(
+  argv: readonly string[],
+  project: string,
+  deps: ImagineCommandDeps,
+): Promise<{ exitCode: number; stdout: string }> {
+  const action = argv[0];
+  const next = blueprintNextAction(project);
+  if (next.stage !== "imagine" || next.action === undefined) {
+    return { exitCode: 1, stdout: `${next.detail}\n` };
+  }
+  validateBlueprintAction(project, next.action, { revision: next.revision });
+  const plan = await planBlueprintGeneration(project, next.action);
+  const lines = [
+    plan.label,
+    plan.costLine,
+    ...plan.operations.map((item) => `${item.assetId}: ${item.work}`),
+  ];
+  if (action === "quote") {
+    return { exitCode: 0, stdout: `${lines.join("\n")}\n` };
+  }
+  if (action === "generate") {
+    if (!argv.includes("--yes")) {
+      return { exitCode: 2, stdout: `${lines.join("\n")}\nPass --yes to draw.\n` };
+    }
+    if (next.action.kind === "scene") {
+      await drawBlueprintScenes(
+        project,
+        drawDeps(deps, argv, { confirmed: true, sectionId: next.action.sectionId }, project),
+      );
+    } else if (next.action.kind === "transition") {
+      await drawBlueprintTransitions(
+        project,
+        drawDeps(
+          deps,
+          argv,
+          { confirmed: true, from: next.action.from, to: next.action.to, resolution: next.action.resolution },
+          project,
+        ),
+      );
+    } else {
+      return { exitCode: 1, stdout: "The next Imagine action is not a named batch.\n" };
+    }
+    return { exitCode: 0, stdout: "The named Imagine options are ready to pick. Nothing was approved.\n" };
+  }
+  return { exitCode: 2, stdout: `${USAGE}\n` };
 }
 
 async function scenesCommand(

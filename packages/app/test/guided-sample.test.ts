@@ -184,6 +184,8 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
     await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
     const scenes = await request(handle.port, "GET", "/approve");
     const shop = firstCandidate(scenes.body, "shop");
+    assert.notEqual(shop, "");
+    assert.equal(firstCandidate(scenes.body, "visit"), "");
     const tweaked = await request(
       handle.port,
       "POST",
@@ -203,6 +205,7 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
     await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
     const visitPage = await request(handle.port, "GET", "/approve");
     const visit = firstCandidate(visitPage.body, "visit");
+    assert.notEqual(visit, "");
     await request(
       handle.port,
       "POST",
@@ -210,8 +213,10 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
       `csrf=${token}&action=scene-approve&section=visit&candidate=${encodeURIComponent(visit)}`,
     );
     await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
-    let seamPage = await request(handle.port, "GET", "/approve");
-    const firstClip = firstTransition(seamPage.body, "hero-shop");
+    const firstSeamPage = await request(handle.port, "GET", "/approve");
+    const firstClip = firstTransition(firstSeamPage.body, "hero-shop");
+    assert.notEqual(firstClip, "");
+    assert.equal(firstTransition(firstSeamPage.body, "shop-visit"), "");
     const firstApproved = await request(
       handle.port,
       "POST",
@@ -220,8 +225,8 @@ test("the desk starts, walks, and leaves the guided sample without touching the 
     );
     assert.equal(firstApproved.status, 303, firstApproved.body);
     await request(handle.port, "POST", "/approve", `csrf=${token}&action=blueprint-next`);
-    seamPage = await request(handle.port, "GET", "/approve");
-    const secondClip = firstTransition(seamPage.body, "shop-visit");
+    const secondSeamPage = await request(handle.port, "GET", "/approve");
+    const secondClip = firstTransition(secondSeamPage.body, "shop-visit");
     const secondApproved = await request(
       handle.port,
       "POST",

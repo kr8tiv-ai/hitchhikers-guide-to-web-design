@@ -348,7 +348,7 @@ test("Retry on a paused queue clears the pause", async ({ page }) => {
     );
     await page.locator('[data-action="retry"][data-prompt="001"]').click();
     await expect(page.locator("[data-queue-state='paused']")).toHaveCount(0, { timeout: 20_000 });
-    expect(await spawnIds(projectDir)).toContain("001");
+    await expect.poll(async () => spawnIds(projectDir), { timeout: 20_000 }).toContain("001");
   } finally {
     await stopDesk(child);
     await removeTempDir(projectDir);

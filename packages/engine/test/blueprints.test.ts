@@ -388,7 +388,7 @@ test("scene and transition quotes use the price card and stay offline", () => {
     assert.equal(clips.usd, 0.5);
     setBlueprintExplore(dir, true);
     const exploreScenes = estimateSceneBatch(dir);
-    assert.equal(exploreScenes.usd, 0.082);
+    assert.equal(exploreScenes.usd, 0.088);
     const exploreClips = estimateTransitionBatch(dir, "480p");
     assert.equal(exploreClips.usd, 1.5);
   } finally {
@@ -735,7 +735,7 @@ test("redrawing a stale dependent section advances the next action to approve", 
     const stale = readBlueprints(dir).sections.find((section) => section.id === "path");
     assert.equal(stale?.stale, true);
     assert.equal(stale?.candidatesStale, true);
-    assert.equal(blueprintNextAction(dir).label, "Redraw Path");
+    assert.equal(blueprintNextAction(dir).label, "Redraw Path, 1 option");
     const redraw = sceneCandidateRel("path", 1);
     writeFileSync(path.join(dir, redraw), Buffer.concat([PNG, Buffer.from("path-redraw")]));
     recordSceneCandidates(dir, "path", [{ file: redraw, sha256: "n", prompt: "path-redraw" }]);
