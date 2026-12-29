@@ -115,7 +115,7 @@ test("a 402 on the judge keeps the question and the typed answer", async () => {
     const body = JSON.parse(answered.body) as { error?: string };
     assert.equal(body.error, BILLING_TOP_UP);
     assert.equal(answered.body.includes("The Guide hit an error"), false);
-    assert.equal(answered.body.includes("couldn't finish checking"), false);
+    assert.equal(answered.body.includes("could not finish checking"), false);
     assert.equal(answered.body.includes("exited with code"), false);
     const again = await raw(handle.port, "GET", "/");
     assert.match(again.body, /data-question-id="Q-01"/);
@@ -153,7 +153,7 @@ test("a 402 after the answer is stored still shows the top-up sentence", async (
     assert.equal(answered.status, 200);
     assert.match(answered.body, /Your Grok Build usage balance is used up/);
     assert.equal(answered.body.includes("Saved. The Guide's next question failed"), false);
-    assert.equal(answered.body.includes("couldn't finish checking"), false);
+    assert.equal(answered.body.includes("could not finish checking"), false);
     const saved = readFileSync(path.join(dir, ".hitchhiker", "interview.json"), "utf8");
     assert.match(saved, /For myself\./);
   } finally {

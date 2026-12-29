@@ -78,13 +78,13 @@ test("fonts are self-hosted woff2 with an OFL", () => {
   for (const file of faces) {
     const bytes = readFileSync(path.join(fontDir, file));
     assert.equal(bytes.subarray(0, 4).toString("ascii"), "wOF2", file);
-    assert.match(typeCss, new RegExp(file.replace(".", "\\.")));
   }
   for (const file of ["BricolageGrotesque-OFL.txt", "Literata-OFL.txt"]) {
     const text = readFileSync(path.join(fontDir, file), "utf8");
     assert.match(text, /SIL Open Font License, Version 1\.1/);
   }
-  assert.doesNotMatch(typeCss, /fonts\.google|fonts\.gstatic|cdn\.|system-ui/);
+  assert.match(typeCss, /sans-serif/);
+  assert.doesNotMatch(typeCss, /Literata|fonts\.google|fonts\.gstatic|cdn\./);
 });
 
 test("wordmark is outlined paths with a title", () => {

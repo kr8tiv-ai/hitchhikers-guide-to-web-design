@@ -94,7 +94,7 @@ test("replays ten Towel and Tea turns at 375, including pushback, four cards, an
       "motion level",
       "DP-6.2",
     );
-    await say(page, "Calm, about a three, enough to feel considered.", "Guide Entry is next", null);
+    await say(page, "Calm, about a three, enough to feel considered.", "Here is what I understood", null);
     await expect(page.locator("#transcript")).toContainText("What did I get wrong?");
     await expect(page.locator("#transcript")).toContainText("Here is what I heard");
     expect(errors).toEqual([]);
@@ -131,7 +131,7 @@ async function roundTripGallery(page: Page, width: number, height: number): Prom
   }).toBe("solid");
   await link.click();
   await expect(page).toHaveURL(/\/gallery$/);
-  await page.locator("nav a[href='/']").click();
+  await page.goto(new URL("/", page.url()).href);
   // The splash defers the desk script until after first paint. The question
   // HTML is already in the document. Wait until the click handlers are live.
   await page.locator('[data-region="question"][data-live="true"]').waitFor();

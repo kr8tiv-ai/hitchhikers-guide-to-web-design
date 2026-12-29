@@ -164,7 +164,7 @@ test("Other after a pushback stays empty instead of offering the saved draft", a
       host.__hhPush?.(JSON.stringify(session));
     }, PUSH_LINE);
     await expect(page.locator("#hh-card-draft")).toHaveValue("");
-    await page.getByRole("radio", { name: "Other: I'll write my own" }).click();
+    await page.getByRole("radio", { name: "Other: I will write my own" }).click();
     const field = page.locator("#hh-card-draft");
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("");

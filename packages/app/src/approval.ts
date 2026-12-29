@@ -144,7 +144,7 @@ export function renderApproval(input: ApprovalInput): string {
 
 function gateRow(gate: ApprovalGate, label: string, button: string, on: boolean): string {
   const flag = on ? "yes" : "no";
-  const status = on ? "Yes recorded" : "Waiting";
+  const status = on ? "Approved" : "Waiting";
   const tone = on ? "hh-state--fixed" : "hh-state--queued";
   return `<div class="hh-approval">
           <p class="hh-approval__note"><span class="${tone}">${status}</span> ${escapeHtml(label)}</p>
@@ -270,8 +270,8 @@ export function renderLaunchCard(input: LaunchCardInput): string {
 }
 
 function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: string, previewHref: string): string {
-  const token = escapeHtml(rawToken);
   const preview = escapeHtml(previewHref);
+  void rawToken;
   const named = namedHostFromBrief(hosting);
   const hostLine = named === null ? "Hostinger is the suggested host." : `${named.label} is the suggested host.`;
   const costLine =
@@ -279,25 +279,18 @@ function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: str
       ? "Cost for a preview on this computer: none. Cost for a host: your host plan."
       : `Cost for a preview on this computer: none. Cost for ${named.label}: ${named.cost}.`;
   const state = confirmed
-    ? `<p data-launch-state>Yes recorded. Nothing has been sent.</p>`
-    : `<p data-launch-state>Nothing is sent until you press Publish site.</p>`;
+    ? `<p data-launch-state>The host is confirmed. Open the publish step to send the site.</p>`
+    : `<p data-launch-state>Nothing is sent until you confirm the host and approve the publish.</p>`;
   const openPreview = `<a class="hh-btn hh-btn--secondary" href="${preview}" data-open-preview>Open preview</a>`;
-  const button = confirmed
-    ? `<button class="hh-btn hh-btn--secondary" type="button" data-launch-yes disabled aria-pressed="true">Yes recorded</button>`
-    : `<button class="hh-btn hh-btn--secondary" type="submit" data-launch-yes>Publish site</button>`;
+  const button = `<a class="hh-btn hh-btn--primary" href="/approve?publish=confirm" data-launch-yes data-publish-site>Publish site</a>`;
   return `<div class="hh-launch" data-launch-card role="region" aria-labelledby="launch-title">
-      <h2 class="hh-title" id="launch-title">Launch</h2>
-      <p data-launch-happens>The quality check runs first. If it is clear, a preview can open on this computer, or the site can be published to the host you confirm. A failed live check is explained in plain language, and the last working publish can go back up after another yes.</p>
-      <p data-journey>When the quality check is clear, a preview can open on this computer. Publishing still waits for you to name the host.</p>
+      <h2 class="hh-title" id="launch-title">Publish</h2>
+      <p data-launch-happens>The quality check runs first. If it is clear, you confirm the host and approve the publish. A failed live check is explained in plain language, and the last working publish can go back up after another approval.</p>
+      <p data-journey>When the quality check is clear, a preview can open on this computer. Publishing waits until you confirm the host.</p>
       <p data-launch-host>${escapeHtml(hostLine)}</p>
       <p data-launch-cost>${escapeHtml(costLine)}</p>
       ${state}
-      <p class="hh-launch__actions">${openPreview}</p>
-      <form method="post" action="/approve" data-launch-form>
-        <input type="hidden" name="csrf" value="${token}" />
-        <input type="hidden" name="action" value="launch" />
-        ${button}
-      </form>
+      <p class="hh-launch__actions">${openPreview} ${button}</p>
     </div>`;
 }
 

@@ -32,12 +32,12 @@ test("load and resume keep the question in view", async ({ page }) => {
 });
 
 async function enterDesk(page: Page): Promise<void> {
-  const skip = page.getByRole("link", { name: "Skip to the app" });
+  const skip = page.getByRole("link", { name: "Skip to the question" });
   await skip.evaluate((link) => {
     if (link instanceof HTMLAnchorElement) link.focus();
   });
   await page.keyboard.press("Enter");
-  await expect(page.locator("#desk-heading")).toBeFocused();
+  await expect(page.locator("#hh-card-ask")).toBeFocused();
 }
 
 async function openAndCheck(page: Page, url: string, viewport: { width: number; height: number }): Promise<void> {
@@ -84,7 +84,7 @@ async function expectQuestionInView(page: Page, height: number): Promise<void> {
   expect(placed.scrollY).toBeLessThanOrEqual(placed.top + 1);
   expect(placed.scrollY + height).toBeGreaterThan(placed.top);
   expect(placed.tour).toBe(false);
-  expect(placed.id === "desk-heading" || placed.id === "hh-card-ask" || placed.id === "hh-card-draft").toBe(true);
+  expect(placed.id === "hh-card-ask" || placed.id === "hh-card-draft").toBe(true);
 }
 
 function startDesk(projectDir: string): ChildProcess {

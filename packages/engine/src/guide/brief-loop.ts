@@ -240,7 +240,7 @@ async function draftOrFallback(
 }
 
 const SIGNED_OUT_DRAFT =
-  "Grok is not signed in. Run grok login in a terminal, then use Retry.";
+  "Grok is not signed in. Use Reconnect, then use Retry.";
 
 function draftFailureCopy(reason: string): string {
   const detail = reason.replace(/\s+/g, " ").trim();

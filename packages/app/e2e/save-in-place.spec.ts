@@ -33,7 +33,8 @@ test("save stays on question 3 with the draft and a local time", async ({ page }
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(url);
     await page.locator('[data-region="question"][data-live="true"]').waitFor();
-    await page.getByRole("button", { name: "Skip tour" }).click();
+    const skipTour = page.getByRole("button", { name: "Skip tour" });
+    if (await skipTour.count()) await skipTour.click();
     await page.locator("[data-question-id='Q-01']").waitFor();
     await expect(page.locator("[data-tour]")).toHaveCount(0);
 
@@ -49,6 +50,10 @@ test("save stays on question 3 with the draft and a local time", async ({ page }
     const header = await page.locator("#hh-card-ask").innerText();
     const hereUrl = page.url();
     await page.locator("#hh-card-draft").fill("Keep this unsent.");
+    const fold = page.locator("[data-project-fold]");
+    if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+      await fold.locator(":scope > summary").click();
+    }
     await page.getByRole("button", { name: "Save project" }).click();
     await expect(page.locator("[data-save-status]")).toContainText("Saved ·");
 
@@ -154,6 +159,11 @@ async function openDesk(page: Page, url: string): Promise<void> {
   await page.locator('[data-region="question"][data-live="true"]').waitFor();
   const skip = page.getByRole("button", { name: "Skip tour" });
   if (await skip.isVisible()) await skip.click();
+  const fold = page.locator("[data-project-fold]");
+  if (await fold.count()) {
+    const open = await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open);
+    if (!open) await fold.locator(":scope > summary").click();
+  }
   await page.locator("[data-effort-control]").scrollIntoViewIfNeeded();
 }
 

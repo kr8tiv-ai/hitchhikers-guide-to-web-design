@@ -235,11 +235,23 @@ import {
 import { renderGuideMap, renderMap } from "../map.ts";
 import { gateStatusLine, readGateReport, renderGateCards, sanitizeGateId } from "../gate-card.ts";
 import { renderShell } from "../shell.ts";
-import { applySplash, deferSplashModuleScripts, resolveSplashLoop, type SplashLoop } from "../splash/markup.ts";
+import {
+  answerLabel,
+  currentChatStep,
+  renderAnswersList,
+  renderBuiltSiteActions,
+  renderPartDivider,
+  renderPublishConfirm,
+  renderSettingsMenu,
+  renderStepBar,
+  type ChatAnswer,
+} from "../chat.ts";
+import { deferSplashModuleScripts, resolveSplashLoop, type SplashLoop } from "../splash/markup.ts";
 import { renderFriendly, splitPublicError } from "../friendly.ts";
 import { renderReplayControl, renderTour } from "../tour.ts";
 import { renderElevatePickCards, type ElevatePickModel } from "../brand/approve-cards.ts";
 import { renderLaunchCard } from "../approval.ts";
+import { attemptConfirmedPublish } from "./publish-site.ts";
 import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } from "./brand-desk.ts";
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
 import { approveMain, brandBriefMain, dashboardBriefNote, type ApproveStage } from "./brief-page.ts";
@@ -406,6 +418,18 @@ export interface DeskSession {
   typeMood?: string;
   /** Library pairs for the font card. Absent on every other question. */
   fontSamples?: { adjectives: string; display: string; body: string; pair: string }[];
+  /** Answers list for the chat sidebar. */
+  answersHtml?: string;
+  /** Step bar for the chat shell. */
+  stepsHtml?: string;
+  /** Part divider for the current question. */
+  partHtml?: string;
+  /** Project name shown in the header. */
+  projectName?: string;
+  summary?: string;
+  summaryLines?: Array<{ id: string; label: string; value: string }>;
+  interviewNext?: string;
+  reviewNote?: string;
 }
 
 export interface DeskApp {
@@ -798,6 +822,10 @@ function holdingView(): DeskSession {
     lead: "",
     help: "",
     briefStatus: null,
+    answersHtml: "",
+    stepsHtml: "",
+    partHtml: "",
+    projectName: "",
   };
 }
 
@@ -2502,6 +2530,7 @@ async function handleApproveForm(
   let action = "";
   let correction = "";
   let confirmFallback = false;
+  let confirmHost = "";
   let renderRoute = "";
   let compView = "";
   let candidate = "";
@@ -2572,6 +2601,7 @@ async function handleApproveForm(
         confirmSpend = body.confirm === true || body.confirm === "yes";
         paidConfirm = body.paidConfirm === true || body.paidConfirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
+        if (typeof body.confirmHost === "string") confirmHost = body.confirmHost;
         momentIds = momentList(body.moment);
       }
     } catch {
@@ -2614,21 +2644,26 @@ async function handleApproveForm(
     confirmSpend = params.get("confirm") === "yes";
     paidConfirm = params.get("paidConfirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
+    confirmHost = params.get("confirmHost") ?? "";
     momentIds = params.getAll("moment");
   }
   try {
     if (action === "launch") {
-      // A yes here records intent. It does not publish and it does not move the saved step.
-      await enterFlow(projectDir, "so-long", { publish: false, write: false });
-      const file = path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json");
-      await mkdir(path.dirname(file), { recursive: true });
-      const recorded = recordedLaunch(projectDir);
-      await replaceViaTemp(
-        file,
-        `${JSON.stringify({ yes: true, host: recorded.host, cost: recorded.cost, previewCost: "none" }, null, 2)}\n`,
-      );
-      res.writeHead(303, { location: "/approve" });
+      // Publish starts with a host confirmation. Nothing is sent on this step.
+      res.writeHead(303, { location: "/approve?publish=confirm" });
       res.end();
+      return;
+    }
+    if (action === "publish") {
+      const confirmed = confirmHost === "yes" || confirmHost === "on";
+      if (!confirmed) {
+        await deliverHtml(req, res, 409, renderPublishPage(token, projectDir, "Confirm the host before publishing."), projectDir, token, false);
+        return;
+      }
+      // The phase table still sees the publish step. Nothing is sent until the host is confirmed.
+      await enterFlow(projectDir, "so-long", { publish: false, write: false });
+      const result = await publishConfirmedSite(projectDir);
+      await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, result), projectDir, token, false);
       return;
     }
     if (action === "approve") {
@@ -3416,11 +3451,11 @@ async function handleGet(
     }
     const session = view();
     const flags = await enqueue(() => readVoiceDeskFlags(projectDir));
-    let showTour = true;
+    let showTour = false;
     try {
-      showTour = loadConfig(projectDir).tourSeen !== true;
+      showTour = new URL(rawUrl, "http://localhost").searchParams.get("tour") === "1";
     } catch {
-      showTour = true;
+      showTour = false;
     }
     let stay = false;
     try {
@@ -3616,6 +3651,10 @@ async function handleGet(
     return;
   }
   if (pathname === "/approve") {
+    if (queryValue(rawUrl, "publish") === "confirm") {
+      await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, null), projectDir, token, false);
+      return;
+    }
     const brief = readBriefDesk(projectDir);
     if (brief.planApproved || brief.buildStarted) {
       const markdown = briefMarkdown(projectDir, brief);
@@ -4182,6 +4221,7 @@ function buildSession(
     ...(done && questions.some((item) => item.id === "Q-01")
       ? {
           summary: interviewSummary(answers).text,
+          summaryLines: interviewSummary(answers).lines,
           nextAction: interviewSummary(answers).nextAction,
         }
       : {}),
@@ -4222,7 +4262,16 @@ function buildSession(
     preflight !== null &&
     (firstRun || preflight.probes.some((probe) => probe.ok === false) || preflight.grokAuth === "signed-out");
   const preflightHtml = showPreflight && preflight !== null ? `${renderPreflight(preflight)}\n` : "";
-  const transcript = `${preflightHtml}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
+  const transcript = `${preflightHtml === "" ? "" : `<details class="hh-internal" data-tools-check open><summary>Tools on this computer</summary>${preflightHtml}</details>`}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
+  const chatAnswers: ChatAnswer[] = answers
+    .filter((answer) => answer.value.trim() !== "")
+    .map((answer) => ({
+      id: answer.id,
+      label: answerLabel(answer.id, questions.find((item) => item.id === answer.id)?.ask ?? answer.id),
+      value: dropInternalCopy(answer.value, hidden),
+    }));
+  const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
+  const siteReady = projectDir !== "" && siteOutputReady(projectDir);
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)
@@ -4266,6 +4315,26 @@ function buildSession(
     help,
     briefStatus,
     saveStatus,
+    answersHtml: renderAnswersList(chatAnswers),
+    stepsHtml: renderStepBar(currentChatStep({ questionId: question?.id ?? null, done, siteReady })),
+    partHtml: siteReady
+      ? renderPartDivider("Part 6 of 6. Your built site")
+      : done
+        ? renderPartDivider("Your project summary")
+        : question?.part === undefined
+          ? ""
+          : renderPartDivider(question.part),
+    projectName,
+    ...(done && questions.some((item) => item.id === "Q-01")
+      ? {
+          summary: interviewSummary(answers).text,
+          summaryLines: interviewSummary(answers).lines,
+          interviewNext: interviewSummary(answers).nextAction,
+        }
+      : {}),
+    ...(projectDir !== "" && readAnswerReview(projectDir) !== null
+      ? { reviewNote: readAnswerReview(projectDir)?.note ?? "" }
+      : {}),
     ...(typeMood !== "" ? { typeMood } : {}),
     ...(fontSamples !== undefined ? { fontSamples } : {}),
   };
@@ -4381,7 +4450,7 @@ function statusSpans(text: string, notice: string | null | undefined, calm = fal
   return `<span tabindex="0" data-tip="A note from the last action.">${escapeHtml(notice)}</span>${chip}`;
 }
 
-const VISIBLE_TURNS = 3;
+const VISIBLE_TURNS = 1000;
 
 interface LoggedTurn {
   id: string;
@@ -4536,106 +4605,124 @@ function renderDesk(
   const voiceFlags = flags ?? { xaiSetting: false, rateAccepted: false, localWhisper: false };
   const engine = engineForDesk(voiceFlags, true);
   const chrome = voiceChromeFor(engine);
-  let html = renderShell();
-  const dek = `<p class="hh-dek">Don't Panic. One question at a time. The work saves on this machine.</p>`;
-  const fullHidden = session.mastCompact ? " hidden" : "";
-  const lineHidden = session.mastCompact ? "" : " hidden";
-  const mastAttr = session.mastCompact ? ' data-mast="line"' : "";
-  html = mustReplace(
-    html,
-    '<meta charset="utf-8" />',
-    `<meta charset="utf-8" />\n    <meta name="hh-csrf" content="${escapeHtml(token)}" />`,
-    "charset",
-  );
-  html = mustReplace(
-    html,
-    '<meta name="viewport" content="width=device-width, initial-scale=1" />',
-    `<meta name="viewport" content="width=device-width, initial-scale=1" />\n${documentHeadExtras("Don't Panic. One question at a time. The work saves on this machine.")}`,
-    "viewport",
-  );
-  html = mustReplace(
-    html,
-    `<header class="hh-mast hh-rise">
-        <div class="hh-mast__row">
-          <h1 class="hh-kicker">The Hitchhiker's Guide to Web Design</h1>
-          <p class="hh-kicker">Desk</p>
-        </div>
-        <div class="hh-wordmark" role="img" aria-label="Don't Panic"></div>
-        ${dek}`,
-    `<header class="hh-mast hh-mast--desk hh-rise"${mastAttr}>
-        <div data-mast-full${fullHidden}>
-        <div class="hh-mast__row">
-          <h1 class="hh-kicker">The Hitchhiker's Guide to Web Design</h1>
-          <p class="hh-kicker">Desk</p>
-        </div>
-        <div class="hh-wordmark" role="img" aria-label="Don't Panic"></div>
-        ${dek}
-        </div>
-        <p class="hh-mast__line" data-mast-line${lineHidden}>${escapeHtml(session.mastLine)}</p>
-        ${deskMenu(token)}
-        ${routeNav("/")}
-        ${grok === null ? "" : renderConnectionStatus(grok)}
-        ${routerMarkup(session.routerLine)}`,
-    "mast",
-  );
-  html = mustReplace(
-    html,
-    '<link rel="stylesheet" href="src/shell.css" />',
-    `<link rel="stylesheet" href="src/shell.css" />\n    <link rel="stylesheet" href="src/card.css" />\n    <link rel="stylesheet" href="src/motion-previews/motion.css" />\n    <link rel="stylesheet" href="src/grok-connection.css" />\n    <style>${MAP_FOLD_CSS}</style>`,
-    "shell css",
-  );
-  html = html.replaceAll('href="src/', 'href="/src/');
-  html = replaceBlock(
-    html,
-    /<section class="hh-log hh-rise hh-rise--2" id="transcript" data-region="transcript" aria-label="Transcript">[\s\S]*?<\/section>/,
-    `<section class="hh-log hh-rise hh-rise--2" id="transcript" data-region="transcript" data-tour-spot="transcript" aria-label="Transcript">\n            ${session.transcriptHtml}\n          </section>`,
-    "transcript",
-  );
   const guideLive = escapeHtml(guideTurnText(session.question?.ask ?? null, session.done));
   const logo = logoOnPage(projectDir);
   const directionPicker = projectDir.trim() === "" ? "" : renderDirectionPicker(projectDir);
-  html = replaceBlock(
-    html,
-    /<section class="hh-rise hh-rise--3" data-region="question" aria-label="Question">[\s\S]*?<\/section>/,
-    `<section class="hh-rise hh-rise--3" data-region="question" data-tour-spot="question" data-hh-ready data-xai-setting="${voiceFlags.xaiSetting ? "true" : "false"}" data-rate-accepted="${voiceFlags.rateAccepted ? "true" : "false"}" data-local-whisper="${voiceFlags.localWhisper ? "true" : "false"}" aria-label="Question">\n            ${withInterviewExtras(reshapeDeskCard(session.cardHtml, engine === "web-speech", chrome), session.question, logoStatusNote(projectDir), logo)}\n          </section>\n          <p class="hh-guide-live" data-guide-live aria-live="polite">${guideLive}</p>\n          ${projectDir === "" ? `<div data-guide-notes></div>` : renderGuideNotes(readGuideNotes(projectDir))}${directionPicker === "" ? "" : `\n          ${directionPicker}`}`,
-    "question",
+  const card = withInterviewExtras(
+    reshapeDeskCard(session.cardHtml, engine === "web-speech", chrome),
+    session.question,
+    logoStatusNote(projectDir),
+    logo,
   );
-  html = mustReplace(
-    html,
-    '<div class="hh-interview__head" data-interview-head></div>',
-    interviewHead(token, session),
-    "interview head",
-  );
-  html = replaceBlock(
-    html,
-    /<nav class="hh-rise hh-rise--4" aria-label="Guide map">[\s\S]*?<\/nav>/,
-    `<nav class="hh-rise hh-rise--4" data-region="map" aria-label="Guide map">\n          ${session.mapHtml}\n        </nav>`,
-    "map",
-  );
-  html = replaceBlock(
-    html,
-    /<footer class="hh-status" data-region="status">[\s\S]*?<\/footer>/,
-    `<footer class="hh-status" data-region="status" data-tour-spot="status">\n        ${session.statusHtml}\n      </footer>`,
-    "status",
-  );
+  const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
+  const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
+  const built = siteReady ? renderBuiltSiteActions(previewHref) : "";
+  const projectName = session.projectName?.trim() ?? "";
   const motion =
     session.question?.id.startsWith("DP-6.") === true
       ? `    <script type="module" src="/client/motion.js"></script>\n`
       : "";
-  const directionScript = html.includes("data-pick-direction")
+  const directionScript = directionPicker.includes("data-pick-direction")
     ? `    <script type="module" src="/client/direction.js"></script>\n`
     : "";
-  if (showTour) {
-    html = html.replace(
-      '<section class="hh-log hh-rise hh-rise--2" id="transcript"',
-      `${renderTour(token)}\n          <section class="hh-log hh-rise hh-rise--2" id="transcript"`,
-    );
-  }
-  html = html.replace(
-    "</body>",
-    `    <script type="module" src="/client/tooltip.js"></script>\n    <script type="module" src="/client/desk.js"></script>\n    <script type="module" src="/client/grok-connection.js"></script>\n${motion}${directionScript}  </body>`,
-  );
-  return applySplash(html, splashLoop);
+  const tour = showTour ? renderTour(token) : "";
+  void splashLoop;
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="hh-csrf" content="${escapeHtml(token)}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+${documentHeadExtras("One question at a time. The work saves on this machine.")}
+    <title>The Hitchhiker's Guide to Web Design</title>
+    <link rel="stylesheet" href="/src/design/tokens.css" />
+    <link rel="stylesheet" href="/src/design/type.css" />
+    <link rel="stylesheet" href="/src/design/components.css" />
+    <link rel="stylesheet" href="/src/shell.css" />
+    <link rel="stylesheet" href="/src/card.css" />
+    <link rel="stylesheet" href="/src/chat.css" />
+    <link rel="stylesheet" href="/src/motion-previews/motion.css" />
+    <link rel="stylesheet" href="/src/grok-connection.css" />
+    <style>${MAP_FOLD_CSS}</style>
+  </head>
+  <body class="hh-app" data-chat-shell>
+    <a class="hh-skip" href="#hh-card-ask">Skip to the question</a>
+    <div class="hh-shell">
+      <header class="hh-top">
+        <div class="hh-brand">
+          <span class="hh-mark" aria-hidden="true">H</span>
+          <h1>Hitchhiker's Guide to Web Design</h1>
+          ${projectName === "" ? "" : `<span class="hh-project-name">${escapeHtml(projectName)}</span>`}
+        </div>
+        <div class="hh-topr">
+          ${grok === null ? "" : renderConnectionStatus(grok)}
+          ${renderSettingsMenu(token)}
+        </div>
+      </header>
+      ${session.stepsHtml ?? renderStepBar(2)}
+      <div class="hh-main">
+        ${session.answersHtml ?? renderAnswersList([])}
+        <main class="hh-read hh-chat">
+          ${tour}
+          <div class="hh-interview" data-interview>
+            ${interviewHead(token, session)}
+            <div data-part-slot>${session.partHtml ?? ""}</div>
+            <section class="hh-log hh-rise hh-rise--2" id="transcript" data-region="transcript" data-tour-spot="transcript" aria-label="Transcript">
+            ${session.transcriptHtml}
+          </section>
+            ${siteReady ? `<div class="hh-built-lead"><span class="hh-mark" aria-hidden="true">H</span><div><p class="hh-built-lead__title">Your site is built. Look it over, then edit or publish.</p><p class="hh-built-lead__sub">Click anything on the preview to change it.</p></div></div>` : ""}
+            <details class="hh-project-fold" data-project-fold>
+            <summary>Project</summary>
+            <div data-project-slot></div>
+          </details>
+            <section class="hh-rise hh-rise--3" data-region="question" data-tour-spot="question" data-hh-ready data-xai-setting="${voiceFlags.xaiSetting ? "true" : "false"}" data-rate-accepted="${voiceFlags.rateAccepted ? "true" : "false"}" data-local-whisper="${voiceFlags.localWhisper ? "true" : "false"}" aria-label="Question">
+            ${card}
+          </section>
+          <p class="hh-guide-live" data-guide-live aria-live="polite">${guideLive}</p>
+          ${projectDir === "" ? `<div data-guide-notes></div>` : renderGuideNotes(readGuideNotes(projectDir))}
+          ${directionPicker}
+          ${built}
+          </div>
+        </main>
+      </div>
+      <nav class="hh-rise hh-rise--4" data-region="map" data-chat-quiet aria-label="Guide map" hidden>
+          ${plainMapHtml(session)}
+        </nav>
+      <footer class="hh-status" data-region="status" data-tour-spot="status" data-chat-quiet>
+        ${session.statusHtml}
+      </footer>
+      ${routerMarkup(session.routerLine)}
+    </div>
+    <script type="module" src="/client/tooltip.js"></script>
+    <script type="module" src="/client/desk.js"></script>
+    <script type="module" src="/client/grok-connection.js"></script>
+${motion}${directionScript}  </body>
+</html>`;
+}
+
+function plainMapHtml(session: DeskSession): string {
+  const current = currentChatStep({
+    questionId: session.question?.id ?? null,
+    done: session.done,
+    siteReady: false,
+  });
+  const items = [
+    ["/", "Connect"],
+    ["/", "Your project"],
+    ["/", "Taste"],
+    ["/brand", "Brand and look"],
+    ["/approve", "Sections"],
+    ["/hh-dashboard", "Build"],
+    ["/approve", "Publish"],
+  ] as const;
+  const links = items
+    .map(([href, name], index) => {
+      const step = index + 1;
+      const currentAttr = step === current ? ' aria-current="step"' : "";
+      return `<a class="hh-map__name" href="${href}"${currentAttr}>${name}</a>`;
+    })
+    .join("");
+  return `<details class="hh-map-fold"><summary>Project steps</summary><div class="hh-map">${links}</div></details>`;
 }
 
 function interviewHead(token: string, session: DeskSession): string {
@@ -4647,7 +4734,7 @@ function interviewHead(token: string, session: DeskSession): string {
       : `Question ${index} of ${total}`;
   return `<div class="hh-interview__head" data-interview-head>
             <p class="hh-progress" data-progress>${progress}</p>
-            <button class="hh-btn hh-btn--secondary" type="button" data-restart-open="restart" data-tip="Saves the project file, then returns the interview to the first question.">Restart the interview</button>
+            <button class="hh-btn hh-btn--ghost hh-restart-quiet" type="button" data-restart-open="restart" data-tip="Saves the project file, then returns the interview to the first question.">Restart the interview</button>
           </div>
           <dialog class="hh-dialog" data-restart-dialog aria-labelledby="hh-restart-title">
             <h2 class="hh-title" id="hh-restart-title">Restart the interview</h2>
@@ -4766,7 +4853,7 @@ function withDirectionDesk(html: string, projectDir: string): string {
 
 function routerMarkup(line: string): string {
   if (line.trim() === "") return "";
-  return `<p class="hh-router" data-router-status>${escapeHtml(line)}</p>`;
+  return `<p class="hh-router" aria-hidden="true" data-router-status>${escapeHtml(line)}</p>`;
 }
 
 function routerLine(projectDir: string): string {
@@ -5140,6 +5227,49 @@ function recordedLaunch(projectDir: string): { host: string; cost: string } {
   };
 }
 
+function publishHostLines(projectDir: string): { hostLine: string; costLine: string; previewHref: string } {
+  const named = namedHostFromBrief(briefHostingText(projectDir));
+  const hostLine = named === null ? "Hostinger is the suggested host." : `${named.label} is the suggested host.`;
+  const costLine =
+    named === null
+      ? "Cost for a preview on this computer: none. Cost for a host: your host plan."
+      : `Cost for a preview on this computer: none. Cost for ${named.label}: ${named.cost}.`;
+  return {
+    hostLine,
+    costLine,
+    previewHref: isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/",
+  };
+}
+
+function renderPublishPage(token: string, projectDir: string, notice: string | null): string {
+  const lines = publishHostLines(projectDir);
+  const note = notice === null || notice === "" ? "" : `<p role="status">${escapeHtml(notice)}</p>`;
+  return renderPanel({
+    notice,
+    token,
+    title: "Publish site",
+    description: "Confirm the host and approve the publish.",
+    current: "/approve",
+    kicker: "Publish",
+    status: "Nothing is sent until you confirm the host.",
+    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref })}`,
+  });
+}
+
+async function publishConfirmedSite(projectDir: string): Promise<string> {
+  if (!siteOutputReady(projectDir)) return "The site is not built yet. Nothing was sent.";
+  const named = namedHostFromBrief(briefHostingText(projectDir));
+  const file = path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json");
+  await mkdir(path.dirname(file), { recursive: true });
+  const recorded = recordedLaunch(projectDir);
+  await replaceViaTemp(
+    file,
+    `${JSON.stringify({ yes: true, host: recorded.host, cost: recorded.cost, previewCost: "none", confirmed: true }, null, 2)}\n`,
+  );
+  const sent = await attemptConfirmedPublish(projectDir, named?.id ?? "hostinger");
+  return `The host is confirmed as ${named?.label ?? "Hostinger"}. ${sent}`;
+}
+
 function launchCard(token: string, projectDir: string): string {
   if (projectDir.trim() === "") return "";
   if (!siteOutputReady(projectDir)) return "";
@@ -5162,7 +5292,7 @@ function renderApprove(
     notice,
     token,
     title: "Approvals",
-    description: "Nothing is waiting for a yes. Launch stays on this desk until you record a yes.",
+    description: "Nothing is waiting for a yes. Publish waits until a site exists and you confirm the host.",
     current: "/approve",
     kicker: "Approvals",
     status: "Nothing is waiting for a yes.",
@@ -5269,17 +5399,21 @@ ${documentHeadExtras(opts.description)}
     <link rel="stylesheet" href="/src/design/components.css" />
     <link rel="stylesheet" href="/src/shell.css" />
     <link rel="stylesheet" href="/src/card.css" />
+    <link rel="stylesheet" href="/src/chat.css" />
 ${extra}
   </head>
-  <body>
+  <body class="hh-app" data-chat-shell>
     <a class="hh-skip" href="#main">Skip to the panel</a>
     <div class="hh-shell">
-      <header class="hh-mast hh-mast--desk hh-rise">
-        <div class="hh-mast__row">
-          <p class="hh-kicker">${escapeHtml(opts.kicker)}</p>
-          <p class="hh-kicker">Local desk</p>
+      <header class="hh-top hh-mast hh-mast--desk">
+        <div class="hh-brand">
+          <span class="hh-mark" aria-hidden="true">H</span>
+          <h1>Hitchhiker's Guide to Web Design</h1>
+          <span class="hh-project-name">${escapeHtml(opts.kicker)}</span>
         </div>
-        <div class="hh-wordmark" role="img" aria-label="Don't Panic"></div>
+        <div class="hh-topr">
+          ${renderSettingsMenu(opts.token)}
+        </div>
         ${deskMenu(opts.token)}
         ${routeNav(opts.current)}
         ${opts.banner ?? ""}
@@ -6522,7 +6656,7 @@ const REPLAY_MESSAGE =
   "The Guide is in replay mode and has no recorded answer for this. Restart hh app without HH_CASSETTE.";
 const TIMEOUT_MESSAGE = `${GUIDE_TIMEOUT_LINE} Try again.`;
 const MISSING_MESSAGE = "Grok is not on this machine. Your answer is kept. Run hh doctor, then try again.";
-const SIGNED_OUT_MESSAGE = "Grok is not signed in. Your answer is kept. Run grok login, then try again.";
+const SIGNED_OUT_MESSAGE = "Grok is not signed in. Your answer is kept. Use Reconnect, then try again.";
 const LIMITED_MESSAGE = "Grok's usage limit was reached. Your answer is kept. Try again later.";
 const LOCK_MESSAGE = "Another Guide process is writing. Wait a moment.";
 const NOT_SAVED_MESSAGE = "The answer did not save. Try again, or skip.";
@@ -6832,16 +6966,6 @@ function headerOne(value: string | string[] | undefined): string {
   return raw ?? "";
 }
 
-function mustReplace(html: string, from: string, to: string, label: string): string {
-  if (!html.includes(from)) throw new Error(`Desk shell is missing ${label}.`);
-  return html.replace(from, to);
-}
-
-function replaceBlock(html: string, pattern: RegExp, to: string, label: string): string {
-  if (!pattern.test(html)) throw new Error(`Desk shell is missing ${label}.`);
-  return html.replace(pattern, to);
-}
-
 async function readDrivePromptId(req: IncomingMessage): Promise<string | null> {
   const capped = await readCapped(req, JSON_LIMIT);
   if (!capped.ok) return null;
@@ -6981,7 +7105,8 @@ function renderFirstRun(
             <p>The desk will not interview inside its own source folder. Name a project, or open one you already have.</p>
           </section>`,
   );
-  return applySplash(html, splashLoop);
+  void splashLoop;
+  return html;
 }
 
 function sendHtml(

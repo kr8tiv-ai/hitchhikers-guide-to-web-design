@@ -10,7 +10,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createSiteProject, dealDirections, deterministicBrief, draftBriefPlan, projectPlanCoverage, renderSiteBrief, saveDirectionDeal, saveProjectFile } from "@hitchhiker/engine";
 import { plantRequiredSketches, writeGateShots } from "./design-then-build.ts";
 import { removeTempDir } from "../test/remove-temp.ts";
@@ -59,6 +59,7 @@ test("opening a saved project from Resume switches the desk and leaves the other
     if (await skip.count()) await skip.click();
     await expect(page.locator(".hh-project__name")).toHaveText("Paradise Calm");
     const before = fingerprint(calm);
+    await openProjectFold(page);
     await page.getByRole("button", { name: "Resume project" }).click();
     await page.getByRole("button", { name: "Open North Wind" }).click();
     await expect(page.locator(".hh-project__name")).toHaveText("North Wind");
@@ -294,6 +295,13 @@ function fingerprint(dir: string): string {
   };
   walk(dir);
   return hash.digest("hex");
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 function readTree(dir: string): string {

@@ -48,7 +48,8 @@ test("rendered html has one of each region and no exclamation in the copy", () =
   assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1"\s*\/>/);
   assert.match(html, /<title>The Hitchhiker's Guide to Web Design<\/title>/);
   assert.match(html, /The Hitchhiker's Guide to Web Design/);
-  assert.match(html, /Don't Panic\./);
+  assert.match(html, /Hitchhiker's Guide to Web Design/);
+  assert.match(html, /data-chat-shell/);
   assert.match(html, /<p class="hh-qcard__title">No question yet\.<\/p>/);
   assert.match(html, /data-region="status"[^>]*>\s*<span>Ready\.<\/span>/);
   assert.doesNotMatch(html, /<(?:input|textarea|select)\b/i);

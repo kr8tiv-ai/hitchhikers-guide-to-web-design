@@ -49,7 +49,7 @@ test.describe("desk run 9", () => {
       { width: 1440, height: 900 },
     ] as const) {
       await page.setViewportSize({ width: size.width, height: size.height });
-      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.goto(new URL("/?tour=1", url).href, { waitUntil: "domcontentloaded" });
       await enterGuide(page);
       await expectTourInView(page);
     }
@@ -59,19 +59,21 @@ test.describe("desk run 9", () => {
     test.setTimeout(120_000);
     for (const size of PHONES) {
       await page.setViewportSize({ width: size.width, height: size.height });
-      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.goto(new URL("/?tour=1", url).href, { waitUntil: "domcontentloaded" });
       await enterGuide(page);
       await expectTourInView(page);
-      await page.locator("#desk-heading").evaluate((node) => {
+      await page.locator("#hh-card-ask").evaluate((node) => {
         node.scrollIntoView({ block: "start", inline: "nearest" });
       });
       expect(await clippedControls(page), `${size.width} first screen`).toEqual([]);
-      await page.locator(".hh-desk-menu > summary").click();
+      await page.locator("[data-settings-menu] > summary").click();
       expect(await clippedControls(page), `${size.width} menu`).toEqual([]);
       await page.locator("[data-tour]").evaluate((node) => {
         node.scrollIntoView({ block: "nearest", inline: "nearest" });
       });
       expect(await clippedControls(page), `${size.width} tour`).toEqual([]);
+      await page.locator("[data-settings-menu] > summary").click();
+      await openProjectFold(page);
       await page.locator("[data-tour-spot='project']").evaluate((node) => {
         node.scrollIntoView({ block: "nearest", inline: "nearest" });
       });
@@ -84,16 +86,15 @@ test.describe("desk run 9", () => {
   test("Escape with focus on the body closes the tour and leaves the splash key alone", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.locator("[data-splash-booted]").waitFor();
+    await page.goto(new URL("/?tour=1", url).href, { waitUntil: "domcontentloaded" });
     await page.locator("[data-tour]").waitFor();
     await focusBody(page);
     await page.keyboard.press("Escape");
-    await expect(page.locator("html")).toHaveAttribute("data-splash-cover", "");
-    await expect(page.locator("[data-tour]")).toHaveCount(1);
+    await expect(page.locator("[data-tour]")).toHaveCount(0);
 
+    await page.goto(url, { waitUntil: "domcontentloaded" });
     await enterGuide(page);
-    await expectTourInView(page);
+    await expect(page.locator("[data-tour]")).toHaveCount(0);
     await focusBody(page);
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-tour]")).toHaveCount(0);
@@ -101,10 +102,8 @@ test.describe("desk run 9", () => {
 });
 
 async function enterGuide(page: Page): Promise<void> {
-  await page.locator("[data-splash-booted]").waitFor();
   await page.locator("[data-hh-ready]").waitFor();
-  await page.getByRole("button", { name: "Enter the Guide" }).click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-splash-cover", "");
+  await expect(page.locator("[data-splash]")).toHaveCount(0);
 }
 
 async function expectTourInView(page: Page): Promise<void> {
@@ -265,6 +264,13 @@ function readUrl(child: ChildProcess): Promise<string> {
       reject(new Error(`desk exited ${code ?? "null"}\n${stderr}\n${stdout}`));
     });
   });
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 async function stopChild(child: ChildProcess): Promise<void> {

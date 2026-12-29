@@ -1817,7 +1817,7 @@ test("soft speech errors name the problem, start one fresh recognizer, and keep 
   const cases = [
     ["network", "Lost the connection to Chrome's speech service. Trying again…"],
     ["aborted", "Listening stopped. Starting again…"],
-    ["no-speech", "Didn't hear anything. Still listening."],
+    ["no-speech", "Did not hear anything. Still listening."],
   ] as const;
   for (const [kind, line] of cases) {
     FakeRecognition.all = [];

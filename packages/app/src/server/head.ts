@@ -9,7 +9,7 @@ import { color } from "../design/tokens.ts";
 
 export const PRODUCT_NAME = "The Hitchhiker's Guide to Web Design";
 export const DEFAULT_DESCRIPTION = "Don't Panic. One question at a time. The work saves on this machine.";
-export const IMAGE_ALT = "Don't Panic. An open book on a cream desk, with one rust accent.";
+export const IMAGE_ALT = "An open book on a quiet desk, with one green accent.";
 
 export const THEME_LIGHT = color.accent.light;
 export const THEME_DARK = color.accent.dark;
