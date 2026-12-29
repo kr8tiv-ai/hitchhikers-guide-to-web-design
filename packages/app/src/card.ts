@@ -366,39 +366,44 @@ function doneCard(state: CardState): string {
         ? ""
         : `  <div class="hh-qcard__summary" data-interview-summary>${escapeHtml(state.summary).replaceAll("\n", "<br>")}</div>\n`;
   const next = state.nextAction?.trim() ?? "";
-  const nextHtml =
-    next === ""
-      ? ""
-      : `  <p class="hh-qcard__next-action" data-interview-next><a class="hh-btn hh-btn--primary" href="/approve" data-chat-next>${escapeHtml(next)}</a></p>\n`;
   const reviewLine =
     state.reviewNote === undefined || state.reviewNote.trim() === ""
       ? ""
       : `  <p class="hh-qcard__review" data-answer-review>${escapeHtml(state.reviewNote)}</p>\n`;
-  if (brief === undefined || brief === null) {
-    return `<article class="hh-qcard" data-done="true" data-question-id="" aria-labelledby="hh-card-ask">
+  const action = doneAction(brief, next);
+  const statusAttr = brief === undefined || brief === null ? "" : ` data-brief-status="${brief.status}"`;
+  return `<article class="hh-qcard" data-done="true" data-question-id=""${statusAttr} aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
-${reviewLine}${summaryHtml}${nextHtml}</article>`;
+${reviewLine}${summaryHtml}${action}</article>`;
+}
+
+/** One main button. An idle brief starts the draft. A ready brief opens the review. */
+function doneAction(
+  brief: CardState["brief"],
+  next: string,
+): string {
+  const label = next === "" ? "Draft the Site Brief" : next;
+  if (brief === undefined || brief === null) {
+    if (next === "") return "";
+    return `  <p class="hh-qcard__next-action" data-interview-next><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" data-brief-auto="once" data-chat-next>${escapeHtml(label)}</button></p>\n`;
   }
   const status = brief.status;
-  let action = "";
-  if (next !== "") {
-    action = "";
-  } else if (status === "idle") {
-    action = `  <p class="hh-qcard__next"><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" data-brief-auto="once">Draft the Site Brief</button></p>\n`;
-  } else if (status === "drafting") {
-    action = `  <p class="hh-qcard__reading" data-guide-reading aria-live="polite">Drafting the Site Brief · 0s</p>\n  <p class="hh-qcard__next"><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" disabled>Draft the Site Brief</button></p>\n`;
-  } else if (status === "pending" || status === "revising") {
-    action = `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/approve">Review the Site Brief</a></p>\n`;
-  } else if (brief.buildStarted === true) {
-    action = `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/hh-dashboard">The build is started.</a></p>\n`;
-  } else if (brief.planApproved === true) {
-    action = `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/approve">Review the design</a></p>\n`;
-  } else {
-    action = `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/approve">Approve the plan</a></p>\n`;
+  if (status === "idle") {
+    return `  <p class="hh-qcard__next-action" data-interview-next><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" data-brief-auto="once" data-chat-next>${escapeHtml(label)}</button></p>\n`;
   }
-  return `<article class="hh-qcard" data-done="true" data-question-id="" data-brief-status="${status}" aria-labelledby="hh-card-ask">
-  <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
-${reviewLine}${summaryHtml}${nextHtml}${action}</article>`;
+  if (status === "drafting") {
+    return `  <p class="hh-qcard__reading" data-guide-reading aria-live="polite">Drafting the Site Brief · 0s</p>\n  <p class="hh-qcard__next"><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" disabled>${escapeHtml(label)}</button></p>\n`;
+  }
+  if (status === "pending" || status === "revising") {
+    return `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/approve" data-chat-next>Review the Site Brief</a></p>\n`;
+  }
+  if (brief.buildStarted === true) {
+    return `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/hh-dashboard">The build is started.</a></p>\n`;
+  }
+  if (brief.planApproved === true) {
+    return `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/approve">Review the design</a></p>\n`;
+  }
+  return `  <p class="hh-qcard__next"><a class="hh-btn hh-btn--primary" href="/approve">Approve the plan</a></p>\n`;
 }
 
 /** Mockup summary rows. Each Edit returns to the first answer in that row. */

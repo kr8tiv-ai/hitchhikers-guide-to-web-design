@@ -4193,6 +4193,10 @@ function buildSession(
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
   const siteReady = projectDir !== "" && siteOutputReady(projectDir);
+  if (siteReady) {
+    delete card.brief;
+    delete card.nextAction;
+  }
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)

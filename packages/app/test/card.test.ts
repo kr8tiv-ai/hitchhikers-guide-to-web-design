@@ -436,6 +436,17 @@ test("a finished interview offers Draft the Site Brief", () => {
   });
   assert.match(building, /href="\/hh-dashboard"/);
   assert.match(building, /The build is started\./);
+  const summary = renderCard({
+    ...state(),
+    question: null,
+    done: true,
+    brief: { status: "idle" },
+    nextAction: "Choose the sections of your site",
+  });
+  assert.match(summary, /Choose the sections of your site/);
+  assert.match(summary, /data-action="draft-brief"/);
+  assert.match(summary, /data-brief-auto="once"/);
+  assert.doesNotMatch(summary, /href="\/approve"/);
 });
 
 test("a question with resources lists where to look, and one without does not", () => {

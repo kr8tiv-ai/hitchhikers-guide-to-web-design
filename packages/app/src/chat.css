@@ -429,6 +429,19 @@ body {
   display: block;
   background: #fff;
 }
+.hh-built__stage {
+  display: block;
+}
+.hh-built .hh-live-preview__frame {
+  min-height: 0;
+  border: 0;
+}
+.hh-built .hh-live-preview__panel {
+  margin: 0 14px 14px;
+}
+.hh-built [hidden] {
+  display: none !important;
+}
 .hh-built__actions,
 .hh-built__views {
   display: flex;
