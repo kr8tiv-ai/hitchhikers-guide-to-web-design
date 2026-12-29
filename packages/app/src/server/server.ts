@@ -22,6 +22,7 @@ import { attachSectionStills } from "./section-stills-hook.ts";
 import { openBrowser, type BrowserSpawn } from "./open-browser.ts";
 import type { DeskPreflight } from "./card.ts";
 import { createDeskApp, type GuideThink, type TurnHandler } from "./routes.ts";
+import { defaultGrokConnection, type GrokConnectionRuntime } from "./grok-connection-runtime.ts";
 import type { ToolRuntime } from "./tool-desk.ts";
 
 export type { TurnHandler } from "./routes.ts";
@@ -64,6 +65,8 @@ export interface StartServerOptions {
   toolNow?: () => number;
   /** Stub or live site-build spawn. Tests pass a stub that writes files and never calls grok. */
   buildSpawn?: BuildSpawn;
+  /** Grok connection runtime. Omitted, the desk uses the real CLI check. */
+  grokConnection?: GrokConnectionRuntime;
 }
 
 /**
@@ -124,6 +127,7 @@ export async function startServer(opts: StartServerOptions): Promise<ServerHandl
     ...(opts.preflight === undefined ? {} : { preflight: opts.preflight }),
     ...(opts.tools === undefined ? {} : { tools: opts.tools }),
     ...(opts.toolNow === undefined ? {} : { toolNow: opts.toolNow }),
+    grokConnection: opts.grokConnection ?? defaultGrokConnection(),
   });
   let dispatch: (req: IncomingMessage, res: ServerResponse) => Promise<void> = async () => undefined;
   const server = createServer((req, res) => {
