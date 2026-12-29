@@ -22,6 +22,7 @@ import {
 } from "./schemas.ts";
 import { INTERVIEW_MODEL } from "./interview-call.ts";
 import { featuresWithAccounts } from "./accounts-scope.ts";
+import { audienceRoutingFromAnswers, audienceRoutingSentence } from "./audience-routing.ts";
 import { budgetCardCopy, collapseDuplicateFollowUp } from "./session-state.ts";
 import { spaceAfterTerminal } from "./sentence-space.ts";
 import { loadFacts } from "./suggest.ts";
@@ -76,7 +77,7 @@ export const BRIEF_HEADINGS: Record<BriefKey, string> = {
 /** Question ids that fill each field. The primary id stays in BRIEF_ANSWER_IDS. */
 export const BRIEF_SOURCES: Record<BriefKey, readonly string[]> = {
   goal: ["Q-02", "Q-08", "DP-2.1"],
-  visitor: ["Q-05", "DP-2.6"],
+  visitor: ["Q-05", "Q-05a", "DP-2.6"],
   action: ["Q-06", "Q-06a", "DP-2.2"],
   offer: ["Q-03", "Q-03a", "DP-2.7"],
   vibe: ["Q-15", "Q-16", "Q-14", "DP-5.3"],
@@ -239,7 +240,7 @@ async function draftOrFallback(
 }
 
 const SIGNED_OUT_DRAFT =
-  "Grok is not signed in. Run grok login in a terminal, then use Retry.";
+  "Grok is not signed in. Use Reconnect, then use Retry.";
 
 function draftFailureCopy(reason: string): string {
   const detail = reason.replace(/\s+/g, " ").trim();
@@ -708,7 +709,10 @@ export function recordedField(
 ): { text: string; sourceIds: readonly string[] } {
   if (key === "coverage") return { text: coverageLine(facts), sourceIds: [] };
   const byId = new Map<string, string>();
-  for (const answer of facts.answers) byId.set(answer.id, answer.value);
+  for (const answer of facts.answers) {
+    if (answer.status === "NOT_APPLICABLE" || answer.status === "SKIPPED") continue;
+    byId.set(answer.id, answer.value);
+  }
   const ids = BRIEF_SOURCES[key];
   const primary = BRIEF_ANSWER_IDS[key];
   const ordered =
@@ -749,6 +753,22 @@ export function recordedField(
       (answer) => ids.includes(answer.id) && (answer.status === "SKIPPED" || answer.status === "SUGGESTED" || /^ASSUMED:/i.test(answer.value)),
     );
     if (assumed && !/\bAssumed\b/.test(text)) text = `${text} Assumed.`.trim();
+  }
+  if (key === "visitor" || key === "pages" || key === "action") {
+    const routing = audienceRoutingFromAnswers(facts.answers);
+    if (latestAnswer(facts, "Q-05a") !== "") {
+      if (!sourceIds.includes("Q-05a")) sourceIds.push("Q-05a");
+      if (routing.mode === "shared") {
+        if (!text.includes("One shared path")) text = `${text} One shared path.`.trim();
+      } else if (key === "visitor") {
+        const sentence = audienceRoutingSentence(routing);
+        if (!text.includes("Find listings")) text = `${text} ${sentence}`.trim();
+      } else if (key === "pages") {
+        if (!text.includes("/listings")) text = `${text} Find listings opens /listings. Post a listing opens /post.`.trim();
+      } else if (!text.includes("Find listings")) {
+        text = `${text} Find listings. Post a listing.`.trim();
+      }
+    }
   }
   if (key === "hosting") {
     const legal = (byId.get("Q-24") ?? "").trim();
@@ -821,6 +841,14 @@ function summarizeCoverage(covered: readonly string[], uncovered: readonly strin
   const counts = uncovered.length === 0 ? head : `${head} Uncovered ${uncovered.length} of ${total}.`;
   if (counts.length <= max) return counts;
   return head;
+}
+
+function latestAnswer(facts: Facts, id: string): string {
+  let value = "";
+  for (const answer of facts.answers) {
+    if (answer.id === id && answer.status !== "NOT_APPLICABLE" && answer.status !== "SKIPPED") value = answer.value;
+  }
+  return value.trim();
 }
 
 function cleanAnswer(id: string, value: string): string {

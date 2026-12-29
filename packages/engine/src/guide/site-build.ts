@@ -38,6 +38,7 @@ import {
   type QueueStatus,
 } from "../queue-file.ts";
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
+import { approvedRendererBlock } from "./approved-build-inputs.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
@@ -2435,6 +2436,10 @@ function renderPrompt(
     "## Site Brief",
     "",
     brief,
+    "",
+    "## Approved build inputs",
+    "",
+    approvedRendererBlock(projectDir),
     "",
     "## Rules",
     "",

@@ -10,6 +10,7 @@ import { withStateLock } from "./lock.ts";
 import { pushbackFor } from "./pushback.ts";
 import type { AnswerRecord } from "./required.ts";
 import { advanceDesignStages, type DesignStageRequest, type DesignStageResult } from "./spec/design-stages.ts";
+import { scheduleGalleryMatch } from "./guide/gallery-match.ts";
 import { scheduleReferenceCapture } from "./spec/reference-shots.ts";
 import { loadState, type GuideState } from "./state.ts";
 import { interviewTreeFileFor } from "./packaged-dir.ts";
@@ -257,6 +258,7 @@ class InterviewRun {
     this.#pendingId = null;
     this.#lastPushback = null;
     await clearRevisit(this.#projectDir);
+    scheduleGalleryMatch(this.#projectDir);
     const kept = stored.find((item) => item.id === record.id);
     if (
       kept !== undefined &&

@@ -99,6 +99,9 @@ function place(trigger: HTMLElement, tip: HTMLElement): void {
     return;
   }
   tip.hidden = false;
+  // A left kept from a wider viewport can sit past this one and collapse the tip into a tall strip.
+  tip.style.left = "0px";
+  tip.style.top = "0px";
   tip.style.maxWidth = `${Math.max(160, Math.min(256, vw - MARGIN * 2))}px`;
   const box = tip.getBoundingClientRect();
   const width = box.width;

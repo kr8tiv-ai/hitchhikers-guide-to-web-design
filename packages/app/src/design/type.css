@@ -73,7 +73,7 @@ html {
 
 body {
   margin: 0;
-  font-family: var(--font-text);
+  font-family: var(--font-text), sans-serif;
   font-size: var(--type-body);
   font-weight: 400;
   font-synthesis: none;
@@ -85,7 +85,7 @@ body {
 
 .hh-display {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
   font-size: var(--type-display);
   line-height: 0.88;
   letter-spacing: -0.035em;
@@ -109,7 +109,7 @@ body {
 
 .hh-headline {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
   font-size: var(--type-headline);
   line-height: 1.02;
   letter-spacing: -0.03em;

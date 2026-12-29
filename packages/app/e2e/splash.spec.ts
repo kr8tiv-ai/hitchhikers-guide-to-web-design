@@ -1,7 +1,6 @@
 /**
- * DON'T PANIC splash (242c). The hero sits above the desk. Entering it
- * scrolls to the app and focuses the first heading. Reduced motion keeps
- * the poster. Scrolling past pauses the video and the WebGL loop.
+ * Spec 041 removed the splash. Reloading opens the saved current step
+ * and moves focus to a visible element.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
@@ -18,7 +17,7 @@ const WIDTHS = [
   { width: 1440, height: 900 },
 ] as const;
 
-test.describe("don't panic splash", () => {
+test.describe("reload opens the current step", () => {
   let child: ChildProcess;
   let url = "";
   let projectDir = "";
@@ -43,103 +42,78 @@ test.describe("don't panic splash", () => {
     if (projectDir.length > 0) await removeTempDir(projectDir);
   });
 
-  test("the splash shows both lines and the cosmos loop by default", async ({ page }) => {
+  test("the desk opens on the question with no splash", async ({ page }) => {
     test.setTimeout(90_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const size of WIDTHS) {
       await page.setViewportSize({ width: size.width, height: size.height });
       await page.goto(url, { waitUntil: "domcontentloaded" });
-      await expect(page.getByRole("heading", { name: "DON'T PANIC" })).toBeVisible();
-      await expect(page.locator(".hh-splash__sub")).toHaveText("The Hitchhiker's Guide to Web Design");
-      await expect(page.locator("[data-splash]")).toHaveAttribute("data-splash-loop", "cosmos");
-      await expect(page.locator(".hh-splash__media img")).toHaveAttribute("src", /cosmos-poster/);
-      const source = page.locator("[data-splash-video] source").first();
-      await expect(source).toHaveAttribute("src", /cosmos-720/, { timeout: 20_000 });
+      await expect(page.locator("[data-splash]")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Enter the Guide" })).toHaveCount(0);
+      await expect(page.locator("[data-chat-shell]")).toBeVisible();
+      await expect(page.locator("#hh-card-ask")).toBeVisible();
     }
     expect(errors).toEqual([]);
   });
 
-  test("the nebula query selects the alternate loop", async ({ page }) => {
-    test.setTimeout(90_000);
-    for (const size of WIDTHS) {
-      await page.setViewportSize({ width: size.width, height: size.height });
-      await page.goto(`${url}?splash=nebula`, { waitUntil: "domcontentloaded" });
-      await expect(page.locator("[data-splash]")).toHaveAttribute("data-splash-loop", "nebula");
-      await expect(page.locator(".hh-splash__media img")).toHaveAttribute("src", /nebula-poster/);
-      await expect(page.locator("[data-splash-video] source").first()).toHaveAttribute("src", /nebula-720/, { timeout: 20_000 });
-    }
-  });
-
-  test("Enter the Guide and the skip link move focus to the app heading", async ({ page }) => {
+  test("the skip link moves focus to the question", async ({ page }) => {
     test.setTimeout(90_000);
     for (const size of WIDTHS) {
       await page.setViewportSize({ width: size.width, height: size.height });
       await page.goto(url, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-splash-booted]").waitFor();
-      await page.locator("[data-hh-ready]").waitFor();
-      const cue = page.getByRole("button", { name: "Enter the Guide" });
-      await cue.focus();
-      await page.keyboard.press(size.width === 768 ? "Space" : "Enter");
-      await expect(page.locator("#desk-heading")).toBeFocused();
-      await expectHeadingInView(page);
-
-      await page.goto(url, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-splash-booted]").waitFor();
       await page.locator("[data-hh-ready]").waitFor();
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("link", { name: "Skip to the app" })).toBeFocused();
+      await expect(page.getByRole("link", { name: "Skip to the question" })).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page.locator("#desk-heading")).toBeFocused();
+      await expect(page.locator("#hh-card-ask")).toBeFocused();
       await expectHeadingInView(page);
     }
   });
 
-  test("reduced motion shows the poster without video or WebGL", async ({ page }) => {
+  test("reload keeps the saved question and focuses a visible element", async ({ page }) => {
     test.setTimeout(90_000);
-    for (const size of WIDTHS) {
-      await page.setViewportSize({ width: size.width, height: size.height });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(url, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-splash-booted]").waitFor();
-      await expect(page.locator("[data-splash]")).toHaveAttribute("data-splash-still", "");
-      await expect(page.locator(".hh-splash__media img")).toBeVisible();
-      await expect(page.locator("canvas")).toHaveCount(0);
-      const playing = await page.locator("[data-splash-video]").evaluate((node) => {
-        const video = node as HTMLVideoElement;
-        return video.paused === false || video.currentSrc !== "";
-      });
-      expect(playing).toBe(false);
-    }
-  });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    const skip = page.getByRole("button", { name: "Skip tour" });
+    if (await skip.count()) await skip.click();
+    await page.locator("#hh-card-draft").fill("Finca Directa");
+    await page.locator('[data-action="answer"]').click();
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("[data-splash]")).toHaveCount(0);
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
+    await expectVisibleFocus(page);
 
-  test("scrolling past the splash pauses the video and the render loop", async ({ page }) => {
-    test.setTimeout(120_000);
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    for (const size of WIDTHS) {
-      await page.setViewportSize({ width: size.width, height: size.height });
-      await page.goto(url, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-splash-gl]").waitFor({ timeout: 30_000 });
-      await expect.poll(async () => page.locator("[data-splash-video]").evaluate((node) => {
-        const video = node as HTMLVideoElement;
-        return video.paused === false && video.readyState >= 2;
-      }), { timeout: 30_000 }).toBe(true);
-      await expect(page.locator("[data-splash-gl]")).toHaveAttribute("data-gl-state", "running");
-      await page.evaluate(() => {
-        document.querySelector(".hh-shell")?.scrollIntoView({ block: "start" });
-      });
-      await expect.poll(async () => page.locator("[data-splash-video]").evaluate((node) => (node as HTMLVideoElement).paused), { timeout: 5_000 }).toBe(true);
-      await expect(page.locator("[data-splash-gl]")).toHaveAttribute("data-gl-state", "paused");
-    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("[data-question-id='Q-02']")).toBeVisible();
+    await expect(page.locator("[data-action='answer']")).toBeVisible();
+    await expectVisibleFocus(page);
   });
 });
 
 async function expectHeadingInView(page: Page): Promise<void> {
   await expect.poll(async () => {
-    const box = await page.locator("#desk-heading").boundingBox();
+    const box = await page.locator("#hh-card-ask").boundingBox();
     if (box === null) return -1;
-    return box.y >= 0 && box.y < 240 ? box.y : -1;
+    return box.y >= 0 && box.y < 400 ? box.y : -1;
   }).toBeGreaterThanOrEqual(0);
+}
+
+async function expectVisibleFocus(page: Page): Promise<void> {
+  await page.locator('[data-region="question"][data-live="true"]').waitFor();
+  const focused = await page.evaluate(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return { id: "", visible: false };
+    const box = active.getBoundingClientRect();
+    return {
+      id: active.id,
+      visible: box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight,
+    };
+  });
+  expect(focused.visible).toBe(true);
+  expect(focused.id === "hh-card-ask" || focused.id === "hh-card-draft").toBe(true);
 }
 
 function childSource(): string {

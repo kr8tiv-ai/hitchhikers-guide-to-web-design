@@ -125,14 +125,14 @@ test("the card shows one question and the three exact actions", () => {
   );
   assert.match(
     html,
-    /<button class="hh-btn hh-btn--secondary" type="button" data-voice="hold" aria-pressed="false" data-tip="Starts listening\. Click again to stop\. Spoken words stay in the answer\.">Click to talk<\/button>/,
+    /<button class="hh-btn hh-btn--secondary" type="button" data-voice="hold" aria-pressed="false" data-tip="Starts listening\. Click again to stop\. Spoken words stay in the answer\." aria-label="Microphone" data-action="talk">Click to talk<\/button>/,
   );
   assert.doesNotMatch(html, /style=/);
   assert.match(buttonTag(html, "answer"), /type="button"/);
   assert.match(buttonTag(html, "answer"), /\sdisabled(?:\s|>)/);
   assert.match(html, /data-action="answer"[^>]*>Answer<\/button>/);
-  assert.match(html, /data-action="suggest"[^>]*>Suggest: I&#39;ll mark it as assumed<\/button>/);
-  assert.match(html, /data-action="skip"[^>]*>Skip: we&#39;ll assume<\/button>/);
+  assert.match(html, /data-action="suggest"[^>]*>Suggest: I will mark it as assumed<\/button>/);
+  assert.match(html, /data-action="skip"[^>]*>Skip: we will assume<\/button>/);
   assert.match(buttonTag(html, "suggest"), /type="button"/);
   assert.match(buttonTag(html, "skip"), /type="button"/);
   assert.doesNotMatch(buttonTag(html, "suggest"), /disabled/);
@@ -384,7 +384,7 @@ test("a second submit while pending returns the same state", async () => {
   assert.equal(session.calls, 0);
 });
 
-test("done renders Guide Entry is next and no buttons", async () => {
+test("done renders the project summary and no answer buttons", async () => {
   const order: string[] = [];
   const session: CardSession = {
     async command() {
@@ -402,7 +402,7 @@ test("done renders Guide Entry is next and no buttons", async () => {
   assert.equal(done.done, true);
   assert.equal(done.question, null);
   const html = renderCard(done);
-  assert.match(html, /<h2[^>]*>Guide Entry is next\.<\/h2>/);
+  assert.match(html, /<h2[^>]*>Here is what I understood\. Change anything before I design\.<\/h2>/);
   assert.doesNotMatch(html, /<button\b/);
   assert.doesNotMatch(html, /data-action=/);
   assert.doesNotMatch(html, /textarea/i);
@@ -413,7 +413,7 @@ test("done renders Guide Entry is next and no buttons", async () => {
 
 test("a finished interview offers Draft the Site Brief", () => {
   const idle = renderCard({ ...state(), question: null, done: true, brief: { status: "idle" } });
-  assert.match(idle, /<h2[^>]*>Guide Entry is next\.<\/h2>/);
+  assert.match(idle, /<h2[^>]*>Here is what I understood\. Change anything before I design\.<\/h2>/);
   assert.match(idle, /data-action="draft-brief"/);
   assert.match(idle, /data-brief-auto="once"/);
   assert.match(idle, /Draft the Site Brief/);
@@ -443,7 +443,7 @@ test("a question with resources lists where to look, and one without does not", 
   assert.doesNotMatch(plain, /Where to look/);
   assert.doesNotMatch(plain, /<details/);
   assert.doesNotMatch(plain, /target="_blank"/);
-  assert.match(plain, /<p class="hh-qcard__why">The logo anchors color, type, and tone\.<\/p>\n  <div class="hh-qcard__composer">\n  <label/);
+  assert.match(plain, /<p class="hh-qcard__why">The logo anchors color, type, and tone\.<\/p>\n  <div class="hh-qcard__composer" data-chat-composer>\n  <label/);
 
   const html = renderCard(
     state({

@@ -30,6 +30,7 @@ test("blueprint desk layout stays clean at desktop and phone widths", async ({ p
     await page.goto(url);
     await skipTour(page);
     await enterGuide(page);
+    await openProjectFold(page);
     await expect(page.getByRole("button", { name: "Try the Guided Sample (Mostly Towels)" })).toBeVisible();
     await page.getByRole("button", { name: "Try the Guided Sample (Mostly Towels)" }).click();
     await expect(page.locator("[data-guided-sample]")).toBeVisible();
@@ -78,6 +79,13 @@ async function assertNoOverflow(page: Page): Promise<void> {
     return root.scrollWidth - root.clientWidth;
   });
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  if (!(await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open))) {
+    await fold.locator(":scope > summary").click();
+  }
 }
 
 async function enterGuide(page: Page): Promise<void> {

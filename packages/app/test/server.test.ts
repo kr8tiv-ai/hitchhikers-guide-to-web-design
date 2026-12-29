@@ -487,7 +487,7 @@ test("route slots, static files, and the browser modules are served", async () =
       const html = await response.text();
       assert.equal(response.status, 200);
       assert.match(html, /hh-shell/);
-      assert.match(html, /hh-wordmark/);
+      assert.match(html, /hh-mark|hh-wordmark|data-chat-shell/);
       assert.equal(html.replace("<!DOCTYPE html>", "").includes("!"), false);
       assert.equal(html.includes("\u2014"), false);
     }

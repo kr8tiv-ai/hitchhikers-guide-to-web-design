@@ -198,6 +198,111 @@ export {
 } from "./accounts/connect.ts";
 export { accountsNeeded, assertAccountsReady, checkAccountsPublish } from "./accounts/publish-check.ts";
 export { writeAccountsSite } from "./accounts/site.ts";
+export {
+  TASTE_REL,
+  TASTE_ROUNDS,
+  applyTasteChoice,
+  currentTasteRound,
+  emptyTaste,
+  readTaste,
+  tasteRounds,
+  tasteSummary,
+  writeTaste,
+} from "./guide/taste-finding.ts";
+export type { TasteChoice, TastePick, TasteRound, TasteSide, TasteState } from "./guide/taste-finding.ts";
+export {
+  TAILORED_REL,
+  TAILORED_SIZE,
+  continueTailored,
+  rejectedTailored,
+  dealTailored,
+  emptyTailored,
+  galleryPreviewRel,
+  pickTailoredFour,
+  readTailored,
+  recordTailoredReaction,
+  skipTailored,
+  tailoredCards,
+  writeTailored,
+} from "./guide/tailored-gallery.ts";
+export type { TailoredAnswer, TailoredCard, TailoredReaction, TailoredReactionRow, TailoredState } from "./guide/tailored-gallery.ts";
+export {
+  answersFromProject,
+  awaitGalleryMatch,
+  ensureGalleryMatchReady,
+  galleryMatchPending,
+  galleryMatchStatus,
+  galleryPackForMatch,
+  liveGalleryMatchAllowed,
+  matchGalleryWithGrok,
+  prepareTailoredGallery,
+  refreshGalleryMatch,
+  scheduleGalleryMatch,
+  setGalleryMatchThink,
+  showGalleryMatchNow,
+  sourceGalleryPool,
+} from "./guide/gallery-match.ts";
+export {
+  FLOW_BUILD_REL,
+  applyFlowChoice,
+  flowValuesForBuild,
+  writeBriefHeading,
+  writeFlowBuild,
+} from "./guide/flow-brief.ts";
+export {
+  APPROVED_INPUTS_REL,
+  APPROVED_PREVIEW_REL,
+  APPROVED_SUMMARY_REL,
+  approvedInputsDigest,
+  approvedRendererBlock,
+  compileApprovedBuildInputs,
+  readApprovedPreview,
+  readFlowBuildJob,
+  renderApprovedMarkdown,
+  renderApprovedPreview,
+  stableApprovedSerialize,
+  startApprovedFlowBuild,
+  writeApprovedBuildInputs,
+  writeFlowBuildJob,
+} from "./guide/approved-build-inputs.ts";
+export type {
+  AccountsSlot,
+  ApprovedBuildInputs,
+  ApprovedLogoInput,
+  ApprovedSectionInput,
+  FlowBuildJob,
+  MediaPlanSlot,
+} from "./guide/approved-build-inputs.ts";
+export { audienceRoutingFromAnswers, audienceRoutingSentence } from "./guide/audience-routing.ts";
+export type { AudienceEntry, AudienceRouting } from "./guide/audience-routing.ts";
+export {
+  applyAnswerCorrection,
+  inspectAnswerCorrection,
+  bumpProjectRevision,
+  finishPendingJob,
+  readPendingJobs,
+  readProjectRevision,
+  recordPendingJob,
+  rememberOwnerEdit,
+} from "./guide/answer-correction.ts";
+export type { CorrectionResult, PendingJob, ProjectRevision } from "./guide/answer-correction.ts";
+export type { FlowBuildInputs } from "./guide/flow-brief.ts";
+export {
+  FLOW_CHOICES,
+  FLOW_PHASES,
+  FLOW_REL,
+  approvePhase,
+  assumedLabel,
+  canStartPhase,
+  destinationsForInterview,
+  editEarlierPhase,
+  emptyFlow,
+  everyChoiceHasDestination,
+  readFlow,
+  resumeAgrees,
+  writeFlow,
+} from "./guide/flow-state.ts";
+export type { AssumedField, FlowChoice, FlowPhase, FlowState } from "./guide/flow-state.ts";
 export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
 export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
 export { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
@@ -233,6 +338,35 @@ export {
   writeSectionLineup,
 } from "./spec/section-lineup.ts";
 export type { LineupSection } from "./spec/section-lineup.ts";
+export {
+  SECTION_FLOW_REL,
+  SECTION_TRANSITIONS,
+  addSection,
+  askSectionChange,
+  beginSectionDesign,
+  chooseTransition,
+  clickToEditHint,
+  emptySectionFlow,
+  goBackSection,
+  moreSectionOptions,
+  pickSectionOption,
+  readyForBuild,
+  readSectionFlow,
+  sectionProgress,
+  seedSectionsFromAnswers,
+  startSectionChoice,
+  toggleSection,
+  writeSectionFlow,
+} from "./spec/section-design-flow.ts";
+export type {
+  SeamPick,
+  SectionAnswer,
+  SectionChoice,
+  SectionFlowState,
+  SectionOption,
+  SectionPick,
+  SectionTransitionId,
+} from "./spec/section-design-flow.ts";
 export {
   BLUEPRINTS_REL,
   BlueprintError,
@@ -396,6 +530,7 @@ export {
 } from "./spec/blueprint-export.ts";
 export {
   CHROMIUM_INSTALL,
+  chromiumInstalled,
   approvedRevisionDigest,
   computeTaskInputHash,
   exportFilesHold,
@@ -1177,6 +1312,27 @@ export {
 } from "./brand/kit-from-interview.ts";
 export type { BrandAnswer, BrandPalette } from "./brand/kit-from-interview.ts";
 export {
+  LOGO_IDEAS_REL,
+  LOGO_KIT_REL,
+  emptyLogo,
+  logoImaginePrompts,
+  makeLogoIdeas,
+  ownerHasLogo,
+  paidApiAllowed,
+  recordImagineLogo,
+  pickLogo,
+  readLogoIdeas,
+  refineLogo,
+  savePickedLogo,
+  showMoreLogoIdeas,
+  savedLogoFile,
+  startLogoIdeas,
+  useUploadedLogo,
+  writeLogoIdeas,
+} from "./brand/logo-ideas.ts";
+export type { LogoOption, LogoState } from "./brand/logo-ideas.ts";
+export { sampleFontPairings } from "./brand/font-pairings.ts";
+export {
   REFERENCE_USER_AGENT,
   ReferenceExtractError,
   SHORT_QUOTE_WORDS,
@@ -1415,6 +1571,7 @@ export {
   offlineMessage,
   parseRegPath,
   planFingerprint,
+  chromiumBinaryRelatives,
   playwrightBrowsersCache,
   policyForHost,
   probePathTools,

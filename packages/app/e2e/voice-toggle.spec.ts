@@ -872,8 +872,8 @@ test("197 choice: Other, then edited text, stays through dictation", async ({ pa
   await openDesk(page, "manual");
   await page.locator('[data-action="suggest"]').click();
   const card = page.locator("[data-question-id]");
-  await expect(card.getByRole("radio", { name: "Other: I'll write my own" })).toBeVisible();
-  await card.getByRole("radio", { name: "Other: I'll write my own" }).click();
+  await expect(card.getByRole("radio", { name: "Other: I will write my own" })).toBeVisible();
+  await card.getByRole("radio", { name: "Other: I will write my own" }).click();
   const edited = `${KEPT_SENTENCE} today`;
   await page.locator("#hh-card-draft").fill(edited);
   await dictateOnto(page, edited, "spoken", "spoken once");

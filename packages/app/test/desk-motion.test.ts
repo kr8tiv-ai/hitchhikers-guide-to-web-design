@@ -143,7 +143,7 @@ test("a DP-6 card calls createElement on the document and the next answer still 
     listeners.get("click")?.({ target: button, preventDefault() {} });
     await settle();
     assert.deepEqual(urls, ["/api/session", "/api/answer", "/api/answer"]);
-    assert.equal(region.innerHTML.includes("Guide Entry is next"), true);
+    assert.equal(region.innerHTML.includes("Here is what I understood"), true);
     assert.equal(scripts.length, 1);
   } finally {
     stop();

@@ -1,0 +1,1078 @@
+/* Chat shell. White gallery look from the approved mockups. */
+
+html, body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+/* Sticky header and step bar must not cover the control Playwright scrolls into view. */
+html {
+  scroll-padding-top: 148px;
+}
+
+body {
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+
+.hh-app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--color-surface);
+}
+
+.hh-top,
+.hh-steps {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+
+.hh-steps {
+  top: 68px;
+}
+
+.hh-top {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 0 32px;
+  background: #fff;
+  border-bottom: 1px solid #e8e8e5;
+}
+
+.hh-top .hh-topr {
+  margin-left: auto;
+}
+
+.hh-top .hh-grok-status--desk {
+  position: static;
+  margin-left: auto;
+  order: 5;
+}
+
+.hh-top:has(.hh-grok-status--desk) .hh-topr {
+  margin-left: 12px;
+  order: 6;
+}
+
+.hh-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 17px;
+}
+
+.hh-brand h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.hh-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #111418;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hh-brand small,
+.hh-project-name {
+  font-weight: 500;
+  color: #4a5058;
+  font-size: 14px;
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid #e3e3e0;
+}
+
+.hh-topr {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hh-iconbtn,
+.hh-settings-menu > summary {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 12px;
+  border: 1px solid #e3e3e0;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #3b4047;
+  cursor: pointer;
+  list-style: none;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hh-settings-menu {
+  position: relative;
+}
+
+.hh-settings-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 5;
+  width: 240px;
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 14px;
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+.hh-settings-menu__panel a,
+.hh-settings-menu__panel button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: #17191c;
+  text-decoration: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.hh-settings-menu__panel a:hover,
+.hh-settings-menu__panel button:hover {
+  background: #f4f4f2;
+}
+
+.hh-steps {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #fff;
+  border-bottom: 1px solid #eeeeeb;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+}
+
+.hh-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #4a5058;
+  font-weight: 500;
+  padding: 6px 10px;
+}
+
+.hh-step__n {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #d5d6d3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hh-step.done { color: #3b4047; }
+.hh-step.done .hh-step__n { background: #1d7a43; border-color: #1d7a43; color: #fff; }
+.hh-step.now { color: #111418; font-weight: 700; }
+.hh-step.now .hh-step__n { background: #111418; border-color: #111418; color: #fff; }
+.hh-step__short { display: none; }
+.hh-step-sep { width: 26px; height: 1.5px; background: #e0e0dc; }
+
+.hh-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.hh-side {
+  width: 300px;
+  background: #fff;
+  border-right: 1px solid #e8e8e5;
+  padding: 26px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hh-side__title {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #4a5058;
+  text-transform: uppercase;
+  margin: 0 8px 10px;
+  font-weight: 600;
+}
+
+.hh-ans { padding: 10px 12px; border-radius: 12px; }
+.hh-ans:hover { background: #f4f4f2; }
+.hh-ans__q { font-size: 12.5px; color: #4a5058; }
+.hh-ans__a {
+  font-size: 14.5px;
+  color: #1d2024;
+  margin-top: 2px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hh-ans__edit,
+.hh-ansbar__edit {
+  border: 0;
+  background: transparent;
+  color: #146c38;
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  min-height: 32px;
+}
+.hh-side__foot,
+.hh-side__empty {
+  margin-top: auto;
+  font-size: 13px;
+  color: #4a5058;
+  padding: 0 8px;
+}
+
+.hh-ansbar { display: none; }
+
+.hh-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hh-read {
+  padding: 28px 24px 10px;
+}
+
+.hh-sect {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px auto 16px;
+  max-width: 860px;
+}
+.hh-sect__line { flex: 1; height: 1px; background: #dcdcd8; }
+.hh-sect__lab {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1d7a43;
+  background: #eaf6ee;
+  border: 1px solid #cfe9d8;
+  padding: 7px 14px;
+  border-radius: 999px;
+}
+
+.hh-qcard {
+  max-width: 860px;
+  margin: 0 auto;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.hh-qcard__title {
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.hh-turn--you {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 860px;
+  margin: 0 auto 12px;
+}
+
+.hh-turn--you [data-answer-text] {
+  background: #ececea;
+  border-radius: 20px 20px 6px 20px;
+  padding: 12px 18px;
+  font-size: 16.5px;
+  max-width: 600px;
+  line-height: 1.45;
+  font-style: normal;
+}
+
+.hh-log .hh-turn:not(.hh-turn--you) {
+  max-width: 860px;
+  margin: 0 auto 12px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.hh-log .hh-turn:not(.hh-turn--you)::before {
+  content: "H";
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #111418;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+[data-chat-shell] .hh-shell > .hh-project,
+[data-chat-shell] .hh-shell > .hh-save-line {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+[data-chat-shell] .hh-interview:has([data-done="true"]) .hh-log:not([data-editing="true"]),
+[data-chat-shell] .hh-interview:has([data-built-site]) .hh-log:not([data-editing="true"]),
+[data-chat-shell] .hh-interview:has([data-built-site]) [data-region="question"] {
+  display: none;
+}
+
+.hh-built-lead {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  max-width: 860px;
+  margin: 0 auto 16px;
+}
+
+.hh-built-lead__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.hh-built-lead__sub {
+  margin: 4px 0 0;
+  color: #5f646b;
+  font-size: 15px;
+}
+
+.hh-qcard__composer[data-chat-composer] {
+  background: #fff;
+  border: 1.5px solid #dcdcd8;
+  border-radius: 22px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.04);
+}
+
+.hh-built {
+  max-width: 1080px;
+  margin: 16px auto;
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.hh-built__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid #eee;
+  background: #fafaf8;
+}
+.hh-built__dots { display: flex; gap: 6px; }
+.hh-built__dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e3e3e0;
+  display: block;
+}
+.hh-built__url {
+  font-size: 13px;
+  color: #4a5058;
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 8px;
+  padding: 4px 14px;
+}
+.hh-built__frame {
+  width: 100%;
+  height: 340px;
+  border: 0;
+  display: block;
+  background: #fff;
+}
+.hh-built__actions,
+.hh-built__views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px;
+}
+
+.hh-summary-card {
+  max-width: 860px;
+  margin: 0 auto;
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  padding: 8px;
+}
+.hh-summary-row {
+  display: flex;
+  gap: 16px;
+  padding: 14px;
+  border-bottom: 1px solid #f1f1ee;
+}
+.hh-summary-row:last-child { border-bottom: 0; }
+.hh-summary-row__label {
+  width: 110px;
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: #4a5058;
+}
+.hh-summary-row__value { flex: 1; font-size: 16px; line-height: 1.45; }
+.hh-summary-row__edit {
+  color: #1d7a43;
+  font-weight: 600;
+  font-size: 13.5px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.hh-publish {
+  max-width: 640px;
+  margin: 24px auto;
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  padding: 24px;
+}
+.hh-publish__confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 16px 0;
+}
+
+.hh-internal,
+[data-region="map"],
+.hh-status,
+.hh-router,
+.hh-mast__line,
+.hh-wordmark,
+.hh-routes,
+.hh-desk-menu {
+  /* Internal machinery stays available to tests and assistive details, not the main path. */
+}
+
+/* A closed fold must not keep a layout box. The long-wait check treats that box as a cover. */
+[data-chat-shell] details:not([open]) > :not(summary) {
+  display: none;
+}
+
+[data-chat-shell] .hh-log,
+[data-chat-shell] .hh-internal,
+[data-chat-shell] .hh-table-wrap {
+  max-width: 100%;
+  min-width: 0;
+}
+
+[data-chat-shell] .hh-internal,
+[data-chat-shell] .hh-table td,
+[data-chat-shell] .hh-table th {
+  overflow-wrap: anywhere;
+}
+
+[data-region="map"],
+.hh-status[data-chat-quiet],
+.hh-router {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.hh-qcard__kicker-hide,
+.hh-kicker[data-card-kicker],
+.hh-qcard__count,
+.hh-qcard__mode,
+.hh-progress[data-card-progress] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* Override the old desk measure, spine, and padding so the chat fills the window. */
+[data-chat-shell] {
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+[data-chat-shell] .hh-shell {
+  padding: 0;
+  min-height: 100vh;
+}
+
+[data-chat-shell] .hh-read,
+[data-chat-shell] .hh-chat {
+  max-width: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+[data-chat-shell] [data-answers-root] {
+  width: 300px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-right: 1px solid #e8e8e5;
+}
+
+[data-chat-shell] .hh-side {
+  width: 100%;
+  border-right: 0;
+  flex: 1;
+}
+
+[data-chat-shell] .hh-interview,
+[data-chat-shell] .hh-log,
+[data-chat-shell] .hh-qcard,
+[data-chat-shell] .hh-sect,
+[data-chat-shell] .hh-tour,
+[data-chat-shell] .hh-built-lead,
+[data-chat-shell] .hh-summary-card,
+[data-chat-shell] .hh-built,
+[data-chat-shell] .hh-project-fold,
+[data-chat-shell] .hh-guide-live {
+  width: min(860px, 100%);
+  max-width: 860px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+[data-chat-shell] .hh-interview__head {
+  display: flex;
+  justify-content: flex-end;
+  width: min(860px, 100%);
+  margin: 0 auto 8px;
+}
+
+[data-chat-shell] .hh-progress,
+[data-chat-shell] [data-progress],
+[data-chat-shell] .hh-qcard__part,
+[data-chat-shell] .hh-qcard__kicker,
+[data-chat-shell] .hh-guide-live,
+[data-chat-shell] .hh-turn__who,
+[data-chat-shell] .hh-routes,
+[data-chat-shell] .hh-desk-menu,
+[data-chat-shell] .hh-mast__row {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+[data-chat-shell] .hh-log:has(> .hh-turn:only-child) {
+  display: none;
+}
+
+[data-chat-shell] .hh-interview .hh-qcard__title {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+[data-chat-shell] .hh-interview .hh-qcard__title::before {
+  content: "H";
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #111418;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+[data-chat-shell] .hh-qcard__why,
+[data-chat-shell] .hh-qcard__composer {
+  margin-left: 46px;
+}
+
+[data-chat-shell] .hh-qcard__composer[data-chat-composer] {
+  display: grid;
+  gap: 10px;
+  background: #fff;
+  border: 1.5px solid #dcdcd8;
+  border-radius: 22px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.04);
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+}
+
+.hh-side__more {
+  margin: 8px 4px 0;
+}
+
+.hh-side__more > summary {
+  cursor: pointer;
+  color: #4a5058;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+[data-chat-shell] .hh-qcard__entry {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+[data-chat-shell] .hh-qcard__entry .hh-qcard__field {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-chat-shell] .hh-qcard__entry [data-voice="hold"] {
+  flex: none;
+  min-height: 44px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+[data-chat-shell] .hh-qcard__input {
+  min-height: 3.2rem;
+  border: 0;
+  background: transparent;
+  padding: 8px 4px;
+  resize: none;
+}
+
+[data-chat-shell] .hh-qcard__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+[data-chat-shell] .hh-qcard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+[data-chat-shell] .hh-btn--primary {
+  background: #111418;
+  border-color: #111418;
+  color: #fff;
+  border-radius: 12px;
+}
+
+[data-chat-shell] .hh-project-fold {
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 900px) {
+  [data-chat-shell] .hh-read {
+    padding-top: 12px;
+  }
+}
+
+[data-chat-shell] .hh-project-fold > summary {
+  cursor: pointer;
+  color: #5f646b;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+[data-chat-shell] .hh-settings-menu__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+[data-chat-shell] .hh-tour {
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-left: 1px solid #e6e6e2;
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+[data-chat-shell] .hh-attach__added {
+  background: #eaf6ee;
+  color: #1d7a43;
+  border: 1px solid #bfe0cb;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[data-chat-shell] .hh-read.hh-chat,
+[data-chat-shell] main.hh-read {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+[data-chat-shell] .hh-status,
+[data-chat-shell] .hh-router {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+[data-chat-shell] .hh-restart-quiet {
+  border: 0;
+  background: transparent;
+  color: #5f646b;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 0 4px;
+}
+
+[data-chat-shell] .hh-qcard__voice-help:not([data-voice-fallback]),
+[data-chat-shell] .hh-qcard__voice-note,
+[data-chat-shell] .hh-qcard__hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+[data-chat-shell] .hh-qcard__voice-engine {
+  margin: 0;
+  color: #4a5058;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[data-chat-shell] .hh-qcard__input {
+  min-height: 2.6rem;
+}
+
+[data-chat-shell] .hh-btn[data-action="suggest"],
+[data-chat-shell] .hh-btn[data-action="skip"] {
+  background: transparent;
+  border-color: transparent;
+  color: #5f646b;
+}
+
+[data-chat-shell] main.hh-read:not(.hh-chat) {
+  width: min(860px, calc(100% - 32px));
+  max-width: 860px;
+  margin: 28px auto 40px;
+  padding: 0;
+}
+
+[data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard {
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  padding: 22px;
+}
+
+[data-chat-shell] .hh-settings-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hh-top,
+  :root:not([data-theme="light"]) .hh-steps,
+  :root:not([data-theme="light"]) .hh-side,
+  :root:not([data-theme="light"]) .hh-settings-menu__panel,
+  :root:not([data-theme="light"]) [data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border-color: var(--color-line);
+  }
+  :root:not([data-theme="light"]) .hh-step { color: var(--color-muted); }
+  :root:not([data-theme="light"]) .hh-step.now { color: var(--color-ink); }
+}
+
+:root[data-theme="dark"] .hh-top,
+:root[data-theme="dark"] .hh-steps,
+:root[data-theme="dark"] .hh-side,
+:root[data-theme="dark"] .hh-settings-menu__panel,
+:root[data-theme="dark"] [data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-color: var(--color-line);
+}
+:root[data-theme="dark"] .hh-step { color: var(--color-muted); }
+:root[data-theme="dark"] .hh-step.now { color: var(--color-ink); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hh-kicker,
+  :root:not([data-theme="light"]) .hh-btn--chosen,
+  :root:not([data-theme="light"]) .bk-draft {
+    color: var(--color-accent);
+  }
+  :root:not([data-theme="light"]) .hh-top,
+  :root:not([data-theme="light"]) .hh-steps,
+  :root:not([data-theme="light"]) .hh-side,
+  :root:not([data-theme="light"]) .hh-settings-menu__panel,
+  :root:not([data-theme="light"]) .hh-iconbtn,
+  :root:not([data-theme="light"]) .hh-settings-menu > summary,
+  :root:not([data-theme="light"]) .hh-qcard__composer[data-chat-composer],
+  :root:not([data-theme="light"]) .hh-built,
+  :root:not([data-theme="light"]) .hh-built__url,
+  :root:not([data-theme="light"]) .hh-built__frame,
+  :root:not([data-theme="light"]) .hh-summary-card,
+  :root:not([data-theme="light"]) .hh-publish,
+  :root:not([data-theme="light"]) [data-chat-shell] [data-answers-root],
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-qcard__composer[data-chat-composer],
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-tour,
+  :root:not([data-theme="light"]) [data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard,
+  :root:not([data-theme="light"]) .hh-ansbar {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border-color: var(--color-line);
+  }
+  :root:not([data-theme="light"]) .hh-settings-menu__panel a,
+  :root:not([data-theme="light"]) .hh-settings-menu__panel button,
+  :root:not([data-theme="light"]) .hh-ans__a,
+  :root:not([data-theme="light"]) .hh-step.now,
+  :root:not([data-theme="light"]) .hh-built-lead__title {
+    color: var(--color-ink);
+  }
+  :root:not([data-theme="light"]) .hh-ans__edit,
+  :root:not([data-theme="light"]) .hh-ansbar__edit {
+    color: var(--color-accent);
+  }
+  :root:not([data-theme="light"]) .hh-side__title,
+  :root:not([data-theme="light"]) .hh-ans__q,
+  :root:not([data-theme="light"]) .hh-side__foot,
+  :root:not([data-theme="light"]) .hh-side__empty,
+  :root:not([data-theme="light"]) .hh-brand small,
+  :root:not([data-theme="light"]) .hh-project-name,
+  :root:not([data-theme="light"]) .hh-built__url,
+  :root:not([data-theme="light"]) .hh-summary-row__label,
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-qcard__voice-engine,
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-project-fold > summary,
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-restart-quiet,
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-btn[data-action="suggest"],
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-btn[data-action="skip"] {
+    color: var(--color-muted);
+  }
+}
+
+:root[data-theme="dark"] .hh-kicker,
+:root[data-theme="dark"] .hh-btn--chosen,
+:root[data-theme="dark"] .bk-draft { color: var(--color-accent); }
+:root[data-theme="dark"] .hh-top,
+:root[data-theme="dark"] .hh-steps,
+:root[data-theme="dark"] .hh-side,
+:root[data-theme="dark"] .hh-settings-menu__panel,
+:root[data-theme="dark"] .hh-iconbtn,
+:root[data-theme="dark"] .hh-settings-menu > summary,
+:root[data-theme="dark"] .hh-qcard__composer[data-chat-composer],
+:root[data-theme="dark"] .hh-built,
+:root[data-theme="dark"] .hh-built__url,
+:root[data-theme="dark"] .hh-built__frame,
+:root[data-theme="dark"] .hh-summary-card,
+:root[data-theme="dark"] .hh-publish,
+:root[data-theme="dark"] [data-chat-shell] [data-answers-root],
+:root[data-theme="dark"] [data-chat-shell] .hh-qcard__composer[data-chat-composer],
+:root[data-theme="dark"] [data-chat-shell] .hh-tour,
+:root[data-theme="dark"] [data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard,
+:root[data-theme="dark"] .hh-ansbar {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-color: var(--color-line);
+}
+:root[data-theme="dark"] .hh-settings-menu__panel a,
+:root[data-theme="dark"] .hh-settings-menu__panel button,
+:root[data-theme="dark"] .hh-ans__a,
+:root[data-theme="dark"] .hh-step.now { color: var(--color-ink); }
+:root[data-theme="dark"] .hh-ans__edit,
+:root[data-theme="dark"] .hh-ansbar__edit { color: var(--color-accent); }
+:root[data-theme="dark"] .hh-side__title,
+:root[data-theme="dark"] .hh-ans__q,
+:root[data-theme="dark"] .hh-side__foot,
+:root[data-theme="dark"] .hh-side__empty,
+:root[data-theme="dark"] .hh-project-name,
+:root[data-theme="dark"] .hh-summary-row__label { color: var(--color-muted); }
+
+@media (min-width: 721px) {
+  [data-chat-shell] .hh-main,
+  [data-chat-shell] .hh-chat {
+    min-height: calc(100vh - 132px);
+  }
+  [data-chat-shell] .hh-interview {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 188px);
+  }
+  [data-chat-shell] [data-region="question"] {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  [data-chat-shell] .hh-interview .hh-qcard {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  [data-chat-shell] .hh-interview .hh-qcard__composer[data-chat-composer] {
+    margin-top: auto;
+    position: sticky;
+    bottom: 16px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hh-top { padding: 0 14px; min-height: 56px; }
+  .hh-steps { top: 56px; }
+  .hh-brand { min-width: 0; }
+  .hh-brand h1 {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 42vw;
+  }
+  .hh-project-name { display: none; }
+  [data-chat-shell] .hh-main {
+    flex-direction: column;
+  }
+  [data-chat-shell] [data-answers-root] {
+    width: 100%;
+    border-right: 0;
+    background: var(--color-surface);
+    position: sticky;
+    top: 108px;
+    z-index: 3;
+  }
+  #hh-card-ask,
+  [data-chat-shell] .hh-log .hh-turn {
+    scroll-margin-top: 168px;
+    scroll-margin-bottom: 330px;
+  }
+  .hh-side { display: none; }
+  .hh-ansbar {
+    margin: 8px 14px 4px;
+    background: #fff;
+    border: 1px solid #e6e6e2;
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13.5px;
+  }
+  .hh-side.is-open,
+  .hh-side[data-open="true"] {
+    display: flex;
+    position: fixed;
+    inset: 56px 0 0 0;
+    z-index: 6;
+    width: auto;
+  }
+  .hh-step__label { display: none; }
+  .hh-step.now .hh-step__short { display: inline; }
+  .hh-step:not(.now) .hh-step__short { display: none; }
+  .hh-read { padding: 16px 14px 8px; }
+  .hh-built__frame { height: 280px; }
+  [data-chat-shell] .hh-qcard__why,
+  [data-chat-shell] .hh-qcard__composer {
+    margin-left: 0;
+  }
+  [data-chat-shell] [data-region="question"] {
+    animation: none;
+    transform: none;
+  }
+  [data-chat-shell] [data-action="suggest"],
+  [data-chat-shell] [data-action="skip"],
+  [data-chat-shell] [data-action="answer"] {
+    scroll-margin-bottom: 280px;
+  }
+  [data-chat-shell] .hh-qcard__composer,
+  [data-chat-shell] .hh-qcard__composer[data-chat-composer] {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    margin-left: 0;
+    margin-right: 0;
+    z-index: 3;
+    max-height: 36vh;
+    overflow: auto;
+    padding: 8px 10px;
+    background: #fff;
+    border: 1px solid #e6e6e2;
+    border-radius: 16px;
+  }
+  [data-chat-shell] .hh-qcard__input {
+    min-height: 44px;
+  }
+  [data-chat-shell] .hh-qcard__why {
+    margin-bottom: 8px;
+  }
+  [data-chat-shell] .hh-interview {
+    padding-bottom: 320px;
+  }
+  [data-chat-shell] .hh-steps {
+    justify-content: flex-start;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+}

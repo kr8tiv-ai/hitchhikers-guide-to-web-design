@@ -27,11 +27,11 @@ import { loadTree, type Question } from "../src/tree.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const treeFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "interview", "legacy-tree.yaml");
-const FALLBACK = "No favorites yet? Let's look at a few sites together. Say love, meh, or hate.";
+const FALLBACK = "No favorites yet? Let us look at a few sites together. Say love, meh, or hate.";
 const LOVED =
   "Tartine.com for the warm photography; Aesop.com for the calm layout and type; Patagonia.com for honest storytelling; Mailchimp.com for the friendly illustrations.";
 const NAMED =
-  "You named Tartine, Aesop, Patagonia and Mailchimp. Let's look at a few more sites together. Say love, meh, or hate.";
+  "You named Tartine, Aesop, Patagonia and Mailchimp. Let us look at a few more sites together. Say love, meh, or hate.";
 
 const HANDS = "(c) I don't build websites. I want the Guide to make it and I approve.";
 const HANDS_SHORT = "Should the Guide build every page and show you one finished version to approve?";

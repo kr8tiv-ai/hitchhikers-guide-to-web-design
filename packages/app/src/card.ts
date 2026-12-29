@@ -42,7 +42,7 @@ export interface CardChoiceSet {
   items: CardChoice[];
 }
 
-export const OTHER_CHOICE_LABEL = "Other: I'll write my own";
+export const OTHER_CHOICE_LABEL = "Other: I will write my own";
 
 /** One saved file or link on the card. Rendered from state, so a repaint keeps it. */
 export interface AttachChipView {
@@ -124,6 +124,8 @@ export interface CardState {
   fontSamples?: readonly FontSampleView[];
   /** Plain summary after the last question. */
   summary?: string;
+  /** Summary lines with the question each Edit returns to. */
+  summaryLines?: ReadonlyArray<{ id: string; label: string; value: string }>;
   /** One next action after the interview. */
   nextAction?: string;
   /** Later answers that need a look after an earlier answer changed. */
@@ -141,8 +143,8 @@ export interface FontSampleView {
  * Prompt 167 named these labels with an em dash.
  * Screen copy rejects that glyph, so the break is a colon.
  */
-export const SUGGEST_LABEL = "Suggest: I'll mark it as assumed";
-export const SKIP_LABEL = "Skip: we'll assume";
+export const SUGGEST_LABEL = "Suggest: I will mark it as assumed";
+export const SKIP_LABEL = "Skip: we will assume";
 export const ANSWER_HINT = "Enter sends the answer. Shift+Enter adds a line.";
 export const PLACEHOLDER_FALLBACK = "A short sentence in your own words.";
 export const SKIP_CONFIRM = "This one is required. Choose Skip again to write the assumption.";
@@ -160,8 +162,7 @@ const EMPTY_ANSWER = "Write an answer or skip.";
 
 /** Shown under the voice button the first time that button is used. Chrome's Web Speech API uploads the audio. */
 export const VOICE_SERVICE_NOTE = "Chrome sends this audio to its speech service.";
-const DONE_TITLE = "Guide Entry is next.";
-const DONE_WHY = "The questions on this desk are finished.";
+const DONE_TITLE = "Here is what I understood. Change anything before I design.";
 const EMPTY_TITLE = "No question yet.";
 const EMPTY_WHY = "One card will sit here when the interview starts.";
 const SAVE_FAILED = "The answer did not save. Try again, or skip.";
@@ -294,7 +295,7 @@ function talkButton(disabled: boolean, listening: boolean): string {
   if (listening) {
     return `<button class="hh-btn hh-btn--secondary hh-btn--listening" type="button" data-voice="hold" aria-pressed="true" data-tip="Stops listening and keeps every word heard so far."${flag}><span class="hh-voice-pulse" data-voice-pulse aria-hidden="true"></span>Stop listening</button>`;
   }
-  return `<button class="hh-btn hh-btn--secondary" type="button" data-voice="hold" aria-pressed="false" data-tip="Starts listening. Click again to stop. Spoken words stay in the answer."${flag}>Click to talk</button>`;
+  return `<button class="hh-btn hh-btn--secondary" type="button" data-voice="hold" aria-pressed="false" data-tip="Starts listening. Click again to stop. Spoken words stay in the answer." aria-label="Microphone" data-action="talk"${flag}>Click to talk</button>`;
 }
 
 function noticeLine(notice: string | null): string {
@@ -349,25 +350,40 @@ function heading(title: string, why: string, done: boolean): string {
 </article>`;
 }
 
-/** Finished interview. The action is absent until the desk names a brief status. Progress stays on the interview head. */
-function doneCard(brief: CardState["brief"], summary?: string, nextAction?: string): string {
+/** Finished interview. One summary card, Edit on each line, and one main button. */
+function doneCard(state: CardState): string {
+  const brief = state.brief;
+  const lines = groupSummaryLines(state.summaryLines ?? []);
   const summaryHtml =
-    summary === undefined || summary.trim() === ""
-      ? ""
-      : `  <div class="hh-qcard__summary" data-interview-summary>${escapeHtml(summary).replaceAll("\n", "<br>")}</div>\n`;
+    lines.length > 0
+      ? `  <div class="hh-summary-card" data-interview-summary data-project-summary>\n${lines
+          .map(
+            (line) =>
+              `    <div class="hh-summary-row"><span class="hh-summary-row__label">${escapeHtml(line.label)}</span><span class="hh-summary-row__value">${escapeHtml(line.value)}</span><button type="button" class="hh-summary-row__edit" data-edit="${escapeHtml(line.id)}" data-summary-edit="${escapeHtml(line.id)}">Edit</button></div>`,
+          )
+          .join("\n")}\n  </div>\n`
+      : state.summary === undefined || state.summary.trim() === ""
+        ? ""
+        : `  <div class="hh-qcard__summary" data-interview-summary>${escapeHtml(state.summary).replaceAll("\n", "<br>")}</div>\n`;
+  const next = state.nextAction?.trim() ?? "";
   const nextHtml =
-    nextAction === undefined || nextAction.trim() === ""
+    next === ""
       ? ""
-      : `  <p class="hh-qcard__next-action" data-interview-next>${escapeHtml(nextAction)}</p>\n`;
+      : `  <p class="hh-qcard__next-action" data-interview-next><a class="hh-btn hh-btn--primary" href="/approve" data-chat-next>${escapeHtml(next)}</a></p>\n`;
+  const reviewLine =
+    state.reviewNote === undefined || state.reviewNote.trim() === ""
+      ? ""
+      : `  <p class="hh-qcard__review" data-answer-review>${escapeHtml(state.reviewNote)}</p>\n`;
   if (brief === undefined || brief === null) {
     return `<article class="hh-qcard" data-done="true" data-question-id="" aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
-  <p class="hh-qcard__why">${escapeHtml(DONE_WHY)}</p>
-${summaryHtml}${nextHtml}</article>`;
+${reviewLine}${summaryHtml}${nextHtml}</article>`;
   }
   const status = brief.status;
   let action = "";
-  if (status === "idle") {
+  if (next !== "") {
+    action = "";
+  } else if (status === "idle") {
     action = `  <p class="hh-qcard__next"><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" data-brief-auto="once">Draft the Site Brief</button></p>\n`;
   } else if (status === "drafting") {
     action = `  <p class="hh-qcard__reading" data-guide-reading aria-live="polite">Drafting the Site Brief · 0s</p>\n  <p class="hh-qcard__next"><button type="button" class="hh-btn hh-btn--primary" data-action="draft-brief" disabled>Draft the Site Brief</button></p>\n`;
@@ -382,8 +398,33 @@ ${summaryHtml}${nextHtml}</article>`;
   }
   return `<article class="hh-qcard" data-done="true" data-question-id="" data-brief-status="${status}" aria-labelledby="hh-card-ask">
   <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(DONE_TITLE)}</h2>
-  <p class="hh-qcard__why">${escapeHtml(DONE_WHY)}</p>
-${summaryHtml}${nextHtml}${action}</article>`;
+${reviewLine}${summaryHtml}${nextHtml}${action}</article>`;
+}
+
+/** Mockup summary rows. Each Edit returns to the first answer in that row. */
+function groupSummaryLines(
+  lines: ReadonlyArray<{ id: string; label: string; value: string }>,
+): Array<{ id: string; label: string; value: string }> {
+  const groups: ReadonlyArray<{ label: string; ids: readonly string[] }> = [
+    { label: "Project", ids: ["Q-01", "Q-02"] },
+    { label: "Visitors", ids: ["Q-05"] },
+    { label: "Must do", ids: ["Q-10", "Q-06", "Q-12", "Q-07", "Q-09"] },
+    { label: "Brand", ids: ["Q-15", "Q-17"] },
+    { label: "Motion", ids: ["Q-21", "Q-22"] },
+    { label: "Legal", ids: ["Q-24"] },
+  ];
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  const grouped: Array<{ id: string; label: string; value: string }> = [];
+  for (const group of groups) {
+    const parts = group.ids.map((id) => byId.get(id)).filter((line) => line !== undefined);
+    if (parts.length === 0) continue;
+    grouped.push({
+      id: parts[0]?.id ?? group.ids[0] ?? "",
+      label: group.label,
+      value: parts.map((part) => part.value).join(". "),
+    });
+  }
+  return grouped;
 }
 
 function kickerBlock(question: Question, counts: CardCounts | null | undefined): string {
@@ -599,7 +640,7 @@ function timeoutRetry(error: string | null): string {
 
 /** HTML for the current question only. Mounts inside data-region="question". */
 export function renderCard(state: CardState): string {
-  if (state.done) return doneCard(state.brief, state.summary, state.nextAction);
+  if (state.done) return doneCard(state);
   const question = state.question;
   if (question === null) return heading(EMPTY_TITLE, EMPTY_WHY, false);
 
@@ -639,7 +680,7 @@ export function renderCard(state: CardState): string {
   const partLine =
     question.part === undefined || question.part.trim() === ""
       ? ""
-      : `  <p class="hh-qcard__part" data-interview-part>${escapeHtml(question.part)}</p>\n`;
+      : `  <p class="hh-qcard__part" data-interview-part>${escapeHtml(question.part.replace(/\.\s+/, " · "))}</p>\n`;
   const reviewLine =
     state.reviewNote === undefined || state.reviewNote.trim() === ""
       ? ""
@@ -663,10 +704,10 @@ export function renderCard(state: CardState): string {
 
   return omitModelInstructions(`<article class="hh-qcard"${attr("data-question-id", question.id)}${pushAttr}${busy} aria-labelledby="hh-card-ask">
 ${kickerBlock(question, state.counts)}${partLine}${reviewLine}${assumptionBlock(state.assumption)}${leadBlock(lead)}  <h2 class="hh-qcard__title" id="hh-card-ask">${escapeHtml(ask)}</h2>
-${helpBlock(help)}${whyLine(why)}${galleryHtml}${tipLine}${whereToLook(resources)}${fontHtml}${pushLine}  <div class="hh-qcard__composer">
+${helpBlock(help)}${whyLine(why)}${galleryHtml}${tipLine}${whereToLook(resources)}${fontHtml}${pushLine}  <div class="hh-qcard__composer" data-chat-composer>
 ${choicesHtml}${treeButtonsHtml}  <label class="hh-qcard__field">
     <span class="hh-qcard__label">Your answer</span>
-    <textarea class="hh-qcard__input" id="hh-card-draft" name="draft" rows="5" autocomplete="off"${attr("placeholder", scrubCopy(sampleAnswer(question), question))}${described}>${escapeHtml(field)}</textarea>
+    <textarea class="hh-qcard__input" id="hh-card-draft" name="draft" rows="2" autocomplete="off"${attr("placeholder", scrubCopy(sampleAnswer(question), question))}${described}>${escapeHtml(field)}</textarea>
 ${draftStatus(state.draftNote, state.draftFade)}  </label>
 ${attachHtml}${hintLine}  <p class="${errorClass}" id="hh-card-error" data-card-error${alert}>${escapeHtml(state.error ?? "")}</p>
 ${timeoutRetry(state.error)}
@@ -763,7 +804,8 @@ function chipItem(chip: AttachChipView): string {
     chip.retry === true
       ? `<button class="hh-btn hh-btn--ghost" type="button" data-attach-retry="${escapeHtml(chip.id)}" aria-label="${escapeHtml(`Retry ${chip.label}`)}">Retry</button>`
       : "";
-  return `    <li class="hh-attach__chip" data-attach-chip="${escapeHtml(chip.id)}">${thumb}<span class="hh-attach__name">${escapeHtml(chip.label)}</span><span class="hh-attach__meta">${escapeHtml(chip.detail)}</span><button class="hh-btn hh-btn--ghost" type="button" data-attach-remove="${escapeHtml(chip.id)}" aria-label="${escapeHtml(chip.removeName)}"${described}>Remove</button>${retry}${problem}</li>`;
+  const added = chip.ready && chip.error === undefined ? `<span class="hh-attach__added" data-attach-added>Added</span>` : "";
+  return `    <li class="hh-attach__chip" data-attach-chip="${escapeHtml(chip.id)}">${thumb}<span class="hh-attach__name">${escapeHtml(chip.label)}</span><span class="hh-attach__meta">${escapeHtml(chip.detail)}</span>${added}<button class="hh-btn hh-btn--ghost" type="button" data-attach-remove="${escapeHtml(chip.id)}" aria-label="${escapeHtml(chip.removeName)}"${described}>Remove</button>${retry}${problem}</li>`;
 }
 
 function previewSrc(url: string | undefined): string | null {

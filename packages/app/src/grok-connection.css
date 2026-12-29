@@ -15,6 +15,11 @@ body.hh-connect {
   background: #fff;
   border-bottom: 1px solid #e8e8e5;
 }
+.hh-connect-topr { display: flex; align-items: center; gap: 12px; }
+.hh-connect-gear {
+  width: 40px; height: 40px; border-radius: 12px; border: 1px solid #e3e3e0;
+  background: #fff; display: flex; align-items: center; justify-content: center; color: #3b4047;
+}
 .hh-connect-brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 17px; }
 .hh-connect-mark {
   width: 34px; height: 34px; border-radius: 10px; background: #111418; color: #fff;
@@ -102,6 +107,12 @@ body.hh-connect {
   white-space: nowrap;
   flex: none;
 }
+.hh-top .hh-grok-status,
+.hh-top .hh-grok-status--desk {
+  position: static;
+  top: auto;
+  right: auto;
+}
 .hh-mast .hh-grok-status,
 .hh-grok-status--desk {
   position: fixed;
@@ -109,6 +120,16 @@ body.hh-connect {
   right: 16px;
   z-index: 30;
   margin: 0;
+}
+.hh-top.hh-mast .hh-grok-status,
+.hh-top .hh-grok-status--desk {
+  position: static;
+  margin: 0 0 0 auto;
+  order: 5;
+}
+.hh-top.hh-mast .hh-topr {
+  order: 6;
+  margin-left: 12px;
 }
 .hh-grok-status--off { background: #fdf1ec; color: #b4451f; border-color: #f3d3c6; }
 .hh-grok-status__dot { width: 9px; height: 9px; border-radius: 50%; background: #2fa35a; }

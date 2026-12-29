@@ -276,7 +276,7 @@ const SITE_NAME_STOP = new Set([
 export function galleryWalkAsk(answer: string, fallback: string): string {
   const names = lovedSiteNames(answer);
   if (names.length === 0) return fallback;
-  return `You named ${joinSiteNames(names)}. Let's look at a few more sites together. Say love, meh, or hate.`;
+  return `You named ${joinSiteNames(names)}. Let us look at a few more sites together. Say love, meh, or hate.`;
 }
 
 /**
@@ -554,7 +554,7 @@ function blogAlreadyCovered(state: SessionState): GateResult | null {
 export function confirmAsk(topic: string, value: string): string {
   const name = path.basename(value.replace(/\\/g, "/"));
   if (topic === "logo") return `Using the logo you gave earlier (${name}). Change?`;
-  if (topic === "analytics" || /plausible/i.test(value)) return "We'll count visitors privately. Change?";
+  if (topic === "analytics" || /plausible/i.test(value)) return "We will count visitors privately. Change?";
   return `Using ${name}. Change?`;
 }
 

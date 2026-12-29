@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { saveProjectFile, saveState, upsertRecentProject } from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
@@ -104,6 +104,7 @@ test("the first screen lists a save, opens the file, and drops a missing row", a
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(url);
     await expect(page.locator("[data-question-id='DP-0.3']")).toBeVisible();
+    await openProjectFold(page);
     await page.getByRole("button", { name: "Resume project" }).click();
     await expect(page.getByRole("heading", { name: "Resume a project" })).toBeVisible();
     await expect(page.getByText("Towel Desk")).toBeVisible();
@@ -124,11 +125,13 @@ test("the first screen lists a save, opens the file, and drops a missing row", a
 
     await page.locator("[data-missing='true']").getByRole("button", { name: "Remove" }).click();
     await expect(page.getByText("Gone Desk")).toHaveCount(0);
+    await openProjectFold(page);
     await page.getByRole("button", { name: "Resume project" }).click();
     await expect(page.getByText("Towel Desk")).toBeVisible();
     expect(await readFile(kept, "utf8")).toBe("{}\n");
     await expect(page.locator("[data-question-id='DP-0.3']")).toBeVisible();
 
+    await openProjectFold(page);
     await page.locator("#hh-open-file").fill(filePath);
     await page.getByRole("button", { name: "Open project folder" }).click();
     await expect(page.locator("[data-question-id='DP-0.2']")).toBeVisible();
@@ -141,6 +144,12 @@ test("the first screen lists a save, opens the file, and drops a missing row", a
     await removeTempDir(projectDir);
   }
 });
+
+async function openProjectFold(page: Page): Promise<void> {
+  const fold = page.locator("[data-project-fold]");
+  const open = await fold.evaluate((node) => node instanceof HTMLDetailsElement && node.open);
+  if (!open) await fold.locator(":scope > summary").click();
+}
 
 function overflows(page: { evaluate: (fn: () => boolean) => Promise<boolean> }): Promise<boolean> {
   return page.evaluate(() => {

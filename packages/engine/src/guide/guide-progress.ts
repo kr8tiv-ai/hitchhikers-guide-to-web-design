@@ -28,7 +28,7 @@ export const GUIDE_STAGES = [
 export type GuideStage = (typeof GUIDE_STAGES)[number];
 
 export const READING_LINE = "Guide is reading your answer…";
-export const GUIDE_FAIL_LINE = "The Guide couldn't finish checking this answer.";
+export const GUIDE_FAIL_LINE = "The Guide could not finish checking this answer.";
 
 /** Real stages for one answered question. A skip does not emit these. */
 export const ANSWER_PROGRESS = [

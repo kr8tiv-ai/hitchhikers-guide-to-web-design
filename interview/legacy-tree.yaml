@@ -491,7 +491,7 @@ questions:
     topic: analytics
     module: tools
     depth: [express, standard, deep]
-    ask: "We'll count visitors privately. Change?"
+    ask: "We will count visitors privately. Change?"
     why: "Plausible and Umami skip the cookie banner. GA4 needs consent before it runs. Events come from the KPI file, not from a template."
     input: [choice, text, voice]
     skip_default: "Plausible. No cookie banner."
@@ -627,7 +627,7 @@ questions:
     topic: reference-walk
     module: point-of-view-gun
     depth: [express, standard, deep]
-    ask: "No favorites yet? Let's look at a few sites together. Say love, meh, or hate."
+    ask: "No favorites yet? Let us look at a few sites together. Say love, meh, or hate."
     why: "The ten-site walk is the gallery instruction, not the saved board. Likes gathered on the walk narrow to three to five before they are saved."
     input: [choice, text, voice]
     skip_default: "No gallery walk."

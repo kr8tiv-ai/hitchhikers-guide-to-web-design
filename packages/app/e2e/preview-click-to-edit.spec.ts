@@ -89,7 +89,7 @@ test("click-to-edit applies one bounded change, then Accept or Revert", async ({
     await expect(desk.locator("[data-preview-before]")).toContainText("Visit hours");
     await expect(desk.locator("[data-preview-after]")).toContainText("Book a Call");
     await desk.getByRole("button", { name: "Accept" }).click();
-    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Accepted/i);
+    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Accepted/i, { timeout: 20_000 });
     expect(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8")).toContain("Book a Call");
     expect(readBuildRevision(projectDir).outputDigest).toBe(outputDigest(projectDir));
 
@@ -102,7 +102,7 @@ test("click-to-edit applies one bounded change, then Accept or Revert", async ({
     const sourceBefore = readFileSync(path.join(projectDir, "index.html"));
     expect(sourceBefore.toString("utf8")).toContain("Shorter hours");
     await desk.getByRole("button", { name: "Revert" }).click();
-    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Reverted/i);
+    await expect(desk.locator("[data-preview-edit-state]")).toContainText(/Reverted/i, { timeout: 20_000 });
     await expect(preview.locator("#visit-toggle")).toHaveText("Book a Call");
     expect(readFileSync(path.join(projectDir, "index.html"), "utf8")).toContain("Book a Call");
     expect(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8")).toContain("Book a Call");

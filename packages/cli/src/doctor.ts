@@ -7,6 +7,7 @@ import {
   installHints,
   loadConfig,
   managersOnPath,
+  chromiumBinaryRelatives,
   playwrightBrowsersCache,
   probePathTools as engineProbePathTools,
   saveConfig,
@@ -309,14 +310,7 @@ function isToolLine(warning: string): boolean {
   );
 }
 
-const CHROMIUM_FILES = [
-  "chrome-win64/chrome.exe",
-  "chrome-win/chrome.exe",
-  "chrome-linux64/chrome",
-  "chrome-linux/chrome",
-  "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
-  "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
-];
+const CHROMIUM_FILES = chromiumBinaryRelatives();
 
 const WEBKIT_FILES = [
   "Playwright.exe",
@@ -447,11 +441,11 @@ function gitSentence(report: DoctorReport): string {
 
 function grokSentence(report: DoctorReport): string {
   if (!report.grokOnPath) {
-    return "Grok is not on this computer. Install the Grok Build CLI, then sign in with grok login. This check does not sign you in.";
+    return "Grok is not on this computer. Install the Grok Build CLI, then use Sign in to Grok on the connection screen. This check does not sign you in.";
   }
   if (report.auth === "signed-in") return "Grok is on this computer, and you are signed in.";
   if (report.auth === "signed-out") {
-    return "Grok is on this computer, and you are signed out. Run grok login in a terminal, then run hh doctor again. This check does not sign you in.";
+    return "Grok is on this computer, and you are signed out. Use Reconnect on the connection screen, then run hh doctor again. This check does not sign you in.";
   }
   if (report.auth === "no-flag") {
     return "Grok is on this computer. Its help text has no status check this program can run, so it cannot tell whether you are signed in. This check does not sign you in.";
@@ -459,7 +453,7 @@ function grokSentence(report: DoctorReport): string {
   if (report.auth === "skipped") {
     return "Grok is on this computer. The sign-in check was skipped. This check does not sign you in.";
   }
-  return "Grok is on this computer. The status check did not say whether you are signed in. Run grok login if you have not, then run hh doctor again. This check does not sign you in.";
+  return "Grok is on this computer. The status check did not say whether you are signed in. Use Sign in to Grok if you have not, then run hh doctor again. This check does not sign you in.";
 }
 
 function browserSentence(browsers: GateBrowserReport): string {

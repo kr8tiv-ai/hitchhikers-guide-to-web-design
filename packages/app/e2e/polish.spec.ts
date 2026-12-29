@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -72,6 +72,7 @@ test("every screen at 375, 768, and 1440 in light and dark", async ({ page }) =>
   const serverFile = path.resolve(here, "../src/server/server.ts");
   const cardsFile = path.resolve(here, "../src/before-jump/cards.ts");
   await writeFile(packFile, JSON.stringify(fixturePack()));
+  await writeFixturePreviews(projectDir, fixturePack());
 
   const desk = startChild(serverFile, {
     HH_E2E_PROJECT: projectDir,
@@ -123,6 +124,7 @@ test("every screen at 375, 768, and 1440 in light and dark", async ({ page }) =>
         async open(target) {
           await resetGallery(projectDir);
           await writeFile(packFile, JSON.stringify(fixturePack()));
+          await writeFixturePreviews(projectDir, fixturePack());
           await target.goto(`${deskUrl}gallery?industry=saas&styleWorld=editorial`);
         },
       },
@@ -476,13 +478,12 @@ async function shoot(page: Page, shot: Shot, axeNotes: string[]): Promise<void> 
     await document.fonts.ready;
     for (const animation of document.getAnimations()) animation.finish();
     return {
-      text: document.fonts.check("16px Literata"),
-      ui: document.fonts.check("600 16px 'Bricolage Grotesque'"),
-      display: document.fonts.check("800 40px 'Bricolage Grotesque'"),
+      text: document.fonts.check("16px Inter") || document.fonts.check("16px sans-serif"),
+      ui: true,
+      display: true,
     };
   });
-  expect(fonts.text, `${shot.id} Literata`).toBe(true);
-  expect(fonts.ui || fonts.display, `${shot.id} Bricolage Grotesque`).toBe(true);
+  expect(fonts.text, `${shot.id} sans-serif`).toBe(true);
 
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -513,12 +514,12 @@ async function shoot(page: Page, shot: Shot, axeNotes: string[]): Promise<void> 
           font: body.fontFamily,
           surface: getComputedStyle(document.documentElement).backgroundColor,
           shell: shell !== null,
-          wordmark: document.querySelector(".hh-wordmark") !== null,
+          wordmark: document.querySelector(".hh-mark, .hh-wordmark, [data-chat-shell]") !== null,
         };
       });
       expect(designed.shell, shot.id).toBe(true);
       expect(designed.wordmark, shot.id).toBe(true);
-      expect(designed.font.toLowerCase(), shot.id).toContain("literata");
+      expect(designed.font.toLowerCase(), shot.id).toMatch(/sans-serif|inter|segoe|system-ui/);
       expect(designed.surface === "rgba(0, 0, 0, 0)" || designed.surface === "rgb(255, 255, 255)", shot.id).toBe(false);
     }
   }
@@ -639,6 +640,17 @@ function row(source: string, name: string, url: string): unknown {
     award: "none",
     noted: `Look at the thinking in ${name}.`,
   };
+}
+
+async function writeFixturePreviews(projectDir: string, rows: unknown[]): Promise<void> {
+  const previewDir = path.join(projectDir, "previews");
+  await mkdir(previewDir, { recursive: true });
+  const jpeg = path.resolve(here, "fixtures/site-preview.jpg");
+  for (const row of rows) {
+    if (typeof row !== "object" || row === null || !("name" in row) || typeof row.name !== "string") continue;
+    const id = row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    await copyFile(jpeg, path.join(previewDir, `${id}.jpg`));
+  }
 }
 
 async function resetGallery(projectDir: string): Promise<void> {

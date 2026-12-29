@@ -140,7 +140,7 @@ function authNote(auth: string): ProbeNote {
       id: "auth",
       means: "grok is on PATH and the status probe says signed out.",
       why: "A build session spends your Grok Build plan. It cannot start while you are signed out.",
-      fix: "Run grok login in a terminal, then run hh doctor again. The desk does not type the password.",
+      fix: "Use Reconnect on the connection screen, then run hh doctor again. The desk does not type the password.",
       doc: DOCTOR_DOC,
     };
   }
@@ -149,7 +149,7 @@ function authNote(auth: string): ProbeNote {
       id: "auth",
       means: "grok --help has no non-interactive status flag, so doctor cannot tell whether you are signed in.",
       why: "Doctor will not invent a login subcommand or send a credential.",
-      fix: "Upgrade the Grok Build CLI, then run hh doctor again. Sign in with grok login if a later session asks.",
+      fix: "Upgrade the Grok Build CLI, then run hh doctor again. Use Sign in to Grok if a later session asks.",
       doc: DOCTOR_DOC,
     };
   }
@@ -157,7 +157,7 @@ function authNote(auth: string): ProbeNote {
     id: "auth",
     means: "The auth probe did not say signed-in or signed-out.",
     why: "The desk will not guess. A build session may refuse to start until the status is clear.",
-    fix: "Run grok login if you have not signed in, then run hh doctor again.",
+    fix: "Use Sign in to Grok if you have not signed in, then run hh doctor again.",
     doc: DOCTOR_DOC,
   };
 }
