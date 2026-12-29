@@ -3933,7 +3933,9 @@ function buildSession(
     question === null && blocked.length > 0
       ? `The Guide still wants a look at ${blocked.map((note) => note.questionId).join(", ")}.`
       : question === null
-        ? "Choose the sections of your site"
+        ? questions.some((item) => item.id === "Q-01")
+          ? "Choose the sections of your site"
+          : "Approve the Site Brief."
         : `Answer ${question.id}.`;
   const state: GuideState = saved ?? {
     phase: "Don't Panic",
@@ -4092,7 +4094,7 @@ function buildSession(
     ...(briefDesk !== null
       ? { brief: { status: briefDesk.status, buildStarted: briefDesk.buildStarted, planApproved: briefDesk.planApproved } }
       : {}),
-    ...(done
+    ...(done && questions.some((item) => item.id === "Q-01")
       ? {
           summary: interviewSummary(answers).text,
           nextAction: interviewSummary(answers).nextAction,
