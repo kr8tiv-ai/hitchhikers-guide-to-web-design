@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -238,12 +238,20 @@ export async function startServer(opts: StartServerOptions): Promise<ServerHandl
   };
 }
 
+const STUB_SHOT = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
 const STUB_COMP_GATE = {
   preview: async () => ({ url: "http://127.0.0.1:4311/", port: 4311, close: async () => undefined }),
-  shoot: async (req: { viewport: { width: number; height: number } }) => ({
-    width: req.viewport.width,
-    height: req.viewport.height,
-  }),
+  shoot: async (req: { viewport: { width: number; height: number }; out?: string }) => {
+    if (typeof req.out === "string" && req.out !== "") {
+      mkdirSync(path.dirname(req.out), { recursive: true });
+      writeFileSync(req.out, STUB_SHOT);
+    }
+    return {
+      width: req.viewport.width,
+      height: req.viewport.height,
+    };
+  },
   compare: async () => ({
     layout: 1,
     palette: 0,

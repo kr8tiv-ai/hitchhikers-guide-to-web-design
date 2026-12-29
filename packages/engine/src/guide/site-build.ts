@@ -4,7 +4,7 @@
  * The live spawn is installed only when a desk or CLI command asks for it.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { hiddenChildOptions } from "../hidden-child.ts";
@@ -34,13 +34,26 @@ import {
   resumeQueue,
   saveQueue,
   type QueueFile,
+  type QueuePause,
   type QueueStatus,
 } from "../queue-file.ts";
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
-import { resolveSiteOutputDir } from "../spec/site-output.ts";
-import { runCompGate, type CompFixTurn, type CompGateDeps } from "../spec/comp-gate.ts";
+import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
+import { readBlueprintCompareReport, runCompGate, type CompFixTurn, type CompGateDeps } from "../spec/comp-gate.ts";
+import {
+  readSectionRepair,
+  updateSectionRepair,
+  type SectionRepairEvidence,
+  type SectionRepairRequest,
+} from "../spec/learn-taste.ts";
+import {
+  approvedRevisionDigest,
+  outputDigest,
+  readBuildRevision,
+  writeBuildRevision,
+} from "../spec/build-revision.ts";
 import { visualTruthForPrompt, writeVisualTruth } from "../spec/visual-truth.ts";
 import { RenderApprovalError, clearPageRenderRunner } from "../spec/page-renders.ts";
 import { clearReferenceCaptureRunner } from "../spec/reference-shots.ts";
@@ -314,6 +327,8 @@ export function setSiteBuildFailureSink(sink: SiteBuildFailureSink | null): void
 
 const jobs = new Map<string, Promise<void>>();
 const lastJobs = new Map<string, Promise<void>>();
+const repairJobs = new Map<string, Promise<SectionRepairRequest>>();
+const lastRepairJobs = new Map<string, Promise<SectionRepairRequest>>();
 const watchOverrides = new Map<string, SiteBuildWatch>();
 const buildGates = new Map<string, SiteBuildGate>();
 const sectionStillRunners = new Map<string, (projectDir: string) => Promise<void>>();
@@ -2703,6 +2718,357 @@ async function spawnCompFix(
   if (spawned.attempt.result.code !== 0 || spawned.attempt.result.errorCode !== null) {
     throw new Error("The build did not finish.");
   }
+}
+
+/**
+ * Start one owner-requested section repair. The desk can show the running
+ * state while this job finishes. Tests wait with sectionRepairSettled.
+ */
+export function startOwnerSectionRepair(projectDir: string, repairId: string): Promise<void> {
+  const key = path.resolve(projectDir);
+  const existing = repairJobs.get(key);
+  if (existing) return Promise.reject(new Error("A section repair is already running."));
+  if (jobs.has(key)) return Promise.reject(new Error("Wait for the build to finish before repairing a section."));
+  const spawnFn = runnerFor(projectDir);
+  if (spawnFn === null) return Promise.reject(new BuildRunnerMissingError());
+  const request = readSectionRepair(projectDir, repairId);
+  if (request === null) return Promise.reject(new Error("That repair request is not on file."));
+  if (request.status !== "requested" && request.status !== "failed") {
+    return Promise.reject(new Error("That repair is already underway or finished."));
+  }
+  updateSectionRepair(projectDir, request.id, { status: "running" });
+  const job = runOwnerSectionRepairJob(projectDir, request.id, spawnFn);
+  repairJobs.set(key, job);
+  lastRepairJobs.set(key, job);
+  void job.finally(() => {
+    if (repairJobs.get(key) === job) repairJobs.delete(key);
+  }).catch(() => undefined);
+  return Promise.resolve();
+}
+
+export function sectionRepairSettled(projectDir: string): Promise<void> {
+  const key = path.resolve(projectDir);
+  const job = repairJobs.get(key) ?? lastRepairJobs.get(key);
+  return job === undefined ? Promise.resolve() : job.then(() => undefined);
+}
+
+/** Record is already on file. Run the targeted fix, then compare that section. */
+export async function runOwnerSectionRepair(projectDir: string, repairId: string): Promise<SectionRepairRequest> {
+  await startOwnerSectionRepair(projectDir, repairId);
+  await sectionRepairSettled(projectDir);
+  const latest = readSectionRepair(projectDir, repairId);
+  if (latest === null) throw new Error("That repair request is not on file.");
+  return latest;
+}
+
+export async function acceptSectionRepair(projectDir: string, repairId: string): Promise<SectionRepairRequest> {
+  const request = readSectionRepair(projectDir, repairId);
+  if (request === null) throw new Error("That repair request is not on file.");
+  if (request.status !== "repaired") throw new Error("Accept a repair after the before-and-after review.");
+  restoreRepairRunFile(projectDir, request.id);
+  await restoreRepairQueue(projectDir, request);
+  return updateSectionRepair(projectDir, request.id, { status: "accepted" });
+}
+
+export async function revertSectionRepair(projectDir: string, repairId: string): Promise<SectionRepairRequest> {
+  const request = readSectionRepair(projectDir, repairId);
+  if (request === null) throw new Error("That repair request is not on file.");
+  if (request.status !== "repaired" && request.status !== "failed" && request.status !== "accepted") {
+    throw new Error("Revert a repair after it has run.");
+  }
+  restoreRepairSnapshot(projectDir, request);
+  const record = readBuildRevision(projectDir);
+  writeBuildRevision(projectDir, {
+    ...record,
+    outputDigest: request.priorOutputDigest && request.priorOutputDigest !== "" ? request.priorOutputDigest : outputDigest(projectDir),
+  });
+  await restoreRepairQueue(projectDir, request);
+  return updateSectionRepair(projectDir, request.id, { status: "reverted" });
+}
+
+async function runOwnerSectionRepairJob(
+  projectDir: string,
+  repairId: string,
+  spawnFn: BuildSpawn,
+): Promise<SectionRepairRequest> {
+  const request = readSectionRepair(projectDir, repairId);
+  if (request === null) throw new Error("That repair request is not on file.");
+  const promptId = promptIdForSection(projectDir, request.sectionId);
+  if (promptId === "") {
+    return updateSectionRepair(projectDir, repairId, {
+      status: "failed",
+      reason: "That section has no build prompt to repair.",
+    });
+  }
+  const queueBefore = await loadQueue(projectDir);
+  const priorPause = queueBefore?.pause === undefined ? null : queueBefore.pause;
+  const priorOutputDigest = outputDigest(projectDir);
+  updateSectionRepair(projectDir, repairId, {
+    status: "running",
+    promptId,
+    priorPause,
+    priorOutputDigest,
+  });
+  snapshotRepairState(projectDir, repairId, promptId);
+  await holdQueueForRepair(projectDir, queueBefore);
+  try {
+    const before = await compareRepairSection(projectDir, promptId, request.sectionId, repairId, "before");
+    updateSectionRepair(projectDir, repairId, { before });
+    const dimension = request.dimension === "" ? "composition" : request.dimension;
+    const turn: CompFixTurn = {
+      text: [
+        "Comp compare failed.",
+        `Repair only section ${request.sectionId}. Leave passing sections unchanged.`,
+        `Failing dimensions: ${dimension}.`,
+        `Owner correction: ${request.note}`,
+      ].join("\n"),
+      faults: [
+        {
+          view: "desktop",
+          area: request.sectionId,
+          fault: request.note,
+          expected: "The built section matches the locked blueprint.",
+          fix: request.note,
+          blocking: true,
+          dimension: asRepairDimension(dimension),
+          sectionId: request.sectionId,
+        },
+      ],
+      compPaths: [],
+      composites: [],
+      round: 1,
+      sectionId: request.sectionId,
+      dimensions: [asRepairDimension(dimension)],
+    };
+    await spawnCompFix(projectDir, spawnFn, promptId, turn);
+    await settleRepairSpawn(projectDir, repairId, priorPause);
+    const after = await compareRepairSection(projectDir, promptId, request.sectionId, repairId, "after");
+    const record = readBuildRevision(projectDir);
+    writeBuildRevision(projectDir, {
+      ...record,
+      built: record.built === "" ? approvedRevisionDigest(projectDir) : record.built,
+      outputDigest: outputDigest(projectDir),
+    });
+    await settleRepairSpawn(projectDir, repairId, priorPause);
+    return updateSectionRepair(projectDir, repairId, { status: "repaired", after, reason: "" });
+  } catch (error: unknown) {
+    const reason = error instanceof Error && error.message.trim() !== "" ? error.message.trim() : "The repair did not finish.";
+    try {
+      restoreRepairSnapshot(projectDir, { ...request, promptId });
+    } catch {
+      // The failed repair still reports even if restore misses a file.
+    }
+    await restoreQueueAfterRepair(projectDir, priorPause);
+    restoreRepairRunFile(projectDir, repairId);
+    return updateSectionRepair(projectDir, repairId, { status: "failed", reason });
+  }
+}
+
+async function compareRepairSection(
+  projectDir: string,
+  promptId: string,
+  sectionId: string,
+  repairId: string,
+  phase: "before" | "after",
+): Promise<SectionRepairEvidence> {
+  const injected = compGateDepsFor(projectDir);
+  const { rerun: _rerun, ...rest } = injected;
+  const desktopSrc = `qa/compare/${promptId}/${sectionId}-desktop-shot.png`;
+  const mobileSrc = `qa/compare/${promptId}/${sectionId}-mobile-shot.png`;
+  removeRepairShot(projectDir, desktopSrc);
+  removeRepairShot(projectDir, mobileSrc);
+  const result = await runCompGate(projectDir, promptId, { route: "/", sectionId }, rest);
+  if (result.status === "skipped") {
+    throw new Error(result.reason.trim() === "" ? "The compare did not run." : result.reason);
+  }
+  if (result.status === "paused" && result.reason !== "The built page does not match the approved sketch.") {
+    throw new Error(result.reason.trim() === "" ? "The compare could not finish." : result.reason);
+  }
+  const report = readBlueprintCompareReport(projectDir, promptId);
+  const desktopShot = copyRepairShot(projectDir, desktopSrc, repairId, `${phase}-desktop.png`);
+  const mobileShot = copyRepairShot(projectDir, mobileSrc, repairId, `${phase}-mobile.png`);
+  if (desktopShot === "" || mobileShot === "") {
+    throw new Error("The compare did not capture desktop and phone pictures.");
+  }
+  return {
+    desktopShot,
+    mobileShot,
+    dimensions: report?.dimensions ?? {},
+    outputDigest: outputDigest(projectDir),
+  };
+}
+
+function removeRepairShot(projectDir: string, srcRel: string): void {
+  const src = path.join(projectDir, srcRel);
+  if (existsSync(src)) rmSync(src);
+}
+
+function copyRepairShot(projectDir: string, srcRel: string, repairId: string, name: string): string {
+  const src = path.join(projectDir, srcRel);
+  if (!existsSync(src)) return "";
+  const destRel = `qa/compare/repairs/${repairId}/${name}`;
+  const dest = path.join(projectDir, destRel);
+  mkdirSync(path.dirname(dest), { recursive: true });
+  copyFileSync(src, dest);
+  return destRel;
+}
+
+function snapshotRepairState(projectDir: string, repairId: string, promptId: string): void {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", repairId);
+  mkdirSync(root, { recursive: true });
+  if (siteOutputReady(projectDir)) {
+    const resolved = resolveSiteOutputDir(projectDir);
+    const dest = path.join(root, "output");
+    rmSync(dest, { recursive: true, force: true });
+    cpSync(resolved.abs, dest, { recursive: true });
+    writeFileSync(path.join(root, "output-dir.txt"), `${resolved.rel}\n`, "utf8");
+  }
+  const report = path.join(projectDir, ".hitchhiker", "qa", `blueprint-compare-${promptId}.json`);
+  if (existsSync(report)) copyFileSync(report, path.join(root, `blueprint-compare-${promptId}.json`));
+  const compareDir = path.join(projectDir, "qa", "compare", promptId);
+  if (existsSync(compareDir)) {
+    const dest = path.join(root, "compare");
+    rmSync(dest, { recursive: true, force: true });
+    cpSync(compareDir, dest, { recursive: true });
+  }
+  const revision = path.join(projectDir, ".hitchhiker", "build-revision.json");
+  if (existsSync(revision)) copyFileSync(revision, path.join(root, "build-revision.json"));
+  const queue = path.join(projectDir, ".hitchhiker", "queue.json");
+  if (existsSync(queue)) copyFileSync(queue, path.join(root, "queue.json"));
+  else writeFileSync(path.join(root, "queue-absent"), "1\n", "utf8");
+  const run = runPath(projectDir);
+  if (existsSync(run)) copyFileSync(run, path.join(root, "build-run.json"));
+  else writeFileSync(path.join(root, "run-absent"), "1\n", "utf8");
+}
+
+function restoreRepairSnapshot(projectDir: string, request: SectionRepairRequest): void {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", request.id);
+  const output = path.join(root, "output");
+  if (existsSync(output)) {
+    let rel = "dist";
+    try {
+      rel = readFileSync(path.join(root, "output-dir.txt"), "utf8").trim() || rel;
+    } catch {
+      rel = resolveSiteOutputDir(projectDir).rel;
+    }
+    const dest = path.join(projectDir, rel);
+    rmSync(dest, { recursive: true, force: true });
+    mkdirSync(dest, { recursive: true });
+    cpSync(output, dest, { recursive: true });
+  }
+  const promptId = request.promptId ?? "";
+  if (promptId !== "") {
+    const report = path.join(root, `blueprint-compare-${promptId}.json`);
+    if (existsSync(report)) {
+      mkdirSync(path.join(projectDir, ".hitchhiker", "qa"), { recursive: true });
+      copyFileSync(report, path.join(projectDir, ".hitchhiker", "qa", `blueprint-compare-${promptId}.json`));
+    }
+    const compare = path.join(root, "compare");
+    if (existsSync(compare)) {
+      const dest = path.join(projectDir, "qa", "compare", promptId);
+      rmSync(dest, { recursive: true, force: true });
+      mkdirSync(path.dirname(dest), { recursive: true });
+      cpSync(compare, dest, { recursive: true });
+    }
+  }
+  const revision = path.join(root, "build-revision.json");
+  if (existsSync(revision)) copyFileSync(revision, path.join(projectDir, ".hitchhiker", "build-revision.json"));
+  restoreRepairQueueFile(projectDir, request.id);
+  restoreRepairRunFile(projectDir, request.id);
+}
+
+function restoreRepairRunFile(projectDir: string, repairId: string): void {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", repairId);
+  const live = runPath(projectDir);
+  const snap = path.join(root, "build-run.json");
+  if (existsSync(snap)) {
+    mkdirSync(path.dirname(live), { recursive: true });
+    copyFileSync(snap, live);
+    return;
+  }
+  if (existsSync(path.join(root, "run-absent")) && existsSync(live)) rmSync(live);
+}
+
+async function settleRepairSpawn(
+  projectDir: string,
+  repairId: string,
+  priorPause: QueuePause | null,
+): Promise<void> {
+  restoreRepairRunFile(projectDir, repairId);
+  restoreRepairQueueFile(projectDir, repairId);
+  await restoreQueueAfterRepair(projectDir, priorPause);
+}
+
+function restoreRepairQueueFile(projectDir: string, repairId: string): void {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", repairId);
+  const live = path.join(projectDir, ".hitchhiker", "queue.json");
+  const snap = path.join(root, "queue.json");
+  if (existsSync(snap)) {
+    mkdirSync(path.dirname(live), { recursive: true });
+    copyFileSync(snap, live);
+    return;
+  }
+  if (existsSync(path.join(root, "queue-absent")) && existsSync(live)) rmSync(live);
+}
+
+async function holdQueueForRepair(projectDir: string, queueBefore: QueueFile | null): Promise<void> {
+  if (queueBefore === null || queueBefore.pause !== undefined) return;
+  await saveQueue(projectDir, {
+    items: queueBefore.items.map((item) => (item.status === "running" ? { ...item, status: "paused" as const } : { ...item })),
+    pause: { at: new Date().toISOString(), after: lastFinishedPrompt(queueBefore.items), reason: "section-repair" },
+  });
+}
+
+async function restoreQueueAfterRepair(
+  projectDir: string,
+  priorPause: QueuePause | null,
+): Promise<void> {
+  const current = await loadQueue(projectDir);
+  if (current === null) return;
+  if (priorPause !== null) {
+    await saveQueue(projectDir, { items: current.items, pause: priorPause });
+    return;
+  }
+  await saveQueue(projectDir, {
+    items: current.items.map((item) => (item.status === "running" ? { ...item, status: "paused" as const } : { ...item })),
+    pause: {
+      at: new Date().toISOString(),
+      after: lastFinishedPrompt(current.items),
+      reason: "section-repair",
+    },
+  });
+}
+
+async function restoreRepairQueue(projectDir: string, request: SectionRepairRequest): Promise<void> {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", request.id);
+  if (existsSync(path.join(root, "queue.json")) || existsSync(path.join(root, "queue-absent"))) {
+    restoreRepairQueueFile(projectDir, request.id);
+    return;
+  }
+  await restoreQueueAfterRepair(projectDir, request.priorPause === undefined ? null : request.priorPause);
+}
+
+function promptIdForSection(projectDir: string, sectionId: string): string {
+  const dir = path.join(projectDir, ".hitchhiker", "prompts");
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).filter((name) => /^\d{3}\.md$/.test(name)).sort();
+  } catch {
+    return "";
+  }
+  const needle = `reference/scenes/${sectionId}/`;
+  for (const name of names) {
+    const text = readFileSync(path.join(dir, name), "utf8");
+    if (text.includes(needle) && !/Build the scroll transition/.test(text)) {
+      return name.slice(0, 3);
+    }
+  }
+  return "";
+}
+
+function asRepairDimension(value: string): NonNullable<CompFixTurn["dimensions"]>[number] {
+  const allowed = ["composition", "spacing", "typography", "lighting", "color", "motion", "responsiveness"] as const;
+  return (allowed as readonly string[]).includes(value) ? (value as (typeof allowed)[number]) : "composition";
 }
 
 /** Leave the prompt paused with an interrupted run, so a dead-child adopt cannot pass it. */

@@ -11,6 +11,7 @@ This file does not publish. Do not npm publish. Do not git push. Creating the `v
 
 ### Added
 
+- Spec 032 makes **Repair this section** run one targeted Grok CLI fix for the named section and dimension, keep every repair request, compare that section at desktop and phone widths, and let the owner accept or revert. Confirming a taste rule re-locks `DESIGN.md` when the lock already matched, so the Blueprint Desk stays visible. Paid per-call xAI APIs stay opt-in.
 - Spec 027 records the approved design revision separately from the exported, queued, built, and verified site. Export alone offers Build. After an edit, only the affected tasks rebuild, the last successful site stays on `/site-preview/` with an older-revision label, and Build my website, Start build, Rebuild, and `hh build --resume` share one path. The desk opens a live preview in a new tab. Paid per-call xAI APIs stay opt-in.
 
 ### Fixed
