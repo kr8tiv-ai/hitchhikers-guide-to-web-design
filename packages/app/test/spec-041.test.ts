@@ -204,7 +204,11 @@ test("a built site shows the preview actions and Publish site leads to a host co
     writeFileSync(path.join(dir, "dist", "index.html"), "<!doctype html><title>Site</title><h1>Farmland</h1>\n", "utf8");
     const home = await raw(handle.port, "GET", "/");
     assert.match(home.body, /data-live-preview|data-built-site/);
+    assert.match(home.body, /data-live-preview-panel/);
+    assert.match(home.body, /data-preview-select/);
+    assert.match(home.body, /preview-edit\.js/);
     assert.match(home.body, /Edit this site/);
+    assert.doesNotMatch(home.body, /<a\b[^>]*data-edit-site/);
     assert.match(home.body, /Change a section/);
     assert.match(home.body, /Publish site/);
     const approve = await raw(handle.port, "GET", "/approve");

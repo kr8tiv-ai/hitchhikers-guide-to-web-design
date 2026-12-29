@@ -4264,7 +4264,7 @@ function buildSession(
     ...(savedFiles.length > 0 ? { attach: chipsFromSaved(savedFiles) } : {}),
     ...(lead !== "" ? { lead } : {}),
     ...(help !== "" ? { help } : {}),
-    ...(briefDesk !== null
+    ...(briefDesk !== null && !(done && projectDir !== "" && !chatSiteBuilt(projectDir))
       ? { brief: { status: briefDesk.status, buildStarted: briefDesk.buildStarted, planApproved: briefDesk.planApproved } }
       : {}),
     ...(done && questions.some((item) => item.id === "Q-01")

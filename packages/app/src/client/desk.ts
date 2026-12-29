@@ -4596,6 +4596,10 @@ export function mountDesk(env: DeskEnv): () => void {
   }
 
   function maybeDraftBrief(): void {
+    if (env.document.querySelector("[data-built-site]") !== null) {
+      stopBriefProgress();
+      return;
+    }
     if (view?.briefStatus === "pending" || view?.briefStatus === "approved") {
       stopBriefProgress();
       return;
@@ -4625,6 +4629,7 @@ export function mountDesk(env: DeskEnv): () => void {
       if (view.choices !== null && (view.question === null || view.choices.forId !== view.question.id)) {
         view = { ...view, choices: null };
       }
+      const builtSite = env.document.querySelector("[data-built-site]") !== null;
       const state: CardState = {
         question: view.question,
         draft,
@@ -4651,19 +4656,21 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(draftNote !== null && draftNote !== "" ? { draftNote, draftFade } : {}),
         ...(view.lead !== "" ? { lead: view.lead } : {}),
         ...(view.help !== "" ? { help: view.help } : {}),
-        ...(view.briefStatus === "idle" ||
-        view.briefStatus === "drafting" ||
-        view.briefStatus === "pending" ||
-        view.briefStatus === "approved" ||
-        view.briefStatus === "revising"
+        ...(!builtSite &&
+        (view.flowHtml === undefined || view.flowHtml === "") &&
+        (view.briefStatus === "idle" ||
+          view.briefStatus === "drafting" ||
+          view.briefStatus === "pending" ||
+          view.briefStatus === "approved" ||
+          view.briefStatus === "revising")
           ? { brief: { status: view.briefStatus } }
           : {}),
         ...(view.fontSamples !== undefined ? { fontSamples: view.fontSamples } : {}),
         ...(view.summary !== undefined && view.summary !== "" ? { summary: view.summary } : {}),
         ...(view.summaryLines !== undefined && view.summaryLines.length > 0 ? { summaryLines: view.summaryLines } : {}),
-        ...(view.flowHtml !== undefined && view.flowHtml !== ""
+        ...(!builtSite && view.flowHtml !== undefined && view.flowHtml !== ""
           ? {}
-          : view.interviewNext !== undefined && view.interviewNext !== ""
+          : !builtSite && view.interviewNext !== undefined && view.interviewNext !== ""
             ? { nextAction: view.interviewNext }
             : {}),
         ...(view.reviewNote !== undefined && view.reviewNote !== "" ? { reviewNote: view.reviewNote } : {}),

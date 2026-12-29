@@ -136,18 +136,42 @@ export function renderSettingsMenu(token: string): string {
 
 export function renderBuiltSiteActions(previewHref: string): string {
   const preview = escapeHtml(previewHref);
-  return `<section class="hh-built" data-built-site>
+  return `<section class="hh-built hh-live-preview" data-built-site data-live-preview-panel>
       <div class="hh-built__bar">
         <span class="hh-built__dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="hh-built__url">Site preview</span>
         <span class="hh-built__views"><a class="hh-btn hh-btn--secondary" href="${preview}">Desktop</a><a class="hh-btn hh-btn--secondary" href="${preview}">Phone</a></span>
       </div>
-      <iframe class="hh-built__frame" data-live-preview title="Live website preview" src="${preview}"></iframe>
+      <div class="hh-live-preview__stage hh-built__stage">
+        <iframe class="hh-built__frame hh-live-preview__frame" data-live-preview title="Live website preview" src="${preview}"></iframe>
+        <aside class="hh-live-preview__panel" data-preview-edit-panel hidden>
+          <p data-preview-edit-state>Select an element in the preview.</p>
+          <p><strong data-preview-target-label></strong></p>
+          <p data-preview-target-selector></p>
+          <p data-preview-target-snippet></p>
+          <div class="hh-live-preview__compare" data-preview-compare hidden>
+            <p>Before: <span data-preview-before></span></p>
+            <p>After: <span data-preview-after></span></p>
+          </div>
+          <label>What should change here?
+            <textarea data-preview-instruction rows="3" maxlength="2000"></textarea>
+          </label>
+          <p class="hh-live-preview__actions">
+            <button type="button" class="hh-btn hh-btn--primary" data-preview-apply>Apply change</button>
+            <button type="button" class="hh-btn hh-btn--secondary" data-preview-cancel>Cancel</button>
+            <button type="button" class="hh-btn hh-btn--primary" data-preview-accept hidden>Accept</button>
+            <button type="button" class="hh-btn hh-btn--secondary" data-preview-revert hidden>Revert</button>
+            <button type="button" class="hh-btn hh-btn--secondary" data-preview-retry hidden>Retry</button>
+          </p>
+          <p data-preview-edit-error hidden></p>
+        </aside>
+      </div>
       <div class="hh-built__actions">
-        <a class="hh-btn hh-btn--secondary" href="${preview}" data-edit-site>Edit this site</a>
+        <button type="button" class="hh-btn hh-btn--secondary" data-preview-select data-edit-site aria-pressed="false">Edit this site</button>
         <a class="hh-btn hh-btn--secondary" href="/sections" data-change-section>Change a section</a>
         <a class="hh-btn hh-btn--primary" href="/approve?publish=confirm" data-publish-site>Publish site</a>
       </div>
+      <script type="module" src="/client/preview-edit.js"></script>
     </section>`;
 }
 
