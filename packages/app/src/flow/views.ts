@@ -159,6 +159,7 @@ export function renderLogoView(
 </section>`;
   }
   const pending = logo.options.some((option) => option.status === "loading");
+  const failed = logo.imagineError !== "" || logo.options.some((option) => option.status === "failed");
   const cards = logo.options
     .map((option) => {
       const picked = logo.pickedId === option.id;
@@ -167,7 +168,9 @@ export function renderLogoView(
           ? `<img class="hh-logo__saved" src="/logo-idea/${escapeHtml(pathName(option.imageRel))}" alt="${escapeHtml(option.title)}" />`
           : option.svg !== ""
             ? `<div class="hh-logo__art">${option.svg}</div>`
-            : `<p class="hh-loading">Drawing this logo with Grok Imagine.</p>`;
+            : option.status === "failed"
+              ? `<p class="hh-error">This logo did not draw.</p>`
+              : `<p class="hh-loading">Drawing this logo with Grok Imagine.</p>`;
       return `<article class="hh-logo${picked ? " is-picked" : ""}" data-status="${escapeHtml(option.status)}">
   ${art}
   <h2>${escapeHtml(option.title)}</h2>
@@ -184,6 +187,7 @@ export function renderLogoView(
   ${pending ? `<p class="hh-loading" data-imagine-loading>Drawing the logo ideas with Grok Imagine.</p>` : ""}
   ${notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
   ${error}
+  ${failed && !pending ? flowButton("logo", "retry", "Retry", "hh-btn hh-btn--primary") : ""}
   <div class="hh-logos">${cards}</div>
   <form method="post" action="/flow/logo" class="hh-flow-form">
     <input type="hidden" name="csrf" value="{{csrf}}" />
@@ -313,13 +317,16 @@ export function renderSectionView(
 </section>`;
   }
   const pending = state.options.some((option) => option.status === "loading");
+  const failed = state.imagineError !== "" || state.options.some((option) => option.status === "failed");
   const options = state.options
     .map((option) => {
       const picked = state.picks.some((pick) => pick.optionId === option.id);
       const picture =
         option.status === "ready"
           ? `<img src="/section-design/${escapeHtml(pathName(option.imageRel))}" alt="${escapeHtml(option.title)}" />`
-          : `<p class="hh-loading">Drawing this design with Grok Imagine.</p>`;
+          : option.status === "failed"
+            ? `<p class="hh-error">This design did not draw.</p>`
+            : `<p class="hh-loading">Drawing this design with Grok Imagine.</p>`;
       return `<article class="hh-design${picked ? " is-picked" : ""}" data-status="${escapeHtml(option.status)}">
   ${picture}
   <h2>${escapeHtml(option.title)}</h2>
@@ -343,6 +350,7 @@ export function renderSectionView(
   <p>Each one uses your logo, your taste and your photos. Pick one, or ask for changes.</p>
   ${pending ? `<p class="hh-loading" data-imagine-loading>Drawing these designs with Grok Imagine.</p>` : ""}
   ${error}
+  ${failed && !pending ? flowButton("sections", "retry", "Retry", "hh-btn hh-btn--primary") : ""}
   <p class="hh-edit-hint">${escapeHtml(clickToEditHint())}</p>
   <div class="hh-designs">${options}</div>
   <form method="post" action="/flow/sections" class="hh-flow-form">

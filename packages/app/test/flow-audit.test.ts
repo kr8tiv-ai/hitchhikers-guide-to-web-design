@@ -104,6 +104,63 @@ test("logo upload and refine use the owner's file and words", async () => {
   }
 });
 
+test("a failed logo or section draw offers Retry and draws again", async () => {
+  const dir = projectWithBrief();
+  let handle: ServerHandle | undefined;
+  let failDraw = true;
+  try {
+    approveThroughTaste(dir);
+    setFlowImagineProvider(dir, {
+      async generateImage(req) {
+        if (failDraw) throw new Error("Grok Imagine could not draw this step.");
+        return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
+      },
+    });
+    handle = await startServer({ projectDir: dir, open: false });
+    await get(handle.port, "/logo-ideas");
+    await awaitFlowImagine(dir);
+    const failedLogo = await get(handle.port, "/logo-ideas");
+    assert.match(failedLogo.body, /Grok Imagine could not draw this step/);
+    assert.match(failedLogo.body, /This logo did not draw/);
+    assert.match(failedLogo.body, />Retry</);
+    assert.equal(failedLogo.body.includes("Drawing this logo with Grok Imagine."), false);
+    const token = tokenFrom(failedLogo.body);
+    failDraw = false;
+    const retriedLogo = await post(handle.port, "/flow/logo", token, "retry");
+    assert.equal(retriedLogo.status, 303);
+    await get(handle.port, "/logo-ideas");
+    await awaitFlowImagine(dir);
+    const readyLogo = await get(handle.port, "/logo-ideas");
+    assert.match(readyLogo.body, /\/logo-idea\/logo-1-1\.png/);
+    assert.equal(readyLogo.body.includes("This logo did not draw."), false);
+
+    approveThroughBrand(dir);
+    failDraw = true;
+    await get(handle.port, "/sections");
+    const choice = await get(handle.port, "/sections");
+    const sectionToken = tokenFrom(choice.body);
+    await post(handle.port, "/flow/sections", sectionToken, "design");
+    await get(handle.port, "/sections");
+    await awaitFlowImagine(dir);
+    const failedSection = await get(handle.port, "/sections");
+    assert.match(failedSection.body, /This design did not draw/);
+    assert.match(failedSection.body, />Retry</);
+    assert.equal(failedSection.body.includes("Drawing this design with Grok Imagine."), false);
+    failDraw = false;
+    const retriedSection = await post(handle.port, "/flow/sections", sectionToken, "retry");
+    assert.equal(retriedSection.status, 303);
+    await get(handle.port, "/sections");
+    await awaitFlowImagine(dir);
+    const readySection = await get(handle.port, "/sections");
+    assert.match(readySection.body, /\/section-design\//);
+    assert.equal(readySection.body.includes("This design did not draw."), false);
+  } finally {
+    setFlowImagineProvider(dir, null);
+    if (handle !== undefined) await handle.close();
+    removeTempDir(dir);
+  }
+});
+
 test("rejected gallery sites stay out of References and loved sites accumulate", () => {
   const dir = projectWithBrief();
   try {
@@ -133,6 +190,8 @@ test("a bakery gets bakery sections and a locked sections page links back", asyn
   assert.equal(/land|seller/i.test(text), false);
   assert.equal(seeded.some((section) => section.title === "Menu"), true);
   assert.equal(seeded.some((section) => section.title === "About"), true);
+  assert.equal(seeded.some((section) => section.id === "listings"), false);
+  assert.equal(seeded.some((section) => section.id === "accounts"), false);
   const dir = projectWithBrief();
   let handle: ServerHandle | undefined;
   try {

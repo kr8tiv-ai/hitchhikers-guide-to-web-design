@@ -4,11 +4,10 @@
  */
 
 import {
-  readLogoIdeas,
+  logoIdeasFailed,
+  retryLogoImagine,
   sampleFontPairings,
   savedLogoFile,
-  writeLogoIdeas,
-  type LogoState,
 } from "@hitchhiker/engine";
 
 export interface FontPairingChoice {
@@ -18,21 +17,7 @@ export interface FontPairingChoice {
   sample: string;
 }
 
-export function logoIdeasFailed(state: LogoState): boolean {
-  return state.imagineError !== "" || state.options.some((option) => option.status === "failed");
-}
-
-/**
- * Put failed logo ideas back to loading with the same prompts.
- * flow-desk can call this, then schedule Imagine again.
- */
-export function retryLogoImagine(projectDir: string): LogoState {
-  const current = readLogoIdeas(projectDir);
-  const options = current.options.map((option) =>
-    option.status === "failed" ? { ...option, status: "loading" as const } : option,
-  );
-  return writeLogoIdeas(projectDir, { ...current, options, imagineError: "" });
-}
+export { logoIdeasFailed, retryLogoImagine };
 
 export function savedBrandLogo(projectDir: string): string | null {
   return savedLogoFile(projectDir);

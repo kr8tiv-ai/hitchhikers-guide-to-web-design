@@ -45,6 +45,8 @@ import {
   recordTailoredReaction,
   rememberTransition,
   rememberTransitionNote,
+  retryLogoImagine,
+  retrySectionImagine,
   sampleFontPairings,
   transitionClipRel,
   scheduleGalleryMatch,
@@ -344,6 +346,9 @@ function applyLogo(projectDir: string, form: FormBody): string {
     showMoreLogoIdeas(projectDir, brief);
     scheduleFlowImagine(projectDir);
     applyFlowChoice(projectDir, "logo-more", "Three more logo ideas.");
+  } else if (form.action === "retry") {
+    retryLogoImagine(projectDir);
+    scheduleFlowImagine(projectDir);
   } else if (form.action === "font") {
     saveFontPairing(projectDir, form.value);
   } else if (form.action === "refine") {
@@ -403,6 +408,9 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     moreSectionOptions(projectDir, name, designContext(projectDir, name));
     scheduleFlowImagine(projectDir);
     applyFlowChoice(projectDir, "section-more", "Four more designs.");
+  } else if (form.action === "retry") {
+    retrySectionImagine(projectDir);
+    scheduleFlowImagine(projectDir);
   } else if (form.action === "change" || form.action === "edit") {
     if (form.note.trim() === "") throw new Error("Write what should change before editing the design.");
     askSectionChange(projectDir, form.note, designContext(projectDir, name), form.action === "edit" ? form.value : "");
