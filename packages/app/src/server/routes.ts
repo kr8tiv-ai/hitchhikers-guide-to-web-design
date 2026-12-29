@@ -1439,13 +1439,13 @@ async function deskDrawCall(
   };
 }
 
-function sendSitePreview(
+async function sendSitePreview(
   req: IncomingMessage,
   res: ServerResponse,
   projectDir: string,
   pathname: string,
   rawUrl: string,
-): void {
+): Promise<void> {
   const rawPath = (rawUrl.split("?")[0] ?? pathname).toLowerCase();
   if (rawPath.includes("..") || rawPath.includes("%2e%2e") || pathname.includes("..")) {
     sendBytes(req, res, 403, "text/plain; charset=utf-8", Buffer.from("That preview path is not allowed.\n"));
@@ -1453,7 +1453,8 @@ function sendSitePreview(
   }
   const rel = pathname === "/site-preview" ? "index.html" : pathname.slice("/site-preview/".length);
   if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed) {
-    finishBuiltSite(projectDir);
+    if (rel === "index.html" || rel === "") await finishBuiltSiteWithFilm(projectDir);
+    else finishBuiltSite(projectDir);
   }
   const file = sitePreviewFile(projectDir, rel);
   if (file === null) {
@@ -2683,7 +2684,7 @@ async function handleApproveForm(
     if (action === "connect-backend") {
       try {
         writeBackendConnection(projectDir, backendUrl, backendKey);
-        if (siteOutputReady(projectDir)) finishBuiltSite(projectDir);
+        if (siteOutputReady(projectDir)) await finishBuiltSiteWithFilm(projectDir);
         await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "The database and sign-in service are connected."), projectDir, token, false);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message.trim() : "The service did not connect.";
@@ -4003,7 +4004,7 @@ async function handleGet(
     return;
   }
   if (pathname === "/site-preview" || pathname.startsWith("/site-preview/")) {
-    sendSitePreview(req, res, projectDir, pathname, rawUrl);
+    await sendSitePreview(req, res, projectDir, pathname, rawUrl);
     return;
   }
   if (pathname === "/guided-sample/preview" || pathname.startsWith("/guided-sample/preview/")) {
@@ -4321,7 +4322,8 @@ function buildSession(
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
   const siteReady = projectDir !== "" && siteOutputReady(projectDir);
-  const flowPanel = done && !siteReady && projectDir !== "" ? chatFlowPanel(projectDir) : null;
+  const rebuildNeeded = projectDir !== "" && siteNeedsRebuild(projectDir).needed;
+  const flowPanel = done && (!siteReady || rebuildNeeded) && projectDir !== "" ? chatFlowPanel(projectDir) : null;
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)

@@ -107,17 +107,36 @@ async function assertChrome(page: Page): Promise<void> {
     };
   });
   expect(styles.font.toLowerCase()).toMatch(/inter|segoe ui|sans-serif/);
-  expect(styles.font.toLowerCase()).not.toMatch(/literata|serif/);
+  expect(styles.font.toLowerCase()).not.toMatch(/literata|(^|,\s*)serif\b/);
   expect(styles.background).not.toMatch(/243,\s*235,\s*221/);
   expect(styles.color).not.toMatch(/142,\s*47,\s*26/);
 }
 
 function startDesk(cwd: string): ChildProcess {
-  return spawn(process.execPath, ["--experimental-strip-types", path.join(repo, "packages/app/src/server/server.ts")], {
-    cwd,
-    env: { ...process.env, HH_GROK_CONNECTION_FIXTURE: "connected" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const serverFile = path.resolve(here, "../src/server/server.ts");
+  return spawn(
+    process.execPath,
+    [
+      "--experimental-strip-types",
+      "--input-type=module",
+      "-e",
+      `
+        const loaded = await import(process.env.HH_E2E_SERVER);
+        const handle = await loaded.startServer({ projectDir: process.env.HH_E2E_PROJECT, open: false });
+        process.stdout.write(handle.url + "\\n");
+      `,
+    ],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        HH_E2E_PROJECT: cwd,
+        HH_E2E_SERVER: pathToFileURL(serverFile).href,
+        HH_GROK_CONNECTION_FIXTURE: "connected",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
 }
 
 function startProjectDesk(projectDir: string): ChildProcess {
