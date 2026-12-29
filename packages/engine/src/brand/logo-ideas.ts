@@ -1,7 +1,7 @@
 /**
  * Logo ideas when the owner has no logo.
- * Offline runs write local SVG options. Live runs may call Imagine through
- * the caller's generator. The paid API stays off unless the caller opted in.
+ * The desk draws each idea with Grok Imagine. This module stores the prompts,
+ * the returned pictures, and the saved brand-kit file.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,12 +10,22 @@ import path from "node:path";
 export const LOGO_IDEAS_REL = ".hitchhiker/logo-ideas.json";
 export const LOGO_KIT_REL = ".hitchhiker/brand/logo.svg";
 
+export interface LogoBrief {
+  brandName: string;
+  business: string;
+  taste: string;
+  colors: string;
+}
+
 export interface LogoOption {
   id: string;
   letter: string;
   title: string;
   caption: string;
   svg: string;
+  prompt: string;
+  imageRel: string;
+  status: "loading" | "ready" | "failed";
 }
 
 export interface LogoState {
@@ -26,6 +36,7 @@ export interface LogoState {
   refineNote: string;
   generation: number;
   saved: boolean;
+  imagineError: string;
 }
 
 export function emptyLogo(): LogoState {
@@ -37,6 +48,7 @@ export function emptyLogo(): LogoState {
     refineNote: "",
     generation: 0,
     saved: false,
+    imagineError: "",
   };
 }
 
@@ -86,6 +98,9 @@ export function useUploadedLogo(projectDir: string, fileName: string, bytes?: Bu
         title: "Uploaded logo",
         caption: "Saved",
         svg: ext === "svg" ? bytes.toString("utf8") : "",
+        prompt: "",
+        imageRel: `.hitchhiker/brand/${assetId}`,
+        status: "ready",
       },
     ],
   };
@@ -113,28 +128,40 @@ function logoExtension(fileName: string): string {
   return ["svg", "png", "jpg", "webp"].includes(ext) ? ext : "";
 }
 
-export function makeLogoIdeas(brandName: string, generation = 1, refineNote = ""): LogoOption[] {
-  const name = brandName.trim() === "" ? "Studio" : brandName.trim();
-  const simpler = /\bsimpler|simple|plain\b/i.test(refineNote);
-  const letters = ["A", "B", "C"];
-  const titles = simpler
-    ? ["Wordmark", "Small mark", "Name only"]
-    : ["Wordmark", "Tree mark", "Hill and sun"];
-  const captions = simpler
-    ? ["A plain name with no extra drawing", "One small mark beside the name", "The name set in one weight"]
-    : ["Simple serif name", "A small tree above the name", "Land, hills and a rising sun"];
-  return titles.map((title, index) => ({
-    id: `logo-${generation}-${index + 1}`,
-    letter: letters[index] ?? "A",
-    title: `${letters[index] ?? "A"} · ${title}`,
-    caption: captions[index] ?? title,
-    svg: logoSvg(name, index, simpler, generation),
-  }));
+export function logoBriefFromAnswers(
+  answers: ReadonlyArray<{ id: string; value?: string }>,
+  taste = "",
+): LogoBrief {
+  const value = (id: string): string => answers.find((answer) => answer.id === id)?.value?.trim() ?? "";
+  return {
+    brandName: value("Q-01") || "your site",
+    business: value("Q-02") || value("Q-06") || "this business",
+    taste: taste || value("Q-15") || value("Q-14") || "calm and clear",
+    colors: value("Q-17") || "the colours already chosen",
+  };
 }
 
-export function startLogoIdeas(projectDir: string, brandName: string): LogoState {
-  const options = makeLogoIdeas(brandName, 1);
-  persistOptionFiles(projectDir, options);
+export function makeLogoIdeas(brief: LogoBrief, generation = 1, refineNote = ""): LogoOption[] {
+  const prompts = logoImaginePrompts(brief, refineNote, generation);
+  const letters = ["A", "B", "C"];
+  return prompts.map((prompt, index) => {
+    const letter = letters[index] ?? "A";
+    return {
+      id: `logo-${generation}-${index + 1}`,
+      letter,
+      title: `${letter} · ${logoTitle(brief, generation, index, refineNote)}`,
+      caption: logoCaption(brief, generation, index, refineNote),
+      svg: "",
+      prompt,
+      imageRel: `.hitchhiker/logo-ideas/logo-${generation}-${index + 1}.png`,
+      status: "loading" as const,
+    };
+  });
+}
+
+export function startLogoIdeas(projectDir: string, brief: LogoBrief | string): LogoState {
+  const resolved = typeof brief === "string" ? { brandName: brief, business: brief, taste: "", colors: "" } : brief;
+  const options = makeLogoIdeas(resolved, 1);
   return writeLogoIdeas(projectDir, {
     ...emptyLogo(),
     options,
@@ -142,12 +169,12 @@ export function startLogoIdeas(projectDir: string, brandName: string): LogoState
   });
 }
 
-export function showMoreLogoIdeas(projectDir: string, brandName: string): LogoState {
+export function showMoreLogoIdeas(projectDir: string, brief: LogoBrief | string): LogoState {
+  const resolved = typeof brief === "string" ? { brandName: brief, business: brief, taste: "", colors: "" } : brief;
   const current = readLogoIdeas(projectDir);
   const generation = current.generation + 1;
-  const options = makeLogoIdeas(brandName, generation, current.refineNote);
-  persistOptionFiles(projectDir, options);
-  return writeLogoIdeas(projectDir, { ...current, options, pickedId: null, generation, saved: false });
+  const options = makeLogoIdeas(resolved, generation, current.refineNote);
+  return writeLogoIdeas(projectDir, { ...current, options, pickedId: null, generation, saved: false, imagineError: "" });
 }
 
 export function pickLogo(projectDir: string, id: string): LogoState {
@@ -157,29 +184,68 @@ export function pickLogo(projectDir: string, id: string): LogoState {
   return writeLogoIdeas(projectDir, { ...current, pickedId: id });
 }
 
-export function refineLogo(projectDir: string, brandName: string, note: string): LogoState {
+export function refineLogo(projectDir: string, brief: LogoBrief | string, note: string): LogoState {
+  const resolved = typeof brief === "string" ? { brandName: brief, business: brief, taste: "", colors: "" } : brief;
   const current = readLogoIdeas(projectDir);
   const generation = current.generation + 1;
-  const options = makeLogoIdeas(brandName, generation, note);
-  persistOptionFiles(projectDir, options);
+  const words = note.trim();
+  const options = makeLogoIdeas(resolved, generation, words);
   return writeLogoIdeas(projectDir, {
     ...current,
     options,
-    pickedId: options[0]?.id ?? null,
-    refineNote: note.trim(),
+    pickedId: null,
+    refineNote: words,
     generation,
     saved: false,
+    imagineError: "",
   });
+}
+
+export function recordImagineLogo(projectDir: string, id: string, bytes: Buffer, ext = "png"): LogoState {
+  const current = readLogoIdeas(projectDir);
+  const safeExt = ext === "jpg" || ext === "jpeg" || ext === "webp" || ext === "svg" ? ext : "png";
+  const rel = `.hitchhiker/logo-ideas/${id}.${safeExt === "jpeg" ? "jpg" : safeExt}`;
+  mkdirSync(path.join(projectDir, ".hitchhiker", "logo-ideas"), { recursive: true });
+  writeFileSync(path.join(projectDir, rel), bytes);
+  const options = current.options.map((option) =>
+    option.id === id
+      ? { ...option, imageRel: rel, status: "ready" as const, caption: "Made with Grok Imagine", svg: safeExt === "svg" ? bytes.toString("utf8") : "" }
+      : option,
+  );
+  return writeLogoIdeas(projectDir, { ...current, options, imagineError: "" });
+}
+
+export function failLogoImagine(projectDir: string, message: string): LogoState {
+  const current = readLogoIdeas(projectDir);
+  const options = current.options.map((option) => (option.status === "ready" ? option : { ...option, status: "failed" as const }));
+  return writeLogoIdeas(projectDir, { ...current, options, imagineError: message });
+}
+
+export function logoIdeasPending(state: LogoState): boolean {
+  return state.options.some((option) => option.status === "loading");
 }
 
 export function savePickedLogo(projectDir: string): LogoState {
   const current = readLogoIdeas(projectDir);
   const picked = current.options.find((option) => option.id === current.pickedId);
   if (picked === undefined) return current;
-  mkdirSync(path.join(projectDir, ".hitchhiker", "brand"), { recursive: true });
-  if (picked.svg !== "") {
-    writeFileSync(path.join(projectDir, LOGO_KIT_REL), picked.svg, "utf8");
+  const source = picked.imageRel === "" ? "" : path.join(projectDir, picked.imageRel);
+  if (source === "" || !existsSync(source)) {
+    throw new Error("That logo picture is not ready yet.");
   }
+  const brand = path.join(projectDir, ".hitchhiker", "brand");
+  mkdirSync(brand, { recursive: true });
+  const ext = path.extname(source).slice(1).toLowerCase() || "png";
+  const destName = ext === "svg" ? "logo.svg" : `logo.${ext === "jpeg" ? "jpg" : ext}`;
+  const bytes = readFileSync(source);
+  writeFileSync(path.join(brand, destName), bytes);
+  if (destName === "logo.svg") writeFileSync(path.join(projectDir, LOGO_KIT_REL), bytes);
+  writeFileSync(path.join(brand, "LOGO.txt"), `${destName}\n`, "utf8");
+  writeFileSync(
+    path.join(brand, "logo-asset.json"),
+    `${JSON.stringify({ assetId: destName, file: `.hitchhiker/brand/${destName}` }, null, 2)}\n`,
+    "utf8",
+  );
   return writeLogoIdeas(projectDir, { ...current, saved: true, hasLogo: true });
 }
 
@@ -187,57 +253,46 @@ export function paidApiAllowed(optIn: boolean): boolean {
   return optIn === true;
 }
 
-export function logoImaginePrompts(brandName: string, refineNote = ""): string[] {
-  const name = brandName.trim() === "" ? "the studio" : brandName.trim();
-  const simpler = /\bsimpler|simple|plain\b/i.test(refineNote);
-  if (simpler) {
-    return [
-      `A plain wordmark for ${name}, one weight, no extra drawing, flat, no mockup`,
-      `A small mark beside the name ${name}, one color, flat, no mockup`,
-      `The name ${name} set simply, generous space, flat, no mockup`,
-    ];
-  }
-  return [
-    `A simple serif wordmark for ${name}, calm and spacious, flat, no mockup`,
-    `A small tree mark above the name ${name}, land and quiet, flat, no mockup`,
-    `A hill and rising sun mark for ${name}, land and open sky, flat, no mockup`,
+export function logoImaginePrompts(brief: LogoBrief | string, refineNote = "", generation = 1): string[] {
+  const resolved = typeof brief === "string" ? { brandName: brief, business: brief, taste: "", colors: "" } : brief;
+  const name = resolved.brandName.trim() === "" ? "the studio" : resolved.brandName.trim();
+  const business = resolved.business.trim() === "" ? "this business" : resolved.business.trim();
+  const taste = resolved.taste.trim() === "" ? "calm and clear" : resolved.taste.trim();
+  const colors = resolved.colors.trim() === "" ? "a restrained palette" : resolved.colors.trim();
+  const change = refineNote.trim() === "" ? "" : ` Change requested: ${refineNote.trim()}.`;
+  const concepts = logoConcepts(business, generation);
+  return concepts.map(
+    (concept) =>
+      `Logo for ${name}, a business that does ${business}. ${concept}. Taste: ${taste}. Colours: ${colors}.${change} Flat logo on a plain background, no mockup, no photograph, no extra slogan.`,
+  );
+}
+
+function logoConcepts(business: string, generation: number): string[] {
+  const sets = [
+    ["a wordmark with the business name", "a small emblem drawn from the work itself", "a monogram beside the name"],
+    ["a stacked name with generous space", "one line icon of the main offer", "initials inside a simple shape"],
+    ["a quiet serif name", "a geometric mark and the name", "a badge that names the place or trade"],
   ];
+  const chosen = sets[(Math.max(generation, 1) - 1) % sets.length] ?? sets[0] ?? [];
+  const hint = business.split(/\s+/).slice(0, 6).join(" ");
+  return chosen.map((concept) => `${concept}, referring to ${hint}`);
 }
 
-export function recordImagineLogo(projectDir: string, id: string, svgOrNote: string): LogoState {
-  const current = readLogoIdeas(projectDir);
-  const options = current.options.map((option) => (option.id === id ? { ...option, svg: svgOrNote, caption: "Made with Grok Imagine" } : option));
-  return writeLogoIdeas(projectDir, { ...current, options });
+function logoTitle(brief: LogoBrief, generation: number, index: number, refineNote: string): string {
+  const titles = [
+    ["Wordmark", "Emblem", "Monogram"],
+    ["Stacked name", "Offer icon", "Initials"],
+    ["Serif name", "Geometric mark", "Trade badge"],
+  ];
+  const row = titles[(Math.max(generation, 1) - 1) % titles.length] ?? titles[0] ?? [];
+  const base = row[index] ?? "Logo";
+  return refineNote.trim() === "" ? base : `${base}, revised`;
 }
 
-function persistOptionFiles(projectDir: string, options: readonly LogoOption[]): void {
-  const dir = path.join(projectDir, ".hitchhiker", "logo-ideas");
-  mkdirSync(dir, { recursive: true });
-  for (const option of options) {
-    writeFileSync(path.join(dir, `${option.id}.svg`), option.svg, "utf8");
-  }
-}
-
-function logoSvg(name: string, index: number, simpler: boolean, generation: number): string {
-  const safe = escapeXml(name);
-  const mark =
-    simpler || index === 0
-      ? ""
-      : index === 1
-        ? `<polygon points="160,28 184,78 136,78" fill="#1d7a43"/>`
-        : `<path d="M70 92 Q160 28 250 92" fill="none" stroke="#1d7a43" stroke-width="6"/><circle cx="160" cy="48" r="14" fill="#c4a15a"/>`;
-  const weight = simpler ? 500 : 600;
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="${safe} logo idea ${generation}-${index + 1}">
-  <rect width="320" height="180" fill="#ffffff"/>
-  ${mark}
-  <text x="160" y="${mark === "" ? 100 : 128}" text-anchor="middle" font-family="Georgia, serif" font-size="28" font-weight="${weight}" fill="#17191c">${safe}</text>
-</svg>
-`;
-}
-
-function escapeXml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+function logoCaption(brief: LogoBrief, generation: number, index: number, refineNote: string): string {
+  const business = brief.business.trim() === "" ? "this business" : brief.business.trim();
+  if (refineNote.trim() !== "") return `Redrawn from your words: ${refineNote.trim()}`;
+  return `Idea ${index + 1} for ${business}. Set ${generation}.`;
 }
 
 function parseLogo(value: unknown): LogoState | null {
@@ -250,14 +305,18 @@ function parseLogo(value: unknown): LogoState | null {
     options: record.options.flatMap((item) => {
       if (typeof item !== "object" || item === null) return [];
       const row = item as Record<string, unknown>;
-      if (typeof row.id !== "string" || typeof row.svg !== "string") return [];
+      if (typeof row.id !== "string") return [];
+      const status = row.status === "ready" || row.status === "failed" || row.status === "loading" ? row.status : "loading";
       return [
         {
           id: row.id,
           letter: typeof row.letter === "string" ? row.letter : "A",
           title: typeof row.title === "string" ? row.title : row.id,
           caption: typeof row.caption === "string" ? row.caption : "",
-          svg: row.svg,
+          svg: typeof row.svg === "string" ? row.svg : "",
+          prompt: typeof row.prompt === "string" ? row.prompt : "",
+          imageRel: typeof row.imageRel === "string" ? row.imageRel : "",
+          status,
         },
       ];
     }),
@@ -265,5 +324,6 @@ function parseLogo(value: unknown): LogoState | null {
     refineNote: typeof record.refineNote === "string" ? record.refineNote : "",
     generation: typeof record.generation === "number" ? record.generation : 0,
     saved: record.saved === true,
+    imagineError: typeof record.imagineError === "string" ? record.imagineError : "",
   };
 }

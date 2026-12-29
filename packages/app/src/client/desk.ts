@@ -4618,6 +4618,7 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(view.lead !== "" ? { lead: view.lead } : {}),
         ...(view.help !== "" ? { help: view.help } : {}),
         ...(!builtSite &&
+        (view.flowHtml === undefined || view.flowHtml === "") &&
         (view.briefStatus === "idle" ||
           view.briefStatus === "drafting" ||
           view.briefStatus === "pending" ||

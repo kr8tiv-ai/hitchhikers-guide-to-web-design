@@ -32,12 +32,21 @@ export interface ApprovedSectionInput {
   designHash: string;
   assets: string[];
   title: string;
+  description: string;
+  image: string;
 }
 
 export interface ApprovedTransitionInput {
   from: string;
   to: string;
   transition: string;
+  clip: string;
+}
+
+export interface ApprovedFontInput {
+  display: string;
+  body: string;
+  sample: string;
 }
 
 export interface MediaPlanSlot {
@@ -53,8 +62,10 @@ export interface ApprovedBuildInputs {
   routes: string[];
   audienceRouting: AudienceRouting;
   logo: ApprovedLogoInput;
+  font: ApprovedFontInput;
   sections: ApprovedSectionInput[];
   transitions: ApprovedTransitionInput[];
+  changeNote: string;
   media: MediaPlanSlot;
   capabilities: AccountsSlot;
   constraints: string[];
@@ -78,15 +89,23 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
   const sections = included.flatMap((section) => {
     const pick = flow.picks.find((row) => row.sectionId === section.id);
     if (pick === undefined) return [];
-    const file = path.join(projectDir, ".hitchhiker", "section-design", `${pick.optionId}.svg`);
-    const designHash = existsSync(file) ? hashBytes(readFileSync(file)) : hashText(pick.optionId);
+    const file = designFile(projectDir, pick.optionId);
+    const designHash = file === "" ? hashText(pick.optionId) : hashBytes(readFileSync(file));
+    const image = file === "" ? "" : path.relative(projectDir, file).split(path.sep).join("/");
+    const option = flow.options.find((row) => row.id === pick.optionId);
+    const note = flow.changeNote.trim();
+    const description = [option?.caption || section.purpose, note === "" ? "" : `Change requested: ${note}`]
+      .filter((part) => part !== "")
+      .join(" ");
     return [
       {
         id: section.id,
         designId: pick.optionId,
         designHash,
-        assets: existsSync(file) ? [`.hitchhiker/section-design/${pick.optionId}.svg`] : [],
+        assets: image === "" ? [] : [image],
         title: pick.title || section.title,
+        description,
+        image,
       },
     ];
   });
@@ -95,18 +114,21 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
     if (from === undefined) return [];
     const seam = flow.seams.find((row) => row.from === from.id && row.to === next.id);
     if (seam === undefined) return [];
-    return [{ from: seam.from, to: seam.to, transition: seam.transition }];
+    const clipRel = `.hitchhiker/section-design/transition-${seam.from}-${seam.to}-${seam.transition}.mp4`;
+    return [{ from: seam.from, to: seam.to, transition: seam.transition, clip: existsSync(path.join(projectDir, clipRel)) ? clipRel : "" }];
   });
   return {
     routes,
     audienceRouting: audienceRoutingFromAnswers(facts.answers),
     logo: logoInput(projectDir),
+    font: fontInput(projectDir),
     sections,
     transitions,
     media: readMediaSlot(projectDir),
     capabilities: readAccountsSlot(projectDir),
     constraints: constraintsFrom(brief, facts.answers),
     references: chosenReferences(projectDir, brief),
+    changeNote: flow.changeNote,
   };
 }
 
@@ -142,15 +164,22 @@ export function renderApprovedMarkdown(inputs: ApprovedBuildInputs): string {
     "",
     "## Logo",
     "",
-    inputs.logo.assetId === "" ? "No logo asset yet." : `${inputs.logo.assetId} ${inputs.logo.digest}`,
+    inputs.logo.assetId === "" ? "No logo asset yet." : `${inputs.logo.assetId} ${inputs.logo.digest}${inputs.logo.file === "" ? "" : ` ${inputs.logo.file}`}`,
+    "",
+    "## Font pairing",
+    "",
+    inputs.font.sample === "" ? "No font pairing chosen yet." : inputs.font.sample,
     "",
     "## Sections",
     "",
-    ...inputs.sections.map((section) => `${section.id}: ${section.designId} ${section.designHash}`),
+    ...inputs.sections.map(
+      (section) =>
+        `${section.id}: ${section.designId} ${section.designHash}. ${section.description}${section.image === "" ? "" : ` Image: ${section.image}`}`,
+    ),
     "",
     "## Transitions",
     "",
-    ...inputs.transitions.map((seam) => `${seam.from} to ${seam.to}: ${seam.transition}`),
+    ...inputs.transitions.map((seam) => `${seam.from} to ${seam.to}: ${seam.transition}${seam.clip === "" ? "" : ` Clip: ${seam.clip}`}`),
     "",
     "## Media",
     "",
@@ -280,6 +309,31 @@ function readyForBuildNow(state: ReturnType<typeof readSectionFlow>): boolean {
     const from = active[index];
     return from !== undefined && state.seams.some((seam) => seam.from === from.id && seam.to === next.id);
   });
+}
+
+function designFile(projectDir: string, optionId: string): string {
+  for (const ext of ["png", "jpg", "webp", "svg"]) {
+    const file = path.join(projectDir, ".hitchhiker", "section-design", `${optionId}.${ext}`);
+    if (existsSync(file)) return file;
+  }
+  return "";
+}
+
+function fontInput(projectDir: string): ApprovedFontInput {
+  const file = path.join(projectDir, ".hitchhiker", "brand", "font-pairing.json");
+  if (!existsSync(file)) return { display: "", body: "", sample: "" };
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return { display: "", body: "", sample: "" };
+    const record = parsed as { display?: unknown; body?: unknown; sample?: unknown };
+    return {
+      display: typeof record.display === "string" ? record.display : "",
+      body: typeof record.body === "string" ? record.body : "",
+      sample: typeof record.sample === "string" ? record.sample : "",
+    };
+  } catch {
+    return { display: "", body: "", sample: "" };
+  }
 }
 
 function logoInput(projectDir: string): ApprovedLogoInput {

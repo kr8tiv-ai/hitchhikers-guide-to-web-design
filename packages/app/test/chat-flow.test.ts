@@ -7,7 +7,9 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { deterministicBrief, loadFacts } from "@hitchhiker/engine";
 import { startServer, type ServerHandle } from "../src/server/server.ts";
+import { awaitFlowImagine } from "../src/flow/flow-imagine.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 process.env.HH_CASSETTE = "replay";
@@ -58,6 +60,7 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
       path.join(dir, ".hitchhiker", "interview.json"),
       `${JSON.stringify({ version: 1, answers: ANSWERS, cursor: ANSWERS.length, pushedIds: [] }, null, 2)}\n`,
     );
+    writePendingBrief(dir);
     handle = await startServer({ projectDir: dir, open: false });
     const first = await get(handle.port, "/");
     assert.equal(first.status, 200);
@@ -83,10 +86,13 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
     assert.equal(gallery.body.includes("hh-site__tile"), false);
 
     await post(handle.port, "/flow/gallery", token, "skip");
+    await get(handle.port, "/");
+    await awaitFlowImagine(dir);
     const logo = await get(handle.port, "/");
     assert.match(logo.body, /data-chat-shell/);
     assert.match(logo.body, /three logo ideas/i);
     assert.equal((logo.body.match(/<article class="hh-logo/g) ?? []).length, 3);
+    assert.match(logo.body, /\/logo-idea\/logo-1-1\.png/);
     assert.equal(logo.body.includes("{{csrf}}"), false);
     const logoId = /name="value" value="([^"]+)"/.exec(logo.body)?.[1];
     assert.ok(logoId);
@@ -97,9 +103,12 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
     assert.match(sections.body, /data-chat-shell/);
     assert.match(sections.body, /Which sections should your site have\?/);
     await post(handle.port, "/flow/sections", token, "design");
+    await get(handle.port, "/");
+    await awaitFlowImagine(dir);
     const designs = await get(handle.port, "/");
     assert.match(designs.body, /Section 1 of/);
     assert.equal((designs.body.match(/<article class="hh-design/g) ?? []).length, 4);
+    assert.match(designs.body, /\/section-design\/opening-1-a\.png/);
     assert.match(designs.body, /Click any part of a design to change it/);
     const option = /name="value" value="([^"]+)"/.exec(designs.body)?.[1];
     assert.ok(option);
@@ -108,6 +117,8 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
     assert.match(transition.body, /Gentle fade/);
     await post(handle.port, "/flow/sections", token, "everywhere", "gentle-fade");
     for (let step = 0; step < 12; step += 1) {
+      await get(handle.port, "/");
+      await awaitFlowImagine(dir);
       const page = await get(handle.port, "/");
       if (page.body.includes('data-phase="ready"')) break;
       const next = /name="action" value="pick"[\s\S]*?name="value" value="([^"]+)"/.exec(page.body)?.[1]
@@ -128,6 +139,14 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
     removeTempDir(dir);
   }
 });
+
+function writePendingBrief(dir: string): void {
+  const draft = deterministicBrief(loadFacts(dir), "en");
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "brief-pending.json"),
+    `${JSON.stringify({ status: "pending", draft, buildStarted: false, planApproved: false, error: "", fallback: true }, null, 2)}\n`,
+  );
+}
 
 function tokenFrom(html: string): string {
   const matched = /<meta name="hh-csrf" content="([0-9a-f]{64})"/.exec(html);

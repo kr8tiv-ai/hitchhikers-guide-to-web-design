@@ -5,12 +5,15 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   brandKitFromAnswers,
+  logoImaginePrompts,
   ownerHasLogo,
   paidApiAllowed,
   pickLogo,
+  recordImagineLogo,
   refineLogo,
   sampleFontPairings,
   savePickedLogo,
+  showMoreLogoIdeas,
   startLogoIdeas,
   useUploadedLogo,
 } from "../src/index.ts";
@@ -22,15 +25,25 @@ test("no logo leads to three options and a pick is saved in the branding kit", (
     assert.equal(ownerHasLogo("I do not have a logo."), false);
     const started = startLogoIdeas(dir, "Finca Directa");
     assert.equal(started.options.length, 3);
+    assert.equal(new Set(started.options.map((option) => option.prompt)).size, 3);
+    assert.match(started.options[0]?.prompt ?? "", /Finca Directa/);
+    const picture = Buffer.from("logo-bytes-a");
+    recordImagineLogo(dir, started.options[2]?.id ?? "", picture, "png");
     const picked = pickLogo(dir, started.options[2]?.id ?? "");
     assert.equal(picked.pickedId, started.options[2]?.id);
     const saved = savePickedLogo(dir);
     assert.equal(saved.saved, true);
-    const svg = readFileSync(path.join(dir, ".hitchhiker", "brand", "logo.svg"), "utf8");
-    assert.match(svg, /Finca Directa/);
+    const png = readFileSync(path.join(dir, ".hitchhiker", "brand", "logo.png"));
+    assert.equal(png.equals(picture), true);
     const refined = refineLogo(dir, "Finca Directa", "make it simpler");
     assert.equal(refined.options.length, 3);
-    assert.match(refined.options[0]?.caption ?? "", /plain|small mark|one weight/i);
+    assert.match(refined.options[0]?.prompt ?? "", /make it simpler/);
+    const more = showMoreLogoIdeas(dir, "Finca Directa");
+    assert.notEqual(more.options[0]?.id, refined.options[0]?.id);
+    assert.notDeepEqual(
+      logoImaginePrompts("Finca Directa", "", 1),
+      logoImaginePrompts("Finca Directa", "", 2),
+    );
   } finally {
     removeTempDir(dir);
   }

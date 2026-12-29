@@ -85,6 +85,7 @@ import {
   reviseSiteBrief,
   applyContextCorrection,
   siteOutputReady,
+  readBuildRun,
   PlanCoverageError,
   checkPlanCoverage,
   planCoverageMessage,
@@ -232,6 +233,9 @@ import {
   sendSavedBrandLogo,
   sendPreview,
   sendSectionImage,
+  sendLogoIdea,
+  awaitFlowImagine,
+  flowImaginePending,
 } from "../flow/flow-desk.ts";
 import { renderGuideMap, renderMap } from "../map.ts";
 import { gateStatusLine, readGateReport, renderGateCards, sanitizeGateId } from "../gate-card.ts";
@@ -3512,6 +3516,21 @@ async function handleGet(
     sendSectionImage(res, pathname.slice("/section-design/".length), projectDir);
     return;
   }
+  if (pathname.startsWith("/logo-idea/")) {
+    sendLogoIdea(res, pathname.slice("/logo-idea/".length), projectDir);
+    return;
+  }
+  if (pathname === "/api/flow-imagine") {
+    await awaitFlowImagine(projectDir);
+    const brief = readBriefDesk(projectDir);
+    sendJson(req, res, 200, {
+      pending: flowImaginePending(projectDir),
+      siteReady: siteOutputReady(projectDir),
+      build: readBuildRun(projectDir)?.status ?? "",
+      buildError: brief.error,
+    });
+    return;
+  }
   if (pathname === "/approved-preview" || pathname === "/approved-preview/") {
     sendApprovedPreview(res, projectDir);
     return;
@@ -3801,6 +3820,16 @@ async function handleGet(
   }
   if (pathname === "/client/save-status.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(SAVE_SOURCE)));
+    return;
+  }
+  if (pathname === "/client/flow-imagine.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "flow-imagine.ts"))),
+    );
     return;
   }
   if (pathname === "/client/gallery-match.js") {
@@ -4277,11 +4306,11 @@ function buildSession(
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
   const siteReady = projectDir !== "" && siteOutputReady(projectDir);
-  if (siteReady) {
+  const flowPanel = done && !siteReady && projectDir !== "" ? chatFlowPanel(projectDir) : null;
+  if (siteReady || flowPanel !== null) {
     delete card.brief;
     delete card.nextAction;
   }
-  const flowPanel = done && !siteReady && projectDir !== "" ? chatFlowPanel(projectDir) : null;
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)
@@ -4635,7 +4664,7 @@ function renderDesk(
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
   const built = siteReady ? renderBuiltSiteActions(previewHref) : "";
   const flowHtml = session.flowHtml ?? "";
-  const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), step: 0, part: "" };
+  const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), imagine: flowHtml.includes('data-imagine="pending"') || flowHtml.includes('data-build="running"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
   const motion =
     session.question?.id.startsWith("DP-6.") === true
@@ -4716,7 +4745,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     <script type="module" src="/client/tooltip.js"></script>
     <script type="module" src="/client/desk.js"></script>
     <script type="module" src="/client/grok-connection.js"></script>
-${flowPanel?.gallery === true ? `    <script type="module" src="/client/gallery-match.js"></script>\n` : ""}${motion}${directionScript}  </body>
+${flowPanel?.gallery === true ? `    <script type="module" src="/client/gallery-match.js"></script>\n` : ""}${flowPanel?.imagine === true ? `    <script type="module" src="/client/flow-imagine.js"></script>\n` : ""}${motion}${directionScript}  </body>
 </html>`;
 }
 

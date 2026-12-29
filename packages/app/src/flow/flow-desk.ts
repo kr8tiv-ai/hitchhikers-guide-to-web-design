@@ -3,7 +3,7 @@
  * Each choice writes the brief, the saved flow, and the project files.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -23,6 +23,7 @@ import {
   emptyFlow,
   loadFacts,
   loadGallery,
+  logoBriefFromAnswers,
   moreSectionOptions,
   ownerHasLogo,
   pickLogo,
@@ -31,6 +32,8 @@ import {
   showGalleryMatchNow,
   prepareTailoredGallery,
   readApprovedPreview,
+  readBriefDesk,
+  readBuildRun,
   readFlow,
   readFlowBuildJob,
   readLogoIdeas,
@@ -40,19 +43,25 @@ import {
   readTailored,
   readTaste,
   recordTailoredReaction,
+  rememberTransition,
+  rememberTransitionNote,
+  sampleFontPairings,
+  transitionClipRel,
   scheduleGalleryMatch,
+  videoWanted,
   refineLogo,
   savedLogoFile,
   savePickedLogo,
   showMoreLogoIdeas,
+  siteOutputReady,
   skipTailored,
-  startApprovedFlowBuild,
   startLogoIdeas,
   startSectionChoice,
   startSiteBuild,
   tasteSummary,
   toggleSection,
   useUploadedLogo,
+  writeApprovedBuildInputs,
   writeFlow,
   writeFlowBuildJob,
   writeTaste,
@@ -65,6 +74,8 @@ import {
 import { packagedPackage } from "@hitchhiker/engine";
 import { parseMultipartForm } from "../server/uploads.ts";
 import { galleryPreviewFile } from "./preview-file.ts";
+import { awaitFlowImagine, flowImaginePending, scheduleFlowImagine } from "./flow-imagine.ts";
+import { prepareFlowBuild } from "./flow-build.ts";
 import { renderLocked, renderLogoView, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
 
 const FORM_LIMIT = 8 * 1024 * 1024;
@@ -83,28 +94,38 @@ export function galleryPackEntries(): { entries: GalleryEntry[]; error: string |
   }
 }
 
-export function chatFlowPanel(projectDir: string): { step: number; part: string; html: string; gallery: boolean } {
+export function chatFlowPanel(projectDir: string): { step: number; part: string; html: string; gallery: boolean; imagine: boolean } | null {
+  const brief = readBriefDesk(projectDir);
+  if (brief.status === "idle" || brief.status === "drafting" || brief.status === "revising") return null;
   ensureFlow(projectDir);
   const taste = readTaste(projectDir);
   const gallery = readTailored(projectDir);
   const flow = readFlow(projectDir);
   if (!taste.done) {
-    return { step: 3, part: "Part 3 of 6. Finding your taste", html: openTaste(projectDir, false), gallery: false };
+    return { step: 3, part: "Part 3 of 6. Finding your taste", html: openTaste(projectDir, false), gallery: false, imagine: false };
   }
   if (!gallery.continued && !gallery.skipped) {
-    return { step: 3, part: "Part 3 of 6. Four sites picked for you", html: openTailoredGallery(projectDir), gallery: true };
+    return { step: 3, part: "Part 3 of 6. Four sites picked for you", html: openTailoredGallery(projectDir), gallery: true, imagine: false };
   }
   if (!flow.approved.includes("brand")) {
-    return { step: 4, part: "Part 4 of 6. Brand and look", html: openLogo(projectDir), gallery: false };
+    const html = openLogo(projectDir);
+    return { step: 4, part: "Part 4 of 6. Brand and look", html, gallery: false, imagine: html.includes('data-imagine="pending"') };
   }
-  return { step: 5, part: "Part 5 of 6. Sections", html: openSections(projectDir), gallery: false };
+  const html = openSections(projectDir);
+  return {
+    step: 5,
+    part: "Part 5 of 6. Sections",
+    html,
+    gallery: false,
+    imagine: html.includes('data-imagine="pending"') || html.includes('data-build="running"'),
+  };
 }
 
 export function openTaste(projectDir: string, change: boolean): string {
   let flow = ensureFlow(projectDir);
   if (change) flow = writeFlow(projectDir, editEarlierPhase(flow, "taste"));
-  if (!canStartPhase(flow, "taste") && flow.phase !== "taste") return renderLocked("taste");
-  return renderTasteView(readTaste(projectDir), flow);
+  if (!canStartPhase(flow, "taste") && flow.phase !== "taste") return renderLocked("taste", "/", "Return to the interview");
+  return withFlowNotice(projectDir, renderTasteView(readTaste(projectDir), flow));
 }
 
 export function openTailoredGallery(projectDir: string): string {
@@ -114,36 +135,90 @@ export function openTailoredGallery(projectDir: string): string {
   }
   const pack = galleryPackEntries();
   if (pack.error !== null) {
-    return `<section id="hh-gallery" data-phase="error"><h1 class="hh-headline">The gallery pack is invalid</h1><p>${escapeHtml(pack.error)}</p></section>`;
+    return `<section id="hh-gallery" data-phase="error"><h1 class="hh-headline">The gallery pack is invalid</h1><p>${escapeHtml(pack.error)}</p><p>Run pnpm --filter @hitchhiker/knowledge validate:gallery.</p></section>`;
   }
   showGalleryMatchNow(projectDir, pack.entries);
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   const opened = prepareTailoredGallery(projectDir, pack.entries, answers);
-  return renderTailoredGallery(opened.cards, opened.state, readTaste(projectDir), galleryMatchPending(projectDir));
+  return withFlowNotice(projectDir, renderTailoredGallery(opened.cards, opened.state, readTaste(projectDir), galleryMatchPending(projectDir)));
 }
 
 export function openLogo(projectDir: string): string {
   const flow = ensureFlow(projectDir);
-  if (!canStartPhase(flow, "brand") && flow.phase !== "brand") return renderLocked("brand");
+  if (!canStartPhase(flow, "brand") && flow.phase !== "brand") return renderLocked("brand", "/taste", "Go back to taste");
   const answers = loadFacts(projectDir).answers;
   const name = answers.find((answer) => answer.id === "Q-01")?.value || "your site";
   const logoAnswer = answers.find((answer) => answer.id === "Q-04")?.value ?? "";
   let logo = readLogoIdeas(projectDir);
   if (!ownerHasLogo(logoAnswer) && logo.options.length === 0 && !logo.uploaded) {
-    logo = startLogoIdeas(projectDir, name);
+    logo = startLogoIdeas(projectDir, logoBriefFromAnswers(answers, tasteSummary(readTaste(projectDir))));
   }
+  if (logo.options.some((option) => option.status === "loading")) scheduleFlowImagine(projectDir);
   const saved = savedLogoFile(projectDir);
-  return renderLogoView(logo, name, ownerHasLogo(logoAnswer), saved === null ? "" : "/saved-logo");
+  if (saved !== null && !logo.uploaded && logo.options.length === 0) {
+    logo = { ...logo, uploaded: true, hasLogo: true };
+  }
+  return renderLogoView(
+    logo,
+    name,
+    ownerHasLogo(logoAnswer) || saved !== null,
+    saved === null ? "" : "/saved-logo",
+    chosenFontSample(projectDir),
+    takeFlowNotice(projectDir),
+  );
 }
 
 export function openSections(projectDir: string): string {
   const flow = ensureFlow(projectDir);
-  if (!canStartPhase(flow, "sections") && flow.phase !== "sections") return renderLocked("sections");
+  if (!canStartPhase(flow, "sections") && flow.phase !== "sections") {
+    const href = flow.approved.includes("taste") ? "/logo-ideas" : "/taste";
+    return renderLocked("sections", href, flow.approved.includes("taste") ? "Go back to the logo" : "Go back to taste");
+  }
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   const name = answers.find((answer) => answer.id === "Q-01")?.value || "your site";
   const state = startSectionChoice(projectDir, answers, name);
+  if (state.options.some((option) => option.status === "loading") || state.awaitingTransition || state.seams.length > 0) {
+    scheduleFlowImagine(projectDir);
+  }
   const job = readFlowBuildJob(projectDir);
-  return renderSectionView(state, name, job?.error ?? "", job?.jobId ?? "");
+  const run = readBuildRun(projectDir);
+  const brief = readBriefDesk(projectDir);
+  const started = job !== null && job.jobId !== "build";
+  const error =
+    job?.error ||
+    (run?.status === "failed" ? run.reason : "") ||
+    (started && brief.error !== "" && !siteOutputReady(projectDir) ? brief.error : "");
+  const line = buildProgressLine(run, brief.buildStarted, error, siteOutputReady(projectDir));
+  const transitionPending = state.awaitingTransition && videoWanted(answers) && flowImaginePending(projectDir);
+  return withFlowNotice(
+    projectDir,
+    renderSectionView(
+      state,
+      name,
+      error,
+      run?.promptId || (job?.jobId && job.jobId !== "build" ? job.jobId : ""),
+      line,
+      siteOutputReady(projectDir),
+      projectDir,
+      transitionPending,
+    ),
+  );
+}
+
+function buildProgressLine(
+  run: ReturnType<typeof readBuildRun>,
+  buildStarted: boolean,
+  error: string,
+  siteReady: boolean,
+): string {
+  if (siteReady || error !== "") return "";
+  if (run !== null && run.status !== "failed") {
+    const detail = run.lastLines.at(-1)?.trim() ?? "";
+    const head = run.status === "running" || run.status === "queued" ? "Building" : run.status;
+    return detail === "" ? `${head}. ${run.promptId}`.trim() : `${head}. ${run.promptId}. ${detail}`;
+  }
+  if (buildStarted) return "Building.";
+  return "";
 }
 
 export async function handleFlowPost(
@@ -169,7 +244,10 @@ export async function handleFlowPost(
     res.end();
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "That choice could not be saved.";
-    sendText(res, 400, message);
+    writeFlowNotice(projectDir, message);
+    const back = form.from === "/" ? "/" : scope === "logo" ? "/logo-ideas" : scope === "sections" ? "/sections" : `/${scope}`;
+    res.writeHead(303, { location: back });
+    res.end();
   }
 }
 
@@ -180,23 +258,31 @@ export function sendPreview(res: ServerResponse, id: string, projectDir: string)
     return;
   }
   const body = readFileSync(file);
-  res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store" });
+  res.writeHead(200, { "content-type": mimeFor(file), "cache-control": "no-store" });
   res.end(body);
 }
 
 export function sendSectionImage(res: ServerResponse, name: string, projectDir: string): void {
-  const safe = path.basename(name);
-  const file = path.join(projectDir, ".hitchhiker", "section-design", safe);
+  sendProjectImage(res, path.join(projectDir, ".hitchhiker", "section-design", path.basename(name)), "That design is not ready.");
+}
+
+export function sendLogoIdea(res: ServerResponse, name: string, projectDir: string): void {
+  sendProjectImage(res, path.join(projectDir, ".hitchhiker", "logo-ideas", path.basename(name)), "That logo is not ready.");
+}
+
+function sendProjectImage(res: ServerResponse, file: string, missing: string): void {
   try {
     const body = readFileSync(file);
-    res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "no-store" });
+    res.writeHead(200, { "content-type": mimeFor(file), "cache-control": "no-store" });
     res.end(body);
   } catch {
-    sendText(res, 404, "That design is not ready.");
+    sendText(res, 404, missing);
   }
 }
 
 async function applyScope(projectDir: string, scope: string, form: FormBody): Promise<string> {
+  const blocked = lockedRedirect(projectDir, scope);
+  if (blocked !== "") return blocked;
   if (scope === "taste") return applyTaste(projectDir, form);
   if (scope === "gallery") return applyGallery(projectDir, form);
   if (scope === "logo") return applyLogo(projectDir, form);
@@ -249,16 +335,22 @@ function applyGallery(projectDir: string, form: FormBody): string {
 }
 
 function applyLogo(projectDir: string, form: FormBody): string {
-  const name = loadFacts(projectDir).answers.find((answer) => answer.id === "Q-01")?.value || "your site";
+  const answers = loadFacts(projectDir).answers;
+  const brief = logoBriefFromAnswers(answers, tasteSummary(readTaste(projectDir)));
   if (form.action === "pick") {
     pickLogo(projectDir, form.value);
     applyFlowChoice(projectDir, "logo-pick", form.value);
   } else if (form.action === "more") {
-    showMoreLogoIdeas(projectDir, name);
+    showMoreLogoIdeas(projectDir, brief);
+    scheduleFlowImagine(projectDir);
     applyFlowChoice(projectDir, "logo-more", "Three more logo ideas.");
+  } else if (form.action === "font") {
+    saveFontPairing(projectDir, form.value);
   } else if (form.action === "refine") {
-    refineLogo(projectDir, name, form.note === "" ? "make it simpler" : form.note);
-    applyFlowChoice(projectDir, "logo-refine", form.note === "" ? "make it simpler" : form.note);
+    if (form.note.trim() === "") throw new Error("Write what should change before refining the logo.");
+    refineLogo(projectDir, brief, form.note);
+    scheduleFlowImagine(projectDir);
+    applyFlowChoice(projectDir, "logo-refine", form.note);
   } else if (form.action === "upload") {
     if (form.bytes === undefined || form.bytes.length === 0) {
       throw new Error("Choose a logo file before uploading.");
@@ -290,41 +382,72 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     addSection(projectDir, form.title);
     applyFlowChoice(projectDir, "section-add", form.title);
   } else if (form.action === "design") {
-    beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)));
+    beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
+    scheduleFlowImagine(projectDir);
   } else if (form.action === "pick") {
     pickSectionOption(projectDir, form.value);
     applyFlowChoice(projectDir, "section-pick", form.value);
     const picked = readSectionFlow(projectDir);
+    for (const seam of picked.seams) {
+      for (const transition of ["gentle-fade", "slide-up", "slow-zoom", "none"]) {
+        const clip = path.join(projectDir, transitionClipRel(seam.from, seam.to, transition));
+        if (existsSync(clip)) unlinkSync(clip);
+      }
+    }
+    if (picked.awaitingTransition || picked.seams.length > 0) scheduleFlowImagine(projectDir);
     if (!picked.awaitingTransition && !readyForBuild(picked)) {
-      beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)));
+      beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
+      scheduleFlowImagine(projectDir);
     }
   } else if (form.action === "more") {
-    moreSectionOptions(projectDir, name);
+    moreSectionOptions(projectDir, name, designContext(projectDir, name));
+    scheduleFlowImagine(projectDir);
     applyFlowChoice(projectDir, "section-more", "Four more designs.");
   } else if (form.action === "change" || form.action === "edit") {
-    askSectionChange(projectDir, form.note === "" ? "Change this design." : form.note);
-    applyFlowChoice(projectDir, "section-change", form.note === "" ? "Change this design." : form.note);
+    if (form.note.trim() === "") throw new Error("Write what should change before editing the design.");
+    askSectionChange(projectDir, form.note, designContext(projectDir, name), form.action === "edit" ? form.value : "");
+    scheduleFlowImagine(projectDir);
+    applyFlowChoice(projectDir, "section-change", form.note);
+  } else if (form.action === "transition-note") {
+    rememberTransitionNote(projectDir, form.note);
+    scheduleFlowImagine(projectDir);
   } else if (form.action === "transition" || form.action === "everywhere") {
-    const transition = (form.value || "gentle-fade") as SectionTransitionId;
+    if (form.note.trim() !== "") rememberTransitionNote(projectDir, form.note);
+    const transition = form.value as SectionTransitionId;
+    if (transition !== "gentle-fade" && transition !== "slide-up" && transition !== "slow-zoom" && transition !== "none") {
+      throw new Error("Pick a transition before using it.");
+    }
+    rememberTransition(projectDir, transition);
     chooseTransition(projectDir, transition, form.action === "everywhere");
     applyFlowChoice(projectDir, form.action === "everywhere" ? "transition-everywhere" : "transition-pick", transition);
     const state = readSectionFlow(projectDir);
-    if (!state.built && !state.awaitingTransition) beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)));
+    if (!state.built && !state.awaitingTransition && !readyForBuild(state)) {
+      beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
+      scheduleFlowImagine(projectDir);
+    }
   } else if (form.action === "back") {
     const { goBackSection } = await import("@hitchhiker/engine");
     goBackSection(projectDir);
+    beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
+    scheduleFlowImagine(projectDir);
   } else if (form.action === "build") {
     try {
-      const job = startApprovedFlowBuild(projectDir);
-      try {
-        await startSiteBuild(projectDir);
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : "The site build could not start.";
-        if (!/Approve the plan before the build/i.test(message)) {
-          writeFlowBuildJob(projectDir, { ...job, jobId: "", error: message });
-          return "/sections";
-        }
+      writeApprovedBuildInputs(projectDir);
+      await prepareFlowBuild(projectDir);
+      writeFlowBuildJob(projectDir, { jobId: "started", revision: "", preview: "", error: "" });
+      await startSiteBuild(projectDir);
+      const brief = readBriefDesk(projectDir);
+      const run = readBuildRun(projectDir);
+      if (brief.error !== "" && !brief.buildStarted && run === null) {
+        writeFlowBuildJob(projectDir, { jobId: "", revision: "", preview: "", error: brief.error });
+        return "/sections";
       }
+      writeFlowBuildJob(projectDir, {
+        jobId: run?.promptId || "started",
+        revision: "",
+        preview: "",
+        error: "",
+      });
       approveNamed(projectDir, "sections");
       applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
       return "/sections";
@@ -335,6 +458,21 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     }
   }
   return "/sections";
+}
+
+function designContext(projectDir: string, brandName: string) {
+  const answers = loadFacts(projectDir).answers;
+  const value = (id: string): string => answers.find((answer) => answer.id === id)?.value ?? "";
+  const flow = readSectionFlow(projectDir);
+  return {
+    brandName,
+    business: value("Q-02") || brandName,
+    taste: tasteSummary(readTaste(projectDir)),
+    logo: savedLogoFile(projectDir) ?? "",
+    photos: value("Q-13") || value("Q-23"),
+    earlier: flow.picks.map((pick) => pick.title).join(", "),
+    changeNote: flow.changeNote,
+  };
 }
 
 function ensureFlow(projectDir: string) {
@@ -427,6 +565,99 @@ async function readForm(req: IncomingMessage): Promise<FormBody | null> {
   };
 }
 
+function mimeFor(file: string): string {
+  if (file.endsWith(".png")) return "image/png";
+  if (file.endsWith(".webp")) return "image/webp";
+  if (file.endsWith(".jpg") || file.endsWith(".jpeg")) return "image/jpeg";
+  if (file.endsWith(".mp4")) return "video/mp4";
+  if (file.endsWith(".webm")) return "video/webm";
+  if (file.endsWith(".svg")) return "image/svg+xml";
+  return "application/octet-stream";
+}
+
+function lockedRedirect(projectDir: string, scope: string): string {
+  const flow = ensureFlow(projectDir);
+  if (scope === "logo" && !canStartPhase(flow, "brand") && flow.phase !== "brand") return "/taste";
+  if (scope === "sections" && !canStartPhase(flow, "sections") && flow.phase !== "sections") {
+    return flow.approved.includes("taste") ? "/logo-ideas" : "/taste";
+  }
+  if (scope === "gallery" && !readTaste(projectDir).done && !flow.approved.includes("taste")) return "/taste";
+  return "";
+}
+
+function chosenFontSample(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "brand", "font-pairing.json");
+  if (!existsSync(file)) return "";
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return "";
+    const sample = (parsed as { sample?: unknown }).sample;
+    return typeof sample === "string" ? sample : "";
+  } catch {
+    return "";
+  }
+}
+
+function saveFontPairing(projectDir: string, id: string): void {
+  const pair = sampleFontPairings().find((item) => String(item.id) === id.trim());
+  if (pair === undefined) throw new Error("Pick one of the font pairings.");
+  const brand = path.join(projectDir, ".hitchhiker", "brand");
+  mkdirSync(brand, { recursive: true });
+  writeFileSync(path.join(brand, "font-pairing.json"), `${JSON.stringify(pair, null, 2)}\n`, "utf8");
+  const kitPath = path.join(brand, "brand-kit.json");
+  if (existsSync(kitPath)) {
+    try {
+      const kit: unknown = JSON.parse(readFileSync(kitPath, "utf8"));
+      if (typeof kit === "object" && kit !== null && !Array.isArray(kit)) {
+        writeFileSync(kitPath, `${JSON.stringify({ ...kit, typeNames: [pair.display, pair.body] }, null, 2)}\n`, "utf8");
+      }
+    } catch {
+      // The pairing file is the source of truth when the kit cannot be updated.
+    }
+  } else {
+    writeFileSync(
+      kitPath,
+      `${JSON.stringify(
+        {
+          why: "",
+          archetype: "",
+          stories: { s25: "", s100: "", s300: "" },
+          voiceItems: [],
+          logoSet: null,
+          images: [],
+          purpose: "",
+          positioning: "",
+          taglines: [],
+          palette: { paper: "#ffffff", ink: "#111111", signal: "#111111" },
+          typeNames: [pair.display, pair.body],
+          logoSvg: null,
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+  }
+}
+
+function writeFlowNotice(projectDir: string, message: string): void {
+  writeFileSync(path.join(projectDir, ".hitchhiker", "flow-notice.txt"), message, "utf8");
+}
+
+function withFlowNotice(projectDir: string, html: string): string {
+  const notice = takeFlowNotice(projectDir);
+  if (notice === "") return html;
+  return `<p class="hh-error">${escapeHtml(notice)}</p>${html}`;
+}
+
+function takeFlowNotice(projectDir: string): string {
+  const file = path.join(projectDir, ".hitchhiker", "flow-notice.txt");
+  if (!existsSync(file)) return "";
+  const text = readFileSync(file, "utf8").trim();
+  writeFileSync(file, "", "utf8");
+  return text;
+}
+
 function sendText(res: ServerResponse, status: number, text: string): void {
   res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
   res.end(`${text}\n`);
@@ -435,6 +666,8 @@ function sendText(res: ServerResponse, status: number, text: string): void {
 function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
+
+export { awaitFlowImagine, flowImaginePending };
 
 export async function saveUploadedLogo(projectDir: string, filename: string, bytes: Buffer): Promise<void> {
   const dir = path.join(projectDir, ".hitchhiker", "brand");

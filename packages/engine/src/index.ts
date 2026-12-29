@@ -319,21 +319,29 @@ export {
   chooseTransition,
   clickToEditHint,
   emptySectionFlow,
+  failSectionImagine,
   goBackSection,
   moreSectionOptions,
   pickSectionOption,
   readyForBuild,
   readSectionFlow,
+  recordSectionImage,
+  rememberTransition,
+  rememberTransitionNote,
+  sectionDesignPending,
   sectionProgress,
   seedSectionsFromAnswers,
   startSectionChoice,
   toggleSection,
+  transitionClipRel,
+  videoWanted,
   writeSectionFlow,
 } from "./spec/section-design-flow.ts";
 export type {
   SeamPick,
   SectionAnswer,
   SectionChoice,
+  SectionDesignContext,
   SectionFlowState,
   SectionOption,
   SectionPick,
@@ -1287,6 +1295,9 @@ export {
   LOGO_IDEAS_REL,
   LOGO_KIT_REL,
   emptyLogo,
+  failLogoImagine,
+  logoBriefFromAnswers,
+  logoIdeasPending,
   logoImaginePrompts,
   makeLogoIdeas,
   ownerHasLogo,
@@ -1302,7 +1313,7 @@ export {
   useUploadedLogo,
   writeLogoIdeas,
 } from "./brand/logo-ideas.ts";
-export type { LogoOption, LogoState } from "./brand/logo-ideas.ts";
+export type { LogoBrief, LogoOption, LogoState } from "./brand/logo-ideas.ts";
 export { sampleFontPairings } from "./brand/font-pairings.ts";
 export {
   REFERENCE_USER_AGENT,
