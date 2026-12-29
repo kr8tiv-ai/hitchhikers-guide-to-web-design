@@ -1274,6 +1274,14 @@ export function mountDesk(env: DeskEnv): () => void {
       applyFontSample(fontSample);
       return;
     }
+    const videoChoice = readMarked(event.target, "data-video-choice");
+    if (videoChoice !== null) {
+      const upload = region()?.querySelector(".hh-upload");
+      const list = region()?.querySelector("[data-added-list]");
+      const show = videoChoice === "I will upload my own videos";
+      if (upload instanceof HTMLElement) upload.hidden = !show;
+      if (list instanceof HTMLElement) list.hidden = !show;
+    }
     const treeButton = readMarked(event.target, "data-tree-button");
     if (treeButton !== null) {
       event.preventDefault();

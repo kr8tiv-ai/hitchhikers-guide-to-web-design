@@ -6,6 +6,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { resolveSiteOutputDir } from "../spec/site-output.ts";
 
 export const BACKEND_FILE = path.join(".hitchhiker", "backend.json");
 
@@ -76,9 +77,11 @@ export function writeBackendConnection(projectDir: string, url: string, anonKey:
 }
 
 function refreshBakedConnection(projectDir: string, connection: BackendConnection): void {
+  const output = resolveSiteOutputDir(projectDir);
   const files = [
     path.join(projectDir, "public", "listings.html"),
     path.join(projectDir, "dist", "listings.html"),
+    path.join(output.abs, "listings.html"),
     path.join(projectDir, ".hitchhiker", "accounts", "site.html"),
   ];
   const baked = JSON.stringify({ url: connection.url, anonKey: connection.anonKey, live: true });

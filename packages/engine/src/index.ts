@@ -187,6 +187,14 @@ export {
 } from "./spec/media-plan.ts";
 export type { MediaPlan, MotionStyle, ResolvedMedia, VideoChoice, VideoSource } from "./spec/media-plan.ts";
 export { clearScrollFilm, homepagePath, scrollFilmFrame, scrollFilmMarkup, seamJoin, writeScrollFilm } from "./spec/scroll-film.ts";
+export {
+  clearSiteRebuildMark,
+  finishBuiltSite,
+  finishBuiltSiteWithFilm,
+  markSiteNeedsRebuild,
+  setOpeningFilmGenerator,
+  siteNeedsRebuild,
+} from "./spec/built-site.ts";
 export { FakeAccountsBackend, NOT_LIVE_LINE, AccountsError } from "./accounts/backend.ts";
 export { checkListingUpload, VIDEO_LIMIT_LINE, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES } from "./accounts/limits.ts";
 export { LISTINGS_SCHEMA_SQL, ownerMayEdit } from "./accounts/schema.ts";
@@ -675,6 +683,7 @@ export {
   approveSiteBrief,
   approveSitePlan,
   draftSiteBrief,
+  startChatSiteBuild,
   startSiteBuild,
   planDraftInFlight,
   inflightBriefDraft,

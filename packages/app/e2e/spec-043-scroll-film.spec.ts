@@ -14,6 +14,8 @@ import { removeTempDir } from "../test/remove-temp.ts";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html",
+  ".css": "text/css",
+  ".js": "text/javascript",
   ".jpg": "image/jpeg",
   ".mp4": "video/mp4",
 };
@@ -21,7 +23,7 @@ const TYPES: Record<string, string> = {
 test("homepage scroll film plays distinct frames on desktop and portrait", async ({ page }) => {
   test.setTimeout(120_000);
   const dir = await fixtureProject();
-  const server = serve(path.join(dir, "public"));
+  const server = serve(path.join(dir, "dist"));
   const port = await listen(server);
   try {
     for (const size of [
@@ -53,7 +55,7 @@ test("homepage scroll film plays distinct frames on desktop and portrait", async
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       expect(distance(start, mid)).toBeGreaterThan(40);
       expect(distance(mid, end)).toBeGreaterThan(40);
-      await expect(page.locator("[data-next-section]")).toBeInViewport();
+      await expect(page.getByRole("heading", { name: "Open farms" })).toBeInViewport();
       await page.evaluate(() => window.scrollTo(0, 0));
       await waitForTime(page, 0, true);
       const back = await sample(page);
@@ -68,7 +70,7 @@ test("homepage scroll film plays distinct frames on desktop and portrait", async
 test("blocking the mp4 keeps the poster visible", async ({ page }) => {
   test.setTimeout(60_000);
   const dir = await fixtureProject();
-  const server = serve(path.join(dir, "public"));
+  const server = serve(path.join(dir, "dist"));
   const port = await listen(server);
   try {
     await page.route("**/*.mp4", (route) => route.abort());
@@ -89,10 +91,14 @@ test("blocking the mp4 keeps the poster visible", async ({ page }) => {
 test("a missing source fails the motion check or reports the poster fallback", async ({ page }) => {
   test.setTimeout(60_000);
   const dir = await mkdtemp(path.join(tmpdir(), "hh-043-missing-"));
-  mkdirSync(path.join(dir, "public"), { recursive: true });
-  writePoster(path.join(dir, "public", "hero-film.jpg"), "red");
+  mkdirSync(path.join(dir, "dist"), { recursive: true });
+  writeFileSync(
+    path.join(dir, "dist", "index.html"),
+    `<!doctype html><html><body><section><h1>Farm</h1></section><section><h2>Open farms</h2></section></body></html>`,
+  );
+  writePoster(path.join(dir, "dist", "hero-film.jpg"), "red");
   writeScrollFilm(dir, "missing-film.mp4", "hero-film.jpg");
-  const server = serve(path.join(dir, "public"));
+  const server = serve(path.join(dir, "dist"));
   const port = await listen(server);
   try {
     await page.goto(`http://127.0.0.1:${port}/`);
@@ -119,10 +125,14 @@ test("a missing source fails the motion check or reports the poster fallback", a
 
 async function fixtureProject(): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), "hh-043-play-"));
-  const pub = path.join(dir, "public");
-  mkdirSync(pub, { recursive: true });
-  writeFixtureFilm(path.join(pub, "hero-film.mp4"));
-  writePoster(path.join(pub, "hero-film.jpg"), "red");
+  const dist = path.join(dir, "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(
+    path.join(dist, "index.html"),
+    `<!doctype html><html><body><section><h1>Farm</h1></section><section><h2>Open farms</h2><p>Browse the farms on this site.</p></section></body></html>`,
+  );
+  writeFixtureFilm(path.join(dist, "hero-film.mp4"));
+  writePoster(path.join(dist, "hero-film.jpg"), "red");
   writeScrollFilm(dir, "hero-film.mp4", "hero-film.jpg");
   return dir;
 }

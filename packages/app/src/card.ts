@@ -749,7 +749,11 @@ function renderMotionVideoCard(question: Question, field: string): string {
       const on = field.trim().toLowerCase() === choice.toLowerCase();
       return `<button type="button" class="hh-video-chip${on ? " is-on" : ""}" data-video-choice="${choice}" data-tree-button="${choice}" aria-pressed="${on ? "true" : "false"}">${choice}</button>`;
     }).join("");
-    return `  <div class="hh-motion-video" data-motion-video data-tree-buttons data-tree-multi="false"><div class="hh-video-chips">${chips}</div><label class="hh-upload">Upload videos or images<input type="file" data-motion-upload accept="image/*,video/mp4,video/webm,video/quicktime" /></label><ul class="hh-added-list" data-added-list></ul></div>\n`;
+    const uploadOn = field.trim().toLowerCase() === "i will upload my own videos";
+    const upload = uploadOn
+      ? `<label class="hh-upload">Upload videos or images<input type="file" data-motion-upload accept="image/*,video/mp4,video/webm,video/quicktime" /></label><ul class="hh-added-list" data-added-list></ul>`
+      : `<label class="hh-upload" hidden>Upload videos or images<input type="file" data-motion-upload accept="image/*,video/mp4,video/webm,video/quicktime" /></label><ul class="hh-added-list" data-added-list hidden></ul>`;
+    return `  <div class="hh-motion-video" data-motion-video data-tree-buttons data-tree-multi="false"><div class="hh-video-chips">${chips}</div>${upload}</div>\n`;
   }
   if (question.id === "Q-22a") {
     return `  <div class="hh-motion-video" data-motion-video><label class="hh-opening">What should the opening video show?<input name="opening" type="text" data-opening-video value="${escapeHtml(field)}" /></label></div>\n`;

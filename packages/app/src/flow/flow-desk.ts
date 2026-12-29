@@ -3,7 +3,7 @@
  * Each choice writes the brief, the saved flow, and the project files.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -49,7 +49,12 @@ import {
   startApprovedFlowBuild,
   startLogoIdeas,
   startSectionChoice,
-  startSiteBuild,
+  finishBuiltSiteWithFilm,
+  siteNeedsRebuild,
+  siteOutputReady,
+  readBuildRun,
+  siteBuildSettled,
+  startChatSiteBuild,
   tasteSummary,
   toggleSection,
   useUploadedLogo,
@@ -145,7 +150,14 @@ export function openSections(projectDir: string): string {
   const name = answers.find((answer) => answer.id === "Q-01")?.value || "your site";
   const state = startSectionChoice(projectDir, answers, name);
   const job = readFlowBuildJob(projectDir);
-  return renderSectionView(state, name, job?.error ?? "", job?.jobId ?? "");
+  return renderSectionView(
+    state,
+    name,
+    job?.error ?? "",
+    job?.jobId ?? "",
+    siteOutputReady(projectDir),
+    siteNeedsRebuild(projectDir).needed,
+  );
 }
 
 export async function handleFlowPost(
@@ -323,18 +335,16 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
         writeGuidedSampleSite(projectDir);
       } else {
         writeApprovedSiteOutput(projectDir);
-      }
-      try {
-        await startSiteBuild(projectDir);
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : "The site build could not start.";
-        if (!/Approve the plan before the build/i.test(message)) {
-          writeFlowBuildJob(projectDir, { ...job, jobId: "", error: message });
-          return "/sections";
+        const dist = path.join(projectDir, "dist");
+        if (existsSync(dist) && !statSync(dist).isDirectory()) {
+          throw new Error("The site output folder is blocked. Remove the file named dist and retry.");
         }
+        await startChatSiteBuild(projectDir);
+        void settleChatBuild(projectDir);
       }
       approveNamed(projectDir, "sections");
       applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
+      writeFlowBuildJob(projectDir, { ...job, error: "" });
       return "/sections";
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "The build could not start.";
@@ -343,6 +353,28 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     }
   }
   return "/sections";
+}
+
+async function settleChatBuild(projectDir: string): Promise<void> {
+  try {
+    await siteBuildSettled(projectDir);
+    const run = readBuildRun(projectDir);
+    if (run !== null && (run.status === "failed" || run.status === "interrupted")) {
+      const job = readFlowBuildJob(projectDir);
+      writeFlowBuildJob(projectDir, {
+        jobId: "",
+        revision: job?.revision ?? "",
+        preview: job?.preview ?? "",
+        error: run.reason.trim() === "" ? "The site build did not finish." : run.reason,
+      });
+      return;
+    }
+    await finishBuiltSiteWithFilm(projectDir);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "The site build did not finish.";
+    const job = readFlowBuildJob(projectDir);
+    writeFlowBuildJob(projectDir, { jobId: "", revision: job?.revision ?? "", preview: job?.preview ?? "", error: message });
+  }
 }
 
 function ensureFlow(projectDir: string) {

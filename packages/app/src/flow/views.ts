@@ -175,7 +175,14 @@ export function renderLogoView(logo: LogoState, brandName: string, hasLogoAnswer
 </section>`;
 }
 
-export function renderSectionView(state: SectionFlowState, brandName: string, buildError = "", jobId = ""): string {
+export function renderSectionView(
+  state: SectionFlowState,
+  brandName: string,
+  buildError = "",
+  jobId = "",
+  siteReady = false,
+  rebuildNeeded = false,
+): string {
   if (!state.designing) {
     const rows = state.sections
       .map((section) => {
@@ -224,10 +231,13 @@ export function renderSectionView(state: SectionFlowState, brandName: string, bu
     const review = state.picks
       .map((pick) => `<li data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">${escapeHtml(pick.title)}</li>`)
       .join("");
-    const building = jobId === "" ? "" : `<p data-job="${escapeHtml(jobId)}">Building</p>`;
+    const building = jobId !== "" && !siteReady && buildError === "" ? `<p data-job="${escapeHtml(jobId)}">Building</p>` : "";
     const error = buildError === "" ? "" : `<p class="hh-error">${escapeHtml(buildError)}</p>${flowButton("sections", "build", "Retry", "hh-btn hh-btn--primary")}`;
-    const build = jobId === "" && buildError === "" ? flowButton("sections", "build", "Build the site", "hh-btn hh-btn--primary") : "";
-    const preview = jobId === "" ? "" : `<p><a class="hh-btn" href="/approved-preview">Open the preview</a></p>`;
+    const build =
+      buildError === "" && (rebuildNeeded || (jobId === "" && !siteReady))
+        ? flowButton("sections", "build", rebuildNeeded ? "Rebuild the site" : "Build the site", "hh-btn hh-btn--primary")
+        : "";
+    const preview = siteReady ? `<p><a class="hh-btn" href="/site-preview/">Open the preview</a></p>` : "";
     return `<section id="hh-sections" data-phase="ready">
   <h1 class="hh-headline">Every chosen section has a design</h1>
   <p>${escapeHtml(clickToEditHint())}</p>

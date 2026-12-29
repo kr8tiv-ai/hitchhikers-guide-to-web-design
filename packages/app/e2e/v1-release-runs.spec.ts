@@ -114,7 +114,7 @@ test("run 2 farmers and expats reach a real build and keep the revision after an
     await expect(page.locator("[data-question-id='Q-01']")).toBeVisible();
     await walkInterview(page, FARM);
     await finishChatFlow(page, { uploadLogo: true, rejectGallery: true });
-    await expect.poll(() => existsSync(path.join(projectDir, "dist", "index.html"))).toBe(true);
+    await expect.poll(() => builtHomepage(projectDir), { timeout: 90_000 }).toBe(true);
     const inputs = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"), "utf8")) as {
       audienceRouting: { mode: string };
       media: { source: string };
@@ -126,26 +126,35 @@ test("run 2 farmers and expats reach a real build and keep the revision after an
     expect(inputs.capabilities.needed).toBe(true);
     expect(inputs.logo.assetId).not.toBe("");
     const pageHtml = readFileSync(path.join(projectDir, "dist", "index.html"), "utf8");
-    expect(pageHtml).toMatch(/data-revision="/);
-    expect(pageHtml).toMatch(/Find listings|Post a listing/);
-    const revision = /data-revision="([^"]+)"/.exec(pageHtml)?.[1] ?? "";
-    expect(revision).not.toBe("");
+    assertRealHomepage(pageHtml);
+    expect(pageHtml).toMatch(/data-motion="Slow drift"/);
+    expect(existsSync(path.join(projectDir, "dist", "hero-film.mp4"))).toBe(true);
+    expect(pageHtml).toMatch(/data-scroll-film/);
+    expect(pageHtml).not.toMatch(/The section after the opening film/);
+    expect(pageHtml).not.toMatch(/Choose a video file for the opening/);
+    const listings = readFileSync(path.join(projectDir, "dist", "listings.html"), "utf8");
+    expect(listings).toMatch(/listings\.css|site\.css|hh-listings/);
+    expect(listings).toMatch(/<header[\s>]/);
+    expect(listings).toMatch(/data-listings-page/);
+    const homepageBefore = pageHtml;
     await page.goto(url);
     await page.locator("[data-edit='Q-21']").first().click();
     await expect(page.locator("[data-edit-field='Q-21']")).toBeVisible();
     await page.locator("[data-edit-field='Q-21']").fill("Still");
     await page.locator("[data-edit-save='Q-21']").click();
     await expect(page.locator("[data-answers-list]")).toContainText("Still");
+    await page.goto(url);
     const after = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"), "utf8")) as {
       media: { motion: string };
     };
     expect(after.media.motion).toBe("Still");
     const afterHtml = readFileSync(path.join(projectDir, "dist", "index.html"), "utf8");
-    const afterRevision = /data-revision="([^"]+)"/.exec(afterHtml)?.[1] ?? "";
-    expect(afterRevision).not.toBe("");
-    expect(afterRevision).not.toBe(revision);
+    expect(afterHtml).toBe(homepageBefore);
+    assertRealHomepage(afterHtml);
+    await expect(page.locator("[data-site-rebuild]")).toBeVisible();
     await page.goto(url.replace(/\/$/, "") + "/site-preview/");
-    await expect(page.locator("[data-revision]")).toHaveAttribute("data-revision", afterRevision);
+    await expect(page.locator("h1")).toBeVisible();
+    expect(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8")).toBe(homepageBefore);
     await page.screenshot({ path: path.join(projectDir, "run2-page.png"), fullPage: true });
   } finally {
     await stopChild(child);
@@ -185,17 +194,29 @@ test("run 3 interrupt, reconnect, photos, retry, and a failed listing upload kee
     rmSync(path.join(projectDir, "dist"), { force: true });
     mkdirSync(path.join(projectDir, "dist"), { recursive: true });
     await page.getByRole("button", { name: "Retry" }).click();
-    await expect.poll(() => existsSync(path.join(projectDir, "dist", "index.html"))).toBe(true);
+    await expect.poll(() => builtHomepage(projectDir), { timeout: 90_000 }).toBe(true);
     const media = JSON.parse(readFileSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"), "utf8")) as {
       media: { source: string };
     };
     expect(media.media.source).toBe("photos");
+    assertRealHomepage(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8"));
+    expect(readFileSync(path.join(projectDir, "dist", "index.html"), "utf8")).not.toMatch(/data-scroll-film/);
     await page.goto(`${url.replace(/\/$/, "")}/approve?publish=confirm`);
     await expect(page.locator("[data-backend-connect]")).toBeVisible();
+    await expect(page.locator("body")).toContainText("Sign-in is not live yet");
+    await page.locator("[data-backend-form] input[name=url]").fill(`http://127.0.0.1:${backendPort}`);
+    await page.locator("[data-backend-form] input[name=anonKey]").fill("public-anon-key");
+    await page.locator("[data-backend-form] input[name=anonKey]").fill("service_role_secret");
+    await page.getByRole("button", { name: "Connect the service" }).click();
+    await expect(page.locator("[data-backend-error]")).toBeVisible();
     await page.locator("[data-backend-form] input[name=url]").fill(`http://127.0.0.1:${backendPort}`);
     await page.locator("[data-backend-form] input[name=anonKey]").fill("public-anon-key");
     await page.getByRole("button", { name: "Connect the service" }).click();
     await expect(page.locator("[data-backend-connect]")).toContainText("connected");
+    await expect(page.locator("body")).not.toContainText("Sign-in is not live yet");
+    const listings = readFileSync(path.join(projectDir, "dist", "listings.html"), "utf8");
+    expect(listings).toMatch(/hh-listings/);
+    expect(listings).toMatch(/"live":true/);
     await page.goto(`${url.replace(/\/$/, "")}/site-preview/listings.html`);
     await page.locator("[data-sign-up] input[name=email]").fill("farmer@example.test");
     await page.locator("[data-sign-up] input[name=password]").fill("one-secret");
@@ -227,6 +248,21 @@ test("run 3 interrupt, reconnect, photos, retry, and a failed listing upload kee
     await removeTempDir(projectDir);
   }
 });
+
+function builtHomepage(projectDir: string): boolean {
+  const file = path.join(projectDir, "dist", "index.html");
+  if (!existsSync(file)) return false;
+  const html = readFileSync(file, "utf8");
+  return html.includes("Find farmland") && html.includes("data-motion=");
+}
+
+function assertRealHomepage(html: string): void {
+  expect(html).not.toMatch(/Approved preview/);
+  expect(html).not.toMatch(/opening-1-[a-d]/);
+  expect(html).not.toMatch(/data-revision="/);
+  expect(html).not.toMatch(/The section after the opening film/);
+  expect(html).toMatch(/Find farmland/);
+}
 
 async function walkInterview(page: Page, answers: Record<string, string>): Promise<void> {
   for (let step = 0; step < 40; step += 1) {
@@ -347,7 +383,7 @@ async function finishChatFlow(
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     if (opts.skipBuild === true) return;
     await page.getByRole("button", { name: "Build the site" }).click();
-    await expect(page.getByText("Building").or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" }))).toBeVisible({ timeout: 30_000 });
   }
 }
 
@@ -390,9 +426,38 @@ function startHoldingDesk(sandbox: string, opts: { signedOut?: boolean } = {}): 
   });
 }
 
+function buildSpawnSource(): string {
+  return `
+      import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+      import path from "node:path";
+      const buildSpawn = (request) => {
+        const root = request.cwd;
+        const promptPath = path.join(root, ".hitchhiker", "prompts", request.promptId + ".md");
+        let prompt = "";
+        try { prompt = readFileSync(promptPath, "utf8"); } catch { prompt = ""; }
+        const files = /^Files:\\s*(.+)$/m.exec(prompt)?.[1] ?? "";
+        for (const part of files.split(",")) {
+          const rel = part.trim();
+          if (rel === "" || rel.toLowerCase() === "none") continue;
+          const abs = path.join(root, rel);
+          mkdirSync(path.dirname(abs), { recursive: true });
+          if (!existsSync(abs)) writeFileSync(abs, "Built file.\\n");
+        }
+        mkdirSync(path.join(root, "dist"), { recursive: true });
+        mkdirSync(path.join(root, ".hitchhiker", "assets", "generated"), { recursive: true });
+        writeFileSync(path.join(root, ".hitchhiker", "assets", "generated", "hero-film.mp4"), "generated-film");
+        writeFileSync(path.join(root, "dist", "site.css"), "body{font-family:Inter,sans-serif;background:#fff;color:#17191c} header{padding:16px}");
+        writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings for farmers and expats.\\"><link rel=\\"stylesheet\\" href=\\"site.css\\"></head><body><header><strong>Finca Directa</strong></header><main><section id=\\"opening\\"><h1>Find farmland</h1><p>Browse farms and contact a seller.</p></section><section id=\\"listings\\"><h2>Open farms</h2><p>Listings stay on this site.</p></section></main></body></html>");
+        request.onOutput?.('{"type":"end","stopReason":"end_turn"}\\n');
+        return { pid: 4242, done: Promise.resolve({ code: 0, stdout: '{"type":"end","stopReason":"end_turn"}\\n', stderr: "", errorCode: null }) };
+      };
+  `;
+}
+
 function childSource(signedOut: boolean): string {
   if (!signedOut) {
     return `
+      ${buildSpawnSource()}
       const specifier = process.env.HH_E2E_SERVER;
       const projectDir = process.env.HH_E2E_PROJECT;
       const loaded = await import(specifier);
@@ -402,11 +467,12 @@ function childSource(signedOut: boolean): string {
         }
         return { value: { message: "What is the site for, and who is it for?", explanationLevel: "beginner", joke: false }, raw: "{}", durationMs: 0, cassette: "hit" };
       };
-      const handle = await loaded.startServer({ projectDir, open: false, guideThink });
+      const handle = await loaded.startServer({ projectDir, open: false, guideThink, buildSpawn });
       process.stdout.write(handle.url + "\\n");
     `;
   }
   return `
+    ${buildSpawnSource()}
     const server = await import(process.env.HH_E2E_SERVER);
     const runtimeMod = await import(process.env.HH_E2E_RUNTIME);
     let mode = "signed-out";
@@ -434,6 +500,7 @@ function childSource(signedOut: boolean): string {
       projectDir: process.env.HH_E2E_PROJECT,
       open: false,
       guideThink,
+      buildSpawn,
       grokConnection: runtimeMod.createGrokConnectionRuntime({ runner }),
     });
     process.stdout.write(handle.url + "\\n");
@@ -593,6 +660,13 @@ async function handleMock(
     const published = url.searchParams.get("published");
     const rows = listings.filter((row) => (id === "" || row.id === id) && (published !== "eq.true" || row.published));
     send(200, rows);
+    return;
+  }
+  if (url.pathname === "/rest/v1/listings" && req.method === "DELETE") {
+    const id = url.searchParams.get("id")?.replace(/^eq\./, "") ?? "";
+    const index = listings.findIndex((item) => item.id === id);
+    if (index >= 0) listings.splice(index, 1);
+    send(200, []);
     return;
   }
   if (url.pathname === "/rest/v1/listings" && req.method === "PATCH") {

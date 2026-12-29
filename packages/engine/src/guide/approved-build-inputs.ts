@@ -7,10 +7,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { writeAccountsSite } from "../accounts/site.ts";
 import { LOGO_KIT_REL, readLogoIdeas } from "../brand/logo-ideas.ts";
 import { resolveProjectMedia, type ResolvedMedia } from "../spec/media-plan.ts";
-import { clearScrollFilm, writeScrollFilm } from "../spec/scroll-film.ts";
 import { readSectionFlow } from "../spec/section-design-flow.ts";
 import { readSectionLineup } from "../spec/section-lineup.ts";
 import { accountsScopeFromAnswers } from "./accounts-scope.ts";
@@ -360,16 +358,9 @@ function compileAccountsSlot(
   return { capabilities, needed };
 }
 
-/** Write the approved preview into the site output so the chat can open a real page. */
+/** Persist the approved inputs and the media plan. This never writes the site homepage. */
 export function writeApprovedSiteOutput(projectDir: string): string {
-  const inputs = writeApprovedBuildInputs(projectDir);
-  const html = renderApprovedPreview(projectDir);
-  const dist = path.join(projectDir, "dist");
-  mkdirSync(dist, { recursive: true });
-  writeFileSync(path.join(dist, "index.html"), html, "utf8");
-  if (inputs.logo.file !== "" && existsSync(path.join(projectDir, inputs.logo.file))) {
-    writeFileSync(path.join(dist, path.basename(inputs.logo.file)), readFileSync(path.join(projectDir, inputs.logo.file)));
-  }
+  writeApprovedBuildInputs(projectDir);
   const facts = loadFacts(projectDir);
   const brief = readSiteBrief(projectDir) ?? "";
   const { plan, resolved } = resolveProjectMedia(projectDir, facts.answers, brief);
@@ -379,21 +370,7 @@ export function writeApprovedSiteOutput(projectDir: string): string {
     `${JSON.stringify({ ...plan, resolved }, null, 2)}\n`,
     "utf8",
   );
-  writeAccountsSite(projectDir, facts.answers, brief);
-  if (existsSync(path.join(projectDir, "public", "listings.html"))) {
-    writeFileSync(path.join(dist, "listings.html"), readFileSync(path.join(projectDir, "public", "listings.html")));
-    if (existsSync(path.join(projectDir, "public", "listings-runtime.js"))) {
-      writeFileSync(
-        path.join(dist, "listings-runtime.js"),
-        readFileSync(path.join(projectDir, "public", "listings-runtime.js")),
-      );
-    }
-  }
-  if (resolved.kind === "still") clearScrollFilm(projectDir);
-  else if (resolved.kind === "awaiting-upload") writeScrollFilm(projectDir, "", "hero-film.jpg", true);
-  else if (resolved.kind === "video") writeScrollFilm(projectDir, resolved.asset, "hero-film.jpg");
-  else if (resolved.kind === "imagine") writeScrollFilm(projectDir, "hero-film.mp4", "hero-film.jpg");
-  return html;
+  return renderApprovedPreview(projectDir);
 }
 
 function routesFrom(

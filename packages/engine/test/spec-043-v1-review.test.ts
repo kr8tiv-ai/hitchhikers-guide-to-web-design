@@ -80,16 +80,22 @@ test("Imagine keeps the opening subject in the video slot prompt", () => {
 test("scroll film is written onto the homepage with the chosen file", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-043-home-"));
   try {
-    mkdirSync(path.join(dir, "public"), { recursive: true });
-    writeFileSync(path.join(dir, "public", "opening.mp4"), "fake-mp4");
-    writeFileSync(path.join(dir, "public", "opening.jpg"), "fake-jpg");
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    mkdirSync(path.join(dir, ".hitchhiker", "assets", "generated"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "dist", "index.html"),
+      `<!doctype html><html><body><section><h1>Farm</h1></section><section><h2>Listings</h2></section></body></html>`,
+    );
+    writeFileSync(path.join(dir, ".hitchhiker", "assets", "generated", "opening.mp4"), "fake-mp4");
+    writeFileSync(path.join(dir, "dist", "opening.jpg"), "fake-jpg");
     const file = writeScrollFilm(dir, "opening.mp4", "opening.jpg");
     assert.equal(file, homepagePath(dir));
-    assert.equal(existsSync(path.join(dir, "public", "scroll-film.html")), false);
+    assert.equal(existsSync(path.join(dir, "dist", "opening.mp4")), true);
     const html = readFileSync(file, "utf8");
     assert.match(html, /opening\.mp4/);
     assert.match(html, /data-scroll-film/);
-    assert.match(html, /data-next-section/);
+    assert.equal(html.includes("The section after the opening film."), false);
+    assert.equal(html.includes("data-scroll-film-awaiting"), false);
   } finally {
     removeTempDir(dir);
   }
@@ -121,7 +127,7 @@ test("an existing prompt plan still rewrites the media plan and homepage film", 
     };
     assert.equal(plan.source, "photos");
     assert.equal(plan.resolved.kind, "still");
-    const homepage = path.join(dir, "public", "index.html");
+    const homepage = path.join(dir, "dist", "index.html");
     if (existsSync(homepage)) {
       assert.equal(readFileSync(homepage, "utf8").includes("data-scroll-film"), false);
     }

@@ -859,7 +859,7 @@ function writeHomepageFilm(projectDir: string, answers: readonly BriefAnswer[], 
     return;
   }
   if (resolved.kind === "awaiting-upload") {
-    writeScrollFilm(projectDir, "", "hero-film.jpg", true);
+    writeScrollFilm(projectDir, "", "hero-film.jpg", false);
     return;
   }
   if (resolved.kind === "video") {

@@ -86,7 +86,10 @@ import {
   applyContextCorrection,
   siteOutputReady,
   writeApprovedBuildInputs,
-  writeApprovedSiteOutput,
+  finishBuiltSite,
+  finishBuiltSiteWithFilm,
+  markSiteNeedsRebuild,
+  siteNeedsRebuild,
   accountsNeeded,
   assertAccountsReady,
   backendConnected,
@@ -1449,6 +1452,9 @@ function sendSitePreview(
     return;
   }
   const rel = pathname === "/site-preview" ? "index.html" : pathname.slice("/site-preview/".length);
+  if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed) {
+    finishBuiltSite(projectDir);
+  }
   const file = sitePreviewFile(projectDir, rel);
   if (file === null) {
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
@@ -1459,7 +1465,7 @@ function sendSitePreview(
   sendBytes(req, res, 200, file.type, html, {
     "content-security-policy": listings
       ? "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
-      : "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+      : "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
 }
 
@@ -2677,10 +2683,11 @@ async function handleApproveForm(
     if (action === "connect-backend") {
       try {
         writeBackendConnection(projectDir, backendUrl, backendKey);
+        if (siteOutputReady(projectDir)) finishBuiltSite(projectDir);
         await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "The database and sign-in service are connected."), projectDir, token, false);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message.trim() : "The service did not connect.";
-        await deliverHtml(req, res, 400, renderPublishPage(token, projectDir, message), projectDir, token, false);
+        await deliverHtml(req, res, 400, renderPublishPage(token, projectDir, message, message), projectDir, token, false);
       }
       return;
     }
@@ -4665,8 +4672,14 @@ function renderDesk(
     logo,
   );
   const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
+  if (siteReady && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed) {
+    void finishBuiltSiteWithFilm(projectDir);
+  }
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
-  const built = siteReady ? `${renderBuiltSiteActions(previewHref)}${withLivePreviewPanel("", projectDir)}` : "";
+  const rebuild = siteReady && siteNeedsRebuild(projectDir).needed
+    ? `<p data-site-rebuild>${escapeHtml(siteNeedsRebuild(projectDir).reason || "An earlier answer changed. Rebuild the site.")}</p>`
+    : "";
+  const built = siteReady ? `${rebuild}${renderBuiltSiteActions(previewHref)}${withLivePreviewPanel("", projectDir)}` : "";
   const flowHtml = session.flowHtml ?? "";
   const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
@@ -5297,7 +5310,7 @@ function publishHostLines(projectDir: string): { hostLine: string; costLine: str
   };
 }
 
-function renderPublishPage(token: string, projectDir: string, notice: string | null): string {
+function renderPublishPage(token: string, projectDir: string, notice: string | null, backendError = ""): string {
   const lines = publishHostLines(projectDir);
   const note = notice === null || notice === "" ? "" : `<p role="status">${escapeHtml(notice)}</p>`;
   return renderPanel({
@@ -5308,15 +5321,15 @@ function renderPublishPage(token: string, projectDir: string, notice: string | n
     current: "/approve",
     kicker: "Publish",
     status: "Nothing is sent until you confirm the host.",
-    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref, backendHtml: publishBackendHtml(projectDir, token) })}`,
+    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref, backendHtml: publishBackendHtml(projectDir, token, backendError) })}`,
   });
 }
 
-function publishBackendHtml(projectDir: string, token: string): string {
+function publishBackendHtml(projectDir: string, token: string, error = ""): string {
   try {
     const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
     if (!accountsNeeded(answers, readSiteBrief(projectDir) ?? "")) return "";
-    return renderBackendConnectForm(backendConnected(projectDir), token);
+    return renderBackendConnectForm(backendConnected(projectDir), token, error);
   } catch {
     return "";
   }
@@ -6866,7 +6879,7 @@ async function editStoredAnswer(
   if (existsSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"))) {
     writeApprovedBuildInputs(projectDir);
     if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir)) {
-      writeApprovedSiteOutput(projectDir);
+      markSiteNeedsRebuild(projectDir);
     }
   }
   return true;

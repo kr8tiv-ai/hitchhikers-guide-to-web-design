@@ -109,9 +109,11 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.getByRole("button", { name: "Build the site" }).click();
-    await expect(page.getByText("Building").or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible();
+    await expect(page.getByText("Building").first().or(page.getByRole("link", { name: "Open the preview" }))).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open the preview" })).toBeVisible({ timeout: 60_000 });
     await page.goto(url.replace(/\/$/, "") + "/site-preview/");
-    await expect(page.locator("[data-hero='1']")).toBeVisible();
+    await expect(page.locator("h1")).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("Approved preview");
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);
@@ -120,10 +122,30 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
 
 function childSource(): string {
   return `
+    import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+    import path from "node:path";
+    const buildSpawn = (request) => {
+      const root = request.cwd;
+      const promptPath = path.join(root, ".hitchhiker", "prompts", request.promptId + ".md");
+      let prompt = "";
+      try { prompt = readFileSync(promptPath, "utf8"); } catch { prompt = ""; }
+      const files = /^Files:\\s*(.+)$/m.exec(prompt)?.[1] ?? "";
+      for (const part of files.split(",")) {
+        const rel = part.trim();
+        if (rel === "" || rel.toLowerCase() === "none") continue;
+        const abs = path.join(root, rel);
+        mkdirSync(path.dirname(abs), { recursive: true });
+        if (!existsSync(abs)) writeFileSync(abs, "Built file.\\n");
+      }
+      mkdirSync(path.join(root, "dist"), { recursive: true });
+      writeFileSync(path.join(root, "dist", "index.html"), "<!doctype html><html lang=\\"en\\"><head><meta charset=\\"utf-8\\"><title>Finca Directa</title><meta name=\\"description\\" content=\\"Farm listings.\\"></head><body><h1>Find farmland</h1><section><h2>Open farms</h2><p>Browse farms and contact a seller.</p></section></body></html>");
+      request.onOutput?.('{"type":"end","stopReason":"end_turn"}\\n');
+      return { pid: 4242, done: Promise.resolve({ code: 0, stdout: '{"type":"end","stopReason":"end_turn"}\\n', stderr: "", errorCode: null }) };
+    };
     const specifier = process.env.HH_E2E_SERVER;
     const projectDir = process.env.HH_E2E_PROJECT;
     const loaded = await import(specifier);
-    const handle = await loaded.startServer({ projectDir, open: false });
+    const handle = await loaded.startServer({ projectDir, open: false, buildSpawn });
     process.stdout.write(handle.url + "\\n");
   `;
 }

@@ -3,8 +3,9 @@
  * Blank, stuck, and jump are observed from playback, not returned as literals.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 
 export interface ScrollFilmBox {
   start: number;
@@ -53,8 +54,19 @@ export function seamJoin(
   return { show };
 }
 
+/** Built homepage when it exists. Tests may seed dist/index.html before writing the film. */
 export function homepagePath(projectDir: string): string {
-  return path.join(projectDir, "public", "index.html");
+  if (siteOutputReady(projectDir)) return resolveSiteOutputDir(projectDir).entryAbs;
+  const dist = path.join(projectDir, "dist", "index.html");
+  if (existsSync(dist)) return dist;
+  return resolveSiteOutputDir(projectDir).entryAbs;
+}
+
+function outputDir(projectDir: string): string {
+  if (siteOutputReady(projectDir)) return resolveSiteOutputDir(projectDir).abs;
+  const dist = path.join(projectDir, "dist");
+  if (existsSync(path.join(dist, "index.html"))) return dist;
+  return resolveSiteOutputDir(projectDir).abs;
 }
 
 export function clearScrollFilm(projectDir: string): void {
@@ -66,14 +78,15 @@ export function clearScrollFilm(projectDir: string): void {
 }
 
 export function writeScrollFilm(projectDir: string, src: string, poster: string, awaitingUpload = false): string {
-  const dir = path.join(projectDir, "public");
-  mkdirSync(dir, { recursive: true });
-  bindChosenFile(projectDir, src);
-  const standalone = path.join(dir, "scroll-film.html");
-  if (existsSync(standalone)) unlinkSync(standalone);
   const file = homepagePath(projectDir);
+  if (!existsSync(file)) return file;
+  const dir = outputDir(projectDir);
+  mkdirSync(dir, { recursive: true });
+  bindChosenFile(projectDir, src, dir);
+  bindChosenFile(projectDir, poster, dir);
+  writeFilmAssets(dir);
   const markup = scrollFilmMarkup(path.basename(src) || src, path.basename(poster) || poster, awaitingUpload);
-  const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const existing = readFileSync(file, "utf8");
   writeFileSync(file, homepageHtml(existing, markup), "utf8");
   return file;
 }
@@ -81,15 +94,8 @@ export function writeScrollFilm(projectDir: string, src: string, poster: string,
 export function scrollFilmMarkup(src: string, poster: string, awaitingUpload = false): string {
   const missing = src === "" || awaitingUpload;
   return [
-    `<style>`,
-    `  .hh-scroll-film { position: relative; height: 280vh; background: #111; }`,
-    `  .hh-scroll-film video, .hh-scroll-film img { position: sticky; top: 0; width: 100%; height: 100vh; object-fit: cover; display: block; background: #111; }`,
-    `  .hh-next-section { min-height: 100vh; padding: 2rem; }`,
-    `</style>`,
+    `<link rel="stylesheet" href="scroll-film.css" />`,
     `<div class="hh-scroll-film" data-scroll-film data-scroll-film-src="${escapeAttr(src)}"${missing ? ' data-scroll-film-missing="true"' : ""}>`,
-    awaitingUpload
-      ? `  <p data-scroll-film-awaiting>Choose a video file for the opening. A poster stays until that file is on the homepage.</p>`
-      : "",
     poster !== ""
       ? `  <img data-scroll-film-poster src="${escapeAttr(poster)}" alt=""${missing ? "" : ' style="display:none"'} />`
       : "",
@@ -101,54 +107,66 @@ export function scrollFilmMarkup(src: string, poster: string, awaitingUpload = f
           `  </video>`,
         ].join("\n"),
     `</div>`,
-    `<section class="hh-next-section" data-next-section>`,
-    `  <h2>Next</h2>`,
-    `  <p>The section after the opening film.</p>`,
-    `</section>`,
-    "<script>",
-    "(() => {",
-    "  const root = document.querySelector('[data-scroll-film]');",
-    "  const video = document.querySelector('[data-scroll-film-video]');",
-    "  const poster = document.querySelector('[data-scroll-film-poster]');",
-    "  if (!(root instanceof HTMLElement)) return;",
-    "  const quiet = window.matchMedia('(prefers-reduced-motion: reduce)').matches;",
-    "  const showPoster = () => {",
-    "    root.setAttribute('data-scroll-film-fallback', 'poster');",
-    "    if (video instanceof HTMLVideoElement) video.style.display = 'none';",
-    "    if (poster instanceof HTMLElement) poster.style.display = 'block';",
-    "  };",
-    "  if (!(video instanceof HTMLVideoElement)) { showPoster(); return; }",
-    "  video.addEventListener('error', showPoster);",
-    "  const source = video.querySelector('source');",
-    "  if (source) source.addEventListener('error', showPoster);",
-    "  const paint = () => {",
-    "    const box = root.getBoundingClientRect();",
-    "    const start = window.scrollY + box.top;",
-    "    const end = start + Math.max(root.offsetHeight - window.innerHeight, 1);",
-    "    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;",
-    "    if (duration <= 0) return;",
-    "    let progress = 0;",
-    "    if (window.scrollY <= start) progress = 0;",
-    "    else if (window.scrollY >= end) progress = 1;",
-    "    else progress = (window.scrollY - start) / Math.max(1, end - start);",
-    "    const time = Math.min(duration, Math.max(0, progress * duration));",
-    "    if (quiet) { video.pause(); video.currentTime = 0; return; }",
-    "    if (Math.abs(video.currentTime - time) > 0.04) video.currentTime = time;",
-    "  };",
-    "  video.pause();",
-    "  video.addEventListener('loadeddata', () => {",
-    "    video.style.display = 'block';",
-    "    if (poster instanceof HTMLElement) poster.style.display = 'none';",
-    "    paint();",
-    "  });",
-    "  window.addEventListener('scroll', paint, { passive: true });",
-    "  window.addEventListener('resize', paint);",
-    "  paint();",
-    "})();",
-    "</script>",
+    `<script src="scroll-film.js" defer></script>`,
   ]
     .filter((line) => line !== "")
     .join("\n");
+}
+
+function writeFilmAssets(dir: string): void {
+  writeFileSync(
+    path.join(dir, "scroll-film.css"),
+    [
+      `.hh-scroll-film { position: relative; height: 280vh; background: #111; }`,
+      `.hh-scroll-film video, .hh-scroll-film img { position: sticky; top: 0; width: 100%; height: 100vh; object-fit: cover; display: block; background: #111; }`,
+      ``,
+    ].join("\n"),
+    "utf8",
+  );
+  writeFileSync(
+    path.join(dir, "scroll-film.js"),
+    `(() => {
+  const root = document.querySelector("[data-scroll-film]");
+  const video = document.querySelector("[data-scroll-film-video]");
+  const poster = document.querySelector("[data-scroll-film-poster]");
+  if (!(root instanceof HTMLElement)) return;
+  const quiet = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const showPoster = () => {
+    root.setAttribute("data-scroll-film-fallback", "poster");
+    if (video instanceof HTMLVideoElement) video.style.display = "none";
+    if (poster instanceof HTMLElement) poster.style.display = "block";
+  };
+  if (!(video instanceof HTMLVideoElement)) { showPoster(); return; }
+  video.addEventListener("error", showPoster);
+  const source = video.querySelector("source");
+  if (source) source.addEventListener("error", showPoster);
+  const paint = () => {
+    const box = root.getBoundingClientRect();
+    const start = window.scrollY + box.top;
+    const end = start + Math.max(root.offsetHeight - window.innerHeight, 1);
+    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    if (duration <= 0) return;
+    let progress = 0;
+    if (window.scrollY <= start) progress = 0;
+    else if (window.scrollY >= end) progress = 1;
+    else progress = (window.scrollY - start) / Math.max(1, end - start);
+    const time = Math.min(duration, Math.max(0, progress * duration));
+    if (quiet) { video.pause(); video.currentTime = 0; return; }
+    if (Math.abs(video.currentTime - time) > 0.04) video.currentTime = time;
+  };
+  video.pause();
+  video.addEventListener("loadeddata", () => {
+    video.style.display = "block";
+    if (poster instanceof HTMLElement) poster.style.display = "none";
+    paint();
+  });
+  window.addEventListener("scroll", paint, { passive: true });
+  window.addEventListener("resize", paint);
+  paint();
+})();
+`,
+    "utf8",
+  );
 }
 
 function homepageHtml(existing: string, markup: string): string {
@@ -159,25 +177,54 @@ function homepageHtml(existing: string, markup: string): string {
   if (existing.includes("<body")) {
     return existing.replace(/<body([^>]*)>/i, `<body$1>\n${block}\n`);
   }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Home</title></head><body>\n${block}\n</body></html>\n`;
+  return existing;
 }
 
-function bindChosenFile(projectDir: string, src: string): void {
+function bindChosenFile(projectDir: string, src: string, destDir: string): void {
   if (src === "") return;
   const base = path.basename(src);
-  const dest = path.join(projectDir, "public", base);
+  const dest = path.join(destDir, base);
   if (existsSync(dest)) return;
+  const found = findMediaFile(projectDir, src);
+  if (found === null) return;
+  mkdirSync(path.dirname(dest), { recursive: true });
+  copyFileSync(found, dest);
+}
+
+function findMediaFile(projectDir: string, src: string): string | null {
+  const base = path.basename(src);
   const candidates = [
     path.isAbsolute(src) ? src : path.join(projectDir, src),
     path.join(projectDir, "public", src),
+    path.join(projectDir, "public", base),
+    path.join(projectDir, ".hitchhiker", "assets", "generated", base),
+    path.join(projectDir, "src", "assets", "generated", base),
     path.join(projectDir, ".hitchhiker", "uploads", base),
   ];
   for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    mkdirSync(path.dirname(dest), { recursive: true });
-    copyFileSync(candidate, dest);
-    return;
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   }
+  return findUnder(path.join(projectDir, ".hitchhiker", "uploads"), base) ?? findUnder(path.join(projectDir, ".hitchhiker", "assets", "generated"), base);
+}
+
+function findUnder(dir: string, base: string): string | null {
+  if (!existsSync(dir)) return null;
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const nested = findUnder(abs, base);
+      if (nested !== null) return nested;
+      continue;
+    }
+    if (entry.name === base) return abs;
+  }
+  return null;
 }
 
 function escapeAttr(value: string): string {

@@ -54,6 +54,27 @@ test("the chat card shows motion previews and video sources", () => {
   assert.equal(html.includes("GSAP"), false);
 });
 
+test("the video card shows the upload field only for an owner upload", () => {
+  const video: Question = {
+    id: "Q-22",
+    module: "motion-and-video",
+    depth: ["express", "standard", "deep"],
+    ask: "Do you want videos?",
+    why: "Video changes the opening.",
+    input: ["choice", "text", "voice"],
+    buttons: ["Make videos with Grok Imagine", "I will upload my own videos", "Photos only, no video"],
+    skipDefault: "Photos only, no video.",
+    suggest: "Photos only, no video.",
+    followUps: [],
+    writes: ["SITE-BRIEF.md#imagery"],
+  };
+  const imagine = renderCard({ question: video, draft: "Make videos with Grok Imagine", pushback: null, error: null, done: false, pending: false });
+  const upload = renderCard({ question: video, draft: "I will upload my own videos", pushback: null, error: null, done: false, pending: false });
+  assert.match(imagine, /class="hh-upload" hidden/);
+  assert.equal(upload.includes('class="hh-upload" hidden'), false);
+  assert.match(upload, /data-motion-upload/);
+});
+
 test("backend connection stays separate from Grok and asks only for the public key", () => {
   const html = renderBackendConnectForm(false);
   assert.match(html, /separate from the Grok connection/);

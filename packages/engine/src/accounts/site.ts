@@ -3,9 +3,10 @@
  * The designed front end stays. The browser talks to the connected backend.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { accountsScopeFromAnswers } from "../guide/accounts-scope.ts";
+import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
 import { NOT_LIVE_LINE } from "./backend.ts";
 import { backendConnected, readBackendConnection } from "./connect.ts";
 import { VIDEO_LIMIT_LINE } from "./limits.ts";
@@ -22,19 +23,40 @@ export function writeAccountsSite(
   if (!needed) return { written: false, live: false };
   const live = backendConnected(projectDir);
   const connection = readBackendConnection(projectDir);
-  const html = siteHtml(live, connection?.url ?? "", connection?.anonKey ?? "");
   const runtime = listingsRuntimeJs();
   const hidden = path.join(projectDir, ".hitchhiker", "accounts");
   const pub = path.join(projectDir, "public");
   mkdirSync(hidden, { recursive: true });
   mkdirSync(pub, { recursive: true });
+  const publicHtml = siteHtml(live, connection?.url ?? "", connection?.anonKey ?? "", "", "");
   writeFileSync(path.join(hidden, "schema.sql"), LISTINGS_SCHEMA_SQL, "utf8");
   writeFileSync(path.join(hidden, "PLAN.md"), planMarkdown(live), "utf8");
-  writeFileSync(path.join(hidden, "site.html"), html.replace('src="listings-runtime.js"', 'src="runtime.js"'), "utf8");
+  writeFileSync(path.join(hidden, "site.html"), publicHtml.replace('src="listings-runtime.js"', 'src="runtime.js"'), "utf8");
   writeFileSync(path.join(hidden, "runtime.js"), runtime, "utf8");
-  writeFileSync(path.join(pub, "listings.html"), html, "utf8");
+  writeFileSync(path.join(pub, "listings.html"), publicHtml, "utf8");
   writeFileSync(path.join(pub, "listings-runtime.js"), runtime, "utf8");
+  writeFileSync(path.join(pub, "listings.css"), listingsCss(), "utf8");
+  if (siteOutputReady(projectDir)) {
+    writeDesignedListings(projectDir, live, connection?.url ?? "", connection?.anonKey ?? "", runtime);
+  }
   return { written: true, live };
+}
+
+function writeDesignedListings(projectDir: string, live: boolean, url: string, anonKey: string, runtime: string): void {
+  const output = resolveSiteOutputDir(projectDir);
+  const home = existsSync(output.entryAbs) ? readFileSync(output.entryAbs, "utf8") : "";
+  const chrome = siteChrome(home);
+  const html = siteHtml(live, url, anonKey, chrome.head, chrome.header);
+  writeFileSync(path.join(output.abs, "listings.html"), html, "utf8");
+  writeFileSync(path.join(output.abs, "listings-runtime.js"), runtime, "utf8");
+  writeFileSync(path.join(output.abs, "listings.css"), listingsCss(), "utf8");
+}
+
+function siteChrome(home: string): { head: string; header: string } {
+  const links = [...home.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*>/gi)].map((match) => match[0]);
+  const styles = [...home.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((match) => match[0]);
+  const header = /<header\b[\s\S]*?<\/header>/i.exec(home)?.[0] ?? "";
+  return { head: [...links, ...styles].join("\n  "), header };
 }
 
 function planMarkdown(live: boolean): string {
@@ -53,17 +75,34 @@ function planMarkdown(live: boolean): string {
   ].join("\n");
 }
 
-function siteHtml(live: boolean, url: string, anonKey: string): string {
+function listingsCss(): string {
+  return [
+    "body { margin: 0; font-family: Inter, \"Segoe UI\", sans-serif; background: #fff; color: #17191c; }",
+    "main.hh-listings { max-width: 720px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }",
+    "form, article, ul { display: grid; gap: 8px; }",
+    "label { display: grid; gap: 4px; }",
+    "input, textarea, button { font: inherit; padding: 8px 10px; }",
+    "button { background: #111418; color: #fff; border: 0; border-radius: 8px; }",
+    "",
+  ].join("\n");
+}
+
+function siteHtml(live: boolean, url: string, anonKey: string, head: string, header: string): string {
   const status = live
     ? "The connected service is saved. Sign-in stays unavailable until the page runtime is ready."
     : NOT_LIVE_LINE;
+  const chromeHead = head === "" ? `<link rel="stylesheet" href="listings.css" />` : `${head}\n  <link rel="stylesheet" href="listings.css" />`;
+  const chromeHeader = header === "" ? `<header><strong>Listings</strong></header>` : header;
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <title>Listings</title>
+  ${chromeHead}
 </head>
 <body>
+  ${chromeHeader}
+  <main class="hh-listings" data-listings-page>
   <p data-accounts-status>${status}</p>
   <p>${VIDEO_LIMIT_LINE}</p>
   <form data-sign-up>
@@ -94,6 +133,7 @@ function siteHtml(live: boolean, url: string, anonKey: string): string {
     <label>Photo or video <input name="media" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" /></label>
     <button type="submit" disabled>Save listing</button>
   </form>
+  </main>
   <script type="application/json" data-backend>${JSON.stringify({ url, anonKey, live })}</script>
   <script src="listings-runtime.js"></script>
 </body>
