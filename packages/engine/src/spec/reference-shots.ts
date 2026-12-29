@@ -294,7 +294,7 @@ export function needLine(label: string): string {
 function referenceCorpus(projectDir: string): string {
   const parts = [sectionBody(readOptional(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md")), "References")];
   for (const answer of interviewValues(projectDir)) {
-    if (answer.id === "DP-5.1" || answer.id === "DP-5.2") parts.push(answer.value);
+    if (answer.id === "DP-5.1" || answer.id === "DP-5.2" || answer.id === "Q-18") parts.push(answer.value);
   }
   return parts.filter((part) => part.trim() !== "").join("\n");
 }

@@ -765,9 +765,11 @@ function customerReferencePages(projectDir: string | undefined): ReferencePage[]
   const answers = readInterviewAnswers(projectDir);
   const loved = answers.find((answer) => answer.id === "DP-5.2")?.value ?? "";
   const named = answers.find((answer) => answer.id === "DP-5.1")?.value ?? "";
+  const marked = answers.find((answer) => answer.id === "Q-18")?.value ?? "";
   const sentiment = new Map<string, "love" | "meh" | "hate" | "named">();
   markSentiment(named, sentiment, false);
   markSentiment(loved, sentiment, true);
+  markSentiment(marked, sentiment, true);
   const pages: ReferencePage[] = [];
   for (const entry of NAMED_REFERENCES) {
     const tone = sentiment.get(entry.id);

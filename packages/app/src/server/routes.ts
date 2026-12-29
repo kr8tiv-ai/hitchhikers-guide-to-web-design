@@ -30,6 +30,7 @@ import {
   judgePushback,
   loadConfig,
   loadFacts,
+  syncAnswer,
   interviewSummary,
   suggestedButtons,
   markDependentsForReview,
@@ -6508,6 +6509,13 @@ async function editStoredAnswer(
     );
   }
   await reviseStoredAnswer(projectDir, input.questionId, input.text, input.assumed === true);
+  await syncAnswer(projectDir, {
+    questionId: input.questionId,
+    text: input.text,
+    source: "answer",
+    moveCursor: false,
+    summarize: false,
+  });
   markDependentsForReview(projectDir, input.questionId, input.text);
   const briefFile = path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md");
   if (existsSync(briefFile)) {
