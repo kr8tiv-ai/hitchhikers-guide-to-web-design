@@ -54,13 +54,14 @@ import {
   downscaleChatImage,
   finishChatSiteBuild,
   noteChatBuildProgress,
+  noteChatPhotoProgress,
   planChatSiteBuild,
   prepareChatSiteBuild,
   refreshChatBuildPrompts,
   writeChatDesignTokens,
   writeChatRepairPrompt,
 } from "./chat-site-build.ts";
-import { prepareChatSectionMedia } from "./chat-section-media.ts";
+import { CHAT_PHOTO_FAIL, chatMediaGenerationReady, prepareChatSectionMedia } from "./chat-section-media.ts";
 import { readFlowBuildJob, writeFlowBuildJob } from "./approved-build-inputs.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
@@ -1034,7 +1035,7 @@ export async function draftBriefPlan(projectDir: string, briefMarkdown: string):
     const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
     refreshBuildInputs(projectDir, briefMarkdown, briefAnswers(projectDir));
     writeChatDesignTokens(projectDir);
-    await prepareChatSectionMedia(projectDir, isLiveBuildRunner(projectDir));
+    await prepareChatSectionMedia(projectDir);
     refreshChatBuildPrompts(projectDir, briefMarkdown);
     writeVisualTruth(projectDir);
     return ids;
@@ -1102,7 +1103,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
     const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
     refreshBuildInputs(projectDir, briefMarkdown, answers);
     writeChatDesignTokens(projectDir);
-    await prepareChatSectionMedia(projectDir, isLiveBuildRunner(projectDir));
+    await prepareChatSectionMedia(projectDir);
     refreshChatBuildPrompts(projectDir, briefMarkdown);
     writeVisualTruth(projectDir);
     await writeSweepArtifacts(projectDir, briefMarkdown);
@@ -1443,27 +1444,52 @@ export function readBuildRun(projectDir: string): BuildRunView | null {
   };
 }
 
+async function prepareChatPhotosForBuild(projectDir: string): Promise<void> {
+  if (!chatSiteBuildActive(projectDir)) return;
+  await prepareChatSectionMedia(projectDir);
+  if (!chatMediaGenerationReady(projectDir)) return;
+  noteChatPhotoProgress(projectDir);
+  await prepareChatSectionMedia(projectDir, { generate: true });
+  const brief = readOptional(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"));
+  if (brief !== "") refreshChatBuildPrompts(projectDir, brief);
+}
+
+async function failChatPhotoStart(projectDir: string, reason: string): Promise<void> {
+  const queue = await loadBuildQueue(projectDir);
+  const next = queue?.items.find((item) => item.status === "queued" && PROMPT_ID.test(item.id));
+  const promptId = next?.id ?? "001";
+  await settleItem(projectDir, promptId, "failed", reason, [], []);
+  noteChatBuildStopped(projectDir, reason);
+}
+
 async function runJob(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
   const current = readRunFile(projectDir);
   if (current?.status === "running" && pidAlive(current.pid)) return;
   const { readBuildRevision } = await import("../spec/build-revision.ts");
   const startedGeneration = readBuildRevision(projectDir).generation;
   try {
+    await prepareChatPhotosForBuild(projectDir);
     await refreshUnpassedPrompts(projectDir);
     await runQueue(projectDir, spawnFn);
   } catch (error: unknown) {
-    const run = readRunFile(projectDir);
-    if (run?.status !== "running") return;
     const reason = error instanceof Error ? publicText(error.message) : "The build did not finish.";
-    await settleItem(
-      projectDir,
-      run.promptId,
-      "failed",
-      reason === "" ? "The build did not finish." : reason,
-      run.lastLines,
-      run.filesWritten,
-      run.startedAt,
-    );
+    const run = readRunFile(projectDir);
+    if (run?.status === "running") {
+      await settleItem(
+        projectDir,
+        run.promptId,
+        "failed",
+        reason === "" ? "The build did not finish." : reason,
+        run.lastLines,
+        run.filesWritten,
+        run.startedAt,
+      );
+      if (chatSiteBuildActive(projectDir)) noteChatBuildStopped(projectDir, reason);
+      return;
+    }
+    if (chatSiteBuildActive(projectDir)) {
+      await failChatPhotoStart(projectDir, reason === "" ? CHAT_PHOTO_FAIL : reason);
+    }
   }
   const { finalizeApprovedBuild } = await import("./approved-build.ts");
   try {

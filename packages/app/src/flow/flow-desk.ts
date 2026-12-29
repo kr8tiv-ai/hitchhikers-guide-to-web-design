@@ -64,6 +64,7 @@ import {
   siteNeedsRebuild,
   siteBuildSettled,
   ensureChatBrief,
+  setChatImagineDeps,
   startChatSiteBuild,
   tasteSummary,
   writeBriefHeading,
@@ -84,6 +85,7 @@ import { bindGuidedSampleBuild, isGuidedSampleProject, writeGuidedSampleSite } f
 import { parseMultipartForm } from "../server/uploads.ts";
 import { galleryPreviewFile } from "./preview-file.ts";
 import { awaitFlowImagine, flowImaginePending, scheduleFlowImagine } from "./flow-imagine.ts";
+import { deskImagineDeps } from "../server/desk-imagine.ts";
 import { prepareFlowBuild } from "./flow-build.ts";
 import { renderLocked, renderLogoView, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
 
@@ -476,6 +478,7 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
         applySavedFlowBrief(projectDir);
         writeApprovedBuildInputs(projectDir);
         writeFlowBuildJob(projectDir, { jobId: "started", revision: "", preview: "", error: "" });
+        setChatImagineDeps(projectDir, await deskImagineDeps(projectDir));
         await startChatSiteBuild(projectDir);
         applySavedFlowBrief(projectDir);
         writeApprovedBuildInputs(projectDir);

@@ -25,6 +25,7 @@ import {
   readFlowBuildJob,
   readSectionMedia,
   routesFromPagesAnswer,
+  setChatImagineProvider,
   setChatMediaRunner,
   setProjectBuildRunner,
   siteBuildSettled,
@@ -226,7 +227,7 @@ test("chat build plan is a short queue with one step per chosen section", async 
     assert.equal(plan.steps.some((step) => /deploy|handoff|launch kit/i.test(step.title)), false);
     assert.match(promptText, /Do not paste a design screenshot/);
     assert.match(promptText, /photographs are already on disk/);
-    assert.match(promptText, /\/sections\/opening-1\.webp/);
+    assert.match(promptText, /\/sections\/opening-1\.png/);
     assert.equal(promptText.includes("Generate or reuse clean photography"), false);
     const opening = plan.steps.find((step) => step.sectionId === "opening");
     const menu = plan.steps.find((step) => step.sectionId === "menu");
@@ -257,8 +258,9 @@ test("chat build plan is a short queue with one step per chosen section", async 
     assert.match(progress.line, /Building 1 of 6/);
     const planned = planChatSiteBuild(dir);
     assert.equal(planned.steps.length, 6);
-    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), true);
-    assert.equal(existsSync(path.join(dir, "public", "sections", "menu-1.webp")), true);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "menu-1.png")), false);
     const first = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
     assert.match(first, /Create or edit only these files:/);
     assert.match(first, /Touch nothing else/);
@@ -716,8 +718,8 @@ test("opening notes stay on opening and a chosen background skips generation", a
     const menuPrompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "003.md"), "utf8");
     assert.match(menuPrompt, /- Menu: A grid of pictures/);
     assert.equal(/- Menu:[^\n]*Change requested/.test(menuPrompt), false);
-    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), true);
-    assert.equal(generated > 0, true);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), true);
+    assert.equal(generated, 0);
   } finally {
     setChatMediaRunner(null);
     removeTempDir(dir);
@@ -731,7 +733,7 @@ test("a Q-22 video becomes the section background with a poster still", async ()
   try {
     await prepareSiteBuild(dir, BRIEF);
     assert.equal(existsSync(path.join(dir, "public", "sections", "opening-bg.mp4")), true);
-    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), true);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), true);
     const prompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "002.md"), "utf8");
     assert.match(prompt, /opening-bg\.mp4/);
     assert.match(prompt, /muted, looped, and inline/);
@@ -759,6 +761,111 @@ test("chat close ignores install artifacts, accepts token fonts, and dedupes fin
     const repeated = chatCloseFindings(dir, "001", ["secret.txt", "secret.txt"]);
     assert.equal(repeated.filter((row) => row.includes("secret.txt")).length, 1);
   } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("desk start generates section photos before the first model step", async () => {
+  const dir = bakeryProject();
+  const calls: string[] = [];
+  const modelPrompts: string[] = [];
+  let photosReadyAtFirstStep = false;
+  let sawPreparing = false;
+  mkdirSync(path.join(dir, "public", "sections"), { recursive: true });
+  writeFileSync(path.join(dir, "public", "sections", "opening-1.webp"), PNG);
+  setChatImagineProvider(dir, {
+    async generateImage(req) {
+      calls.push(req.prompt);
+      if (readChatBuildProgress(dir)?.line === "Preparing photos") sawPreparing = true;
+      const destDir = path.join(dir, ".hitchhiker", "assets", "cli-out");
+      mkdirSync(destDir, { recursive: true });
+      writeFileSync(path.join(destDir, `${calls.length}.png`), PNG);
+      return [{}];
+    },
+    async editImage(req) {
+      calls.push(req.prompt);
+      if (readChatBuildProgress(dir)?.line === "Preparing photos") sawPreparing = true;
+      const destDir = path.join(dir, ".hitchhiker", "assets", "cli-out");
+      mkdirSync(destDir, { recursive: true });
+      writeFileSync(path.join(destDir, `${calls.length}.png`), PNG);
+      return { images: [{}] };
+    },
+  });
+  const spawn: BuildSpawn = (request) => {
+    if (modelPrompts.length === 0) {
+      photosReadyAtFirstStep =
+        existsSync(path.join(dir, "public", "sections", "opening-1.png")) &&
+        existsSync(path.join(dir, "public", "sections", "menu-1.png")) &&
+        existsSync(path.join(dir, "public", "sections", "menu-4.png"));
+    }
+    const promptFile = request.args[request.args.indexOf("--prompt-file") + 1] ?? "";
+    if (promptFile !== "" && existsSync(promptFile)) modelPrompts.push(readFileSync(promptFile, "utf8"));
+    return chatSpawn()(request);
+  };
+  setProjectBuildRunner(dir, spawn);
+  try {
+    const started = await startChatSiteBuild(dir);
+    assert.equal(started.buildStarted, true);
+    await siteBuildSettled(dir);
+    assert.equal(sawPreparing, true);
+    assert.equal(photosReadyAtFirstStep, true);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), false);
+    assert.ok(calls.length >= 5);
+    assert.equal(new Set(calls).size, calls.length);
+    const joined = calls.join("\n");
+    assert.match(joined, /Sunrise Bakery/);
+    assert.match(joined, /Neighbourhood sourdough bakery/);
+    assert.match(joined, /Fresh sourdough loaves/);
+    assert.match(joined, /Welcome visitors|Opening/);
+    assert.match(joined, /clean photograph of the subject/);
+    assert.match(joined, /same light and palette/);
+    assert.match(joined, /No text, logo/);
+    assert.match(joined, /distinct from the other photographs/);
+    const log = readFileSync(path.join(dir, ".hitchhiker", "chat-media.log"), "utf8");
+    assert.match(log, /call opening/);
+    assert.match(log, /call menu/);
+    const openingPrompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "002.md"), "utf8");
+    assert.match(openingPrompt, /\/sections\/opening-1\.png/);
+    assert.equal(readBuildRun(dir)?.status, "passed");
+  } finally {
+    setChatImagineProvider(dir, null);
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("photo generation fails twice with Retry and does not ship a design crop", async () => {
+  const dir = bakeryProject();
+  let attempts = 0;
+  mkdirSync(path.join(dir, "public", "sections"), { recursive: true });
+  writeFileSync(path.join(dir, "public", "sections", "opening-1.webp"), PNG);
+  setChatImagineProvider(dir, {
+    async generateImage() {
+      attempts += 1;
+      throw new Error("Imagine is unavailable.");
+    },
+    async editImage() {
+      attempts += 1;
+      throw new Error("Imagine is unavailable.");
+    },
+  });
+  setProjectBuildRunner(dir, chatSpawn());
+  try {
+    const started = await startChatSiteBuild(dir);
+    assert.equal(started.buildStarted, true);
+    await siteBuildSettled(dir);
+    assert.ok(attempts >= 2);
+    assert.equal(readBuildRun(dir)?.status, "failed");
+    assert.match(readBuildRun(dir)?.reason ?? "", /section photos could not be made/);
+    assert.match(readBuildRun(dir)?.reason ?? "", /Retry/);
+    assert.match(readFlowBuildJob(dir)?.error ?? "", /Retry/);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), false);
+    const log = readFileSync(path.join(dir, ".hitchhiker", "chat-media.log"), "utf8");
+    assert.match(log, /fail opening/);
+  } finally {
+    setChatImagineProvider(dir, null);
+    clearProjectBuildRunner(dir);
     removeTempDir(dir);
   }
 });

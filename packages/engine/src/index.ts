@@ -715,13 +715,21 @@ export {
   markChatSiteBuild,
   planChatSiteBuild,
   prepareChatSiteBuild,
+  noteChatPhotoProgress,
   readChatBuildPlan,
   readChatBuildProgress,
 } from "./guide/chat-site-build.ts";
 export type { ChatBuildEffort, ChatBuildPlan, ChatBuildProgress, ChatBuildStep } from "./guide/chat-site-build.ts";
 export { SECTION_MEDIA_REL, readSectionMedia, writeSectionMedia } from "./guide/section-media.ts";
 export type { SectionMediaChoice, SectionMediaMap } from "./guide/section-media.ts";
-export { prepareChatSectionMedia, setChatMediaRunner } from "./guide/chat-section-media.ts";
+export {
+  CHAT_PHOTO_FAIL,
+  prepareChatSectionMedia,
+  setChatImagineDeps,
+  setChatImagineProvider,
+  setChatMediaRunner,
+} from "./guide/chat-section-media.ts";
+export type { ChatImagineDeps, ChatImagineProvider } from "./guide/chat-section-media.ts";
 export {
   PHONE_FRAME_MAX_MS,
   PHONE_LONG_TASK_MAX_MS,

@@ -333,6 +333,19 @@ export function noteChatBuildProgress(projectDir: string, promptId: string): voi
   writeProgress(projectDir, promptId, plan);
 }
 
+export function noteChatPhotoProgress(projectDir: string): void {
+  const plan = readChatBuildPlan(projectDir);
+  const progress: ChatBuildProgress = {
+    promptId: plan?.steps[0]?.id ?? "001",
+    title: "Preparing photos",
+    index: 0,
+    total: plan?.steps.length ?? 0,
+    line: "Preparing photos",
+  };
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  writeFileSync(path.join(projectDir, CHAT_BUILD_PROGRESS_REL), `${JSON.stringify(progress, null, 2)}\n`, "utf8");
+}
+
 export function chatPlanRequirements(plan: ChatBuildPlan): Array<{ id: string; label: string }> {
   const seen = new Set<string>();
   const rows: Array<{ id: string; label: string }> = [];
@@ -581,7 +594,7 @@ function taskFor(
     ].join(" ");
   }
   if (step.kind === "section" && section !== undefined) {
-    const photos = chatSectionPhotoRels(section);
+    const photos = chatSectionPhotoRels(section, projectDir);
     const video = chatSectionVideoRel(projectDir, section.id);
     const note = cleanSectionNote(section);
     const media =
@@ -1166,7 +1179,7 @@ function inlineStepFiles(projectDir: string, step: ChatBuildStep, section: Appro
     ...step.files,
     "src/pages/index.astro",
     "src/styles/tokens.css",
-    ...(section === undefined ? [] : chatSectionPhotoRels(section)),
+    ...(section === undefined ? [] : chatSectionPhotoRels(section, projectDir)),
     ...(section === undefined ? [] : [chatSectionVideoRel(projectDir, section.id)].filter((rel) => rel !== "")),
   ]);
   const lines: string[] = [];
