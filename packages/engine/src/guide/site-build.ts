@@ -2736,13 +2736,14 @@ export function startOwnerSectionRepair(projectDir: string, repairId: string): P
   if (request.status !== "requested" && request.status !== "failed") {
     return Promise.reject(new Error("That repair is already underway or finished."));
   }
+  updateSectionRepair(projectDir, request.id, { status: "running" });
   const job = runOwnerSectionRepairJob(projectDir, request.id, spawnFn);
   repairJobs.set(key, job);
   lastRepairJobs.set(key, job);
   void job.finally(() => {
     if (repairJobs.get(key) === job) repairJobs.delete(key);
   }).catch(() => undefined);
-  return job.then(() => undefined);
+  return Promise.resolve();
 }
 
 export function sectionRepairSettled(projectDir: string): Promise<void> {
@@ -2792,7 +2793,12 @@ async function runOwnerSectionRepairJob(
   const request = readSectionRepair(projectDir, repairId);
   if (request === null) throw new Error("That repair request is not on file.");
   const promptId = promptIdForSection(projectDir, request.sectionId);
-  if (promptId === "") throw new Error("That section has no build prompt to repair.");
+  if (promptId === "") {
+    return updateSectionRepair(projectDir, repairId, {
+      status: "failed",
+      reason: "That section has no build prompt to repair.",
+    });
+  }
   const queueBefore = await loadQueue(projectDir);
   const priorPause = queueBefore?.pause === undefined ? null : queueBefore.pause;
   const priorOutputDigest = outputDigest(projectDir);
@@ -2908,6 +2914,9 @@ function snapshotRepairState(projectDir: string, repairId: string, promptId: str
   }
   const revision = path.join(projectDir, ".hitchhiker", "build-revision.json");
   if (existsSync(revision)) copyFileSync(revision, path.join(root, "build-revision.json"));
+  const queue = path.join(projectDir, ".hitchhiker", "queue.json");
+  if (existsSync(queue)) copyFileSync(queue, path.join(root, "queue.json"));
+  else writeFileSync(path.join(root, "queue-absent"), "1\n", "utf8");
 }
 
 function restoreRepairSnapshot(projectDir: string, request: SectionRepairRequest): void {
@@ -2942,6 +2951,19 @@ function restoreRepairSnapshot(projectDir: string, request: SectionRepairRequest
   }
   const revision = path.join(root, "build-revision.json");
   if (existsSync(revision)) copyFileSync(revision, path.join(projectDir, ".hitchhiker", "build-revision.json"));
+  restoreRepairQueueFile(projectDir, request.id);
+}
+
+function restoreRepairQueueFile(projectDir: string, repairId: string): void {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", repairId);
+  const live = path.join(projectDir, ".hitchhiker", "queue.json");
+  const snap = path.join(root, "queue.json");
+  if (existsSync(snap)) {
+    mkdirSync(path.dirname(live), { recursive: true });
+    copyFileSync(snap, live);
+    return;
+  }
+  if (existsSync(path.join(root, "queue-absent")) && existsSync(live)) rmSync(live);
 }
 
 async function holdQueueForRepair(projectDir: string, queueBefore: QueueFile | null): Promise<void> {
@@ -2973,6 +2995,11 @@ async function restoreQueueAfterRepair(
 }
 
 async function restoreRepairQueue(projectDir: string, request: SectionRepairRequest): Promise<void> {
+  const root = path.join(projectDir, ".hitchhiker", "qa", "repairs", request.id);
+  if (existsSync(path.join(root, "queue.json")) || existsSync(path.join(root, "queue-absent"))) {
+    restoreRepairQueueFile(projectDir, request.id);
+    return;
+  }
   await restoreQueueAfterRepair(projectDir, request.priorPause === undefined ? null : request.priorPause);
 }
 

@@ -364,6 +364,34 @@ test("confirming a taste rule does not invent a lock when DESIGN.md was already 
   }
 });
 
+test("accepting a repair restores an unpaused queue", async () => {
+  const dir = tempDir();
+  try {
+    lockTwoSections(dir);
+    await saveQueue(dir, {
+      items: [
+        { id: "002", kind: "build", status: "passed" },
+        { id: "003", kind: "build", status: "queued" },
+      ],
+    });
+    setProjectBuildRunner(dir, stubRepair(dir, [], "Hero unpaused"));
+    passCompare(dir, []);
+    const recorded = recordSectionRepair(dir, { sectionId: "hero", dimension: "color", note: "Warm the lake light." });
+    await runOwnerSectionRepair(dir, recorded.id);
+    const waiting = await loadQueue(dir);
+    assert.equal(waiting?.pause?.reason, "section-repair");
+    await acceptSectionRepair(dir, recorded.id);
+    const queue = await loadQueue(dir);
+    assert.equal(queue?.pause, undefined);
+    assert.equal(queue?.items.find((item) => item.id === "003")?.status, "queued");
+    assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /Hero unpaused/);
+  } finally {
+    clearProjectBuildRunner(dir);
+    setCompGateDeps(dir, null);
+    removeTempDir(dir);
+  }
+});
+
 test("a manual queue pause stays in place across a section repair", async () => {
   const dir = tempDir();
   try {

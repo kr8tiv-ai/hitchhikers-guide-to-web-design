@@ -368,7 +368,7 @@ function renderCompareReview(
 ): string {
   const pause = readQueuePause(projectDir);
   const reports = listCompareReports(projectDir);
-  if (pause?.reason !== "comp-mismatch" && reports.length === 0) return "";
+  if (pause?.reason !== "comp-mismatch" && reports.length === 0 && readSectionRepairLatest(projectDir) === null) return "";
   const pausedId = pause?.reason === "comp-mismatch" ? pausedPromptId(projectDir) : "";
   const latest =
     (pausedId === "" ? undefined : reports.find((report) => report.promptId === pausedId)) ?? reports[0];
