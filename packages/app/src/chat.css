@@ -718,6 +718,21 @@ body {
 [data-chat-shell] .hh-project-fold {
   margin-top: 8px;
   margin-bottom: 8px;
+  min-width: 0;
+}
+
+[data-chat-shell] .hh-save-line,
+[data-chat-shell] .hh-guided-entry,
+[data-chat-shell] .hh-save-open {
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-chat-shell] .hh-save-line .hh-btn,
+[data-chat-shell] .hh-guided-entry .hh-btn,
+[data-chat-shell] .hh-save-open .hh-btn {
+  max-width: 100%;
+  white-space: normal;
 }
 
 @media (max-width: 900px) {
@@ -1074,5 +1089,10 @@ body {
     justify-content: flex-start;
     overflow-x: auto;
     flex-wrap: nowrap;
+    max-width: 100%;
+    min-width: 0;
+  }
+  [data-chat-shell] .hh-choice {
+    scroll-margin-bottom: 280px;
   }
 }
