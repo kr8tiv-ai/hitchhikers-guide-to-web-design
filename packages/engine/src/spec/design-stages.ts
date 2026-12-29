@@ -175,6 +175,7 @@ export function designReadyForBuild(projectDir: string, brief: string): DesignBu
       critique !== undefined && /missing/i.test(critique.detail) ? critique.detail : "The brief is missing.";
     return { ok: false, reason, checks };
   }
+  if (chatFlowReady(projectDir)) return chatDesignReady(projectDir, brief, checks);
   if (!hasValidPick(projectDir)) {
     clearLostPick(projectDir);
     return { ok: false, reason: PICK_REASON, checks };
@@ -223,7 +224,39 @@ function recordText(state: StageApprovals, key: keyof StageApprovals, text: stri
   state[key] = trimmed;
 }
 
+function chatFlowReady(projectDir: string): boolean {
+  if (existsSync(path.join(projectDir, ".hitchhiker", "chat-site-build.json"))) return true;
+  try {
+    const flow = readSectionFlow(projectDir);
+    return readyForBuild(flow) && flow.picks.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Chat builds already chose sections. Legacy designer checks must not block them. */
+function chatDesignReady(projectDir: string, brief: string, checks: PrebuildReport): DesignBuildGate {
+  if (brief.trim() === "") return { ok: false, reason: "The brief is missing.", checks };
+  try {
+    const flow = readSectionFlow(projectDir);
+    if (!readyForBuild(flow) || flow.picks.length === 0) {
+      return { ok: false, reason: "Choose a design for every section before the build.", checks };
+    }
+  } catch {
+    return { ok: false, reason: "Choose a design for every section before the build.", checks };
+  }
+  const designReason = designFileReason(projectDir);
+  if (designReason !== "") {
+    return { ok: false, reason: "The site style guide could not be written. Press Build again.", checks };
+  }
+  if (!designLockMatches(projectDir)) {
+    return { ok: false, reason: "The site style guide is not ready. Press Build again.", checks };
+  }
+  return { ok: true, reason: "", checks };
+}
+
 function hasValidPick(projectDir: string): boolean {
+  if (chatFlowReady(projectDir)) return true;
   try {
     const deal = readDirectionDeal(projectDir);
     if (deal === null || deal.pickedId === null) return false;

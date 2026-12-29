@@ -2,21 +2,40 @@
  * Chat-flow build plan: short queue, chosen sections, Q-09 routes, image attach.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
   advanceDesignStages,
   buildSpawnArgs,
+  clearProjectBuildRunner,
+  chatCloseFindings,
   compileApprovedBuildInputs,
+  ensureSiteBuild,
+  loadQueue,
   planChatSiteBuild,
   prepareSiteBuild,
+  readBuildRun,
   readChatBuildPlan,
   readChatBuildProgress,
+  readBriefDesk,
+  readDesignLock,
+  readFlowBuildJob,
+  readSectionMedia,
   routesFromPagesAnswer,
+  setChatImagineProvider,
+  setChatMediaRunner,
+  setProjectBuildRunner,
+  siteBuildSettled,
+  startChatSiteBuild,
   writeApprovedBuildInputs,
+  writeFlowBuildJob,
+  writeSectionMedia,
+  type BuildSpawn,
 } from "../src/index.ts";
+import { contrastRatio } from "../src/brand/kit-from-interview.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
 const PNG = Buffer.from(
@@ -30,9 +49,29 @@ const BRIEF = `# Site Brief
 
 Neighbourhood sourdough bakery and morning cafe in Edmonton
 
+## Visitor
+
+Neighbourhood locals One shared path.
+
+## Offer
+
+Pastries laminated and baked before the cafe opens The difference is still the slogan.
+
+## Vibe
+
+Warm, Natural Bright and airy
+
+## References
+
+The field is not stated yet.
+
 ## Pages
 
 Home, Menu, Order, About, Contact Daily bake menu with loaf times, online pre-order for pickup, bakery story, and store hours One shared path.
+
+## Coverage
+
+Uncovered: Q-06a. Covered: Q-01, Q-09.
 
 ## Features
 
@@ -64,6 +103,20 @@ function project(): string {
     })}\n`,
   );
   writeFileSync(path.join(dir, ".hitchhiker", "SITE-BRIEF.md"), BRIEF);
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "tailored-gallery.json"),
+    `${JSON.stringify({
+      round: 1,
+      shown: [],
+      reactions: [
+        { url: "https://tartinebakery.com", reaction: "love" },
+        { url: "https://www.poilane.com", reaction: "love" },
+      ],
+      skipped: false,
+      continued: true,
+      picks: [],
+    })}\n`,
+  );
   writeFileSync(path.join(dir, ".hitchhiker", "brand", "logo.png"), PNG);
   writeFileSync(
     path.join(dir, ".hitchhiker", "brand", "font-pairing.json"),
@@ -163,7 +216,7 @@ test("chat build plan is a short queue with one step per chosen section", async 
     assert.ok(plan.steps.length >= 6 && plan.steps.length <= 10);
     assert.deepEqual(
       plan.steps.map((step) => step.kind),
-      ["tokens", "shell", "section", "section", "motion", "features", "quality", "check"],
+      ["shell", "section", "section", "motion", "features", "quality"],
     );
     assert.equal(plan.steps.filter((step) => step.kind === "section").map((step) => step.sectionId).join(","), "opening,menu");
     const titles = plan.steps.map((step) => step.title).join("\n");
@@ -172,13 +225,18 @@ test("chat build plan is a short queue with one step per chosen section", async 
     const promptText = ids.map((id) => readFileSync(path.join(dir, ".hitchhiker", "prompts", `${id}.md`), "utf8")).join("\n");
     assert.equal(/REQ-DEPLOY|REQ-HANDOFF|REQ-LAUNCH|REQ-PRELAUNCH|REQ-POST-DEPLOY/.test(promptText), false);
     assert.equal(plan.steps.some((step) => /deploy|handoff|launch kit/i.test(step.title)), false);
-    assert.match(promptText, /Do not paste a design screenshot/);
-    assert.match(promptText, /clean photography without baked-in text/);
+    assert.match(promptText, /self-contained Astro component/);
+    assert.match(promptText, /scoped CSS/);
+    assert.match(promptText, /\/sections\/opening-1\.png/);
+    assert.equal(/REQ-CHAT-SECTION|REQ-STRUCT-|REQ-COPY-|REQ-IMAGE-/.test(promptText), false);
+    assert.equal(promptText.includes("Generate or reuse clean photography"), false);
     const opening = plan.steps.find((step) => step.sectionId === "opening");
     const menu = plan.steps.find((step) => step.sectionId === "menu");
     assert.ok(opening && menu);
+    assert.equal(opening.files.join(","), "src/components/SectionOpening.astro");
     assert.equal(opening.effort, "high");
-    assert.equal(plan.steps.find((step) => step.kind === "check")?.effort, "low");
+    assert.equal(plan.steps.find((step) => step.kind === "shell")?.effort, "medium");
+    assert.equal(plan.steps.find((step) => step.kind === "quality")?.effort, "medium");
     assert.ok(opening.images.some((file) => file.endsWith("opening-1-a-edit-2.png")));
     assert.ok(opening.images.some((file) => file.endsWith("logo.png")));
     assert.ok(menu.images.some((file) => file.endsWith("menu-1-b.png")));
@@ -198,9 +256,35 @@ test("chat build plan is a short queue with one step per chosen section", async 
     assert.match(sitemap, /menu/);
     const progress = readChatBuildProgress(dir);
     assert.ok(progress);
-    assert.match(progress.line, /Building 1 of 8/);
+    assert.match(progress.line, /Building 1 of 6/);
     const planned = planChatSiteBuild(dir);
-    assert.equal(planned.steps.length, 8);
+    assert.equal(planned.steps.length, 6);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "menu-1.png")), false);
+    const first = readFileSync(path.join(dir, ".hitchhiker", "prompts", "001.md"), "utf8");
+    assert.match(first, /Return the file contents directly as JSON/);
+    assert.match(first, /## tokens.css/);
+    assert.match(first, /--color-paper/);
+    assert.equal(first.includes("Create or edit only these files:"), false);
+    assert.equal(first.includes("Touch nothing else"), false);
+    assert.equal(first.includes("take screenshots"), false);
+    assert.equal(first.includes("search the web"), false);
+    assert.equal(first.includes("REQ-"), false);
+    assert.equal(first.includes("One shared path."), false);
+    assert.equal(first.includes("The difference is still the slogan."), false);
+    assert.equal(first.includes("The field is not stated yet."), false);
+    assert.equal(first.includes("Uncovered:"), false);
+    assert.equal(first.includes("A · Revised"), false);
+    assert.match(first, /Warm, Natural Bright and airy/);
+    assert.match(first, /tartinebakery\.com/);
+    assert.match(first, /poilane\.com/);
+    const tokens = readFileSync(path.join(dir, ".hitchhiker", "design", "tokens.json"), "utf8");
+    assert.match(tokens, /"surface"/);
+    assert.match(tokens, /"band"/);
+    const brand = readFileSync(path.join(dir, ".hitchhiker", "brand", "BRAND.md"), "utf8");
+    assert.match(brand, /Picked families: Boska and General Sans/);
+    assert.equal(readDesignLock(dir)?.pickedId === "dir-lando-norris", false);
   } finally {
     removeTempDir(dir);
   }
@@ -213,20 +297,529 @@ test("spawn args attach chosen images the same way grok-cli passes them", () => 
     writeFileSync(prompt, "Match the attached design.\n", "utf8");
     const image = path.join(dir, ".hitchhiker", "section-design", "opening-1-a-edit-2.png");
     const logo = path.join(dir, ".hitchhiker", "brand", "logo.png");
-    const args = buildSpawnArgs(dir, prompt, undefined, { effort: "high", images: [image, logo] });
+    const args = buildSpawnArgs(dir, prompt, undefined, { effort: "high", images: [image, logo], chat: true, maxTurns: 1 });
     assert.equal(args[args.indexOf("--effort") + 1], "high");
+    assert.equal(args[args.indexOf("--max-turns") + 1], "1");
+    assert.equal(args[args.indexOf("--tools") + 1], "read_file");
+    assert.equal(args[args.indexOf("--disallowed-tools") + 1], "read_file,search_tool,use_tool");
+    assert.equal(args.includes("--json-schema"), true);
+    assert.equal(args[args.indexOf("--output-format") + 1], "json");
     const file = args[args.indexOf("--prompt-file") + 1];
     assert.ok(file?.endsWith(".json"));
     const blocks = JSON.parse(readFileSync(file ?? "", "utf8")) as Array<{ type: string; mimeType?: string; data?: string; text?: string }>;
     assert.equal(blocks[0]?.type, "text");
     assert.equal(blocks[0]?.text, "Match the attached design.\n");
     assert.equal(blocks[1]?.type, "image");
-    assert.equal(blocks[1]?.mimeType, "image/png");
+    assert.equal(blocks[1]?.mimeType, "image/jpeg");
     assert.equal(blocks[2]?.type, "image");
     const older = buildSpawnArgs(dir, prompt);
     assert.equal(older[older.indexOf("--effort") + 1], "xhigh");
     assert.equal(older[older.indexOf("--prompt-file") + 1], prompt);
   } finally {
+    removeTempDir(dir);
+  }
+});
+
+function shellFiles(): Array<{ path: string; content: string }> {
+  return [
+    {
+      path: "src/layouts/Base.astro",
+      content: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /></head><body><slot /></body></html>\n',
+    },
+    { path: "src/components/Nav.astro", content: "<nav>Home</nav>\n" },
+    { path: "src/components/Logo.astro", content: `---\nconst alt = "Logo";\n---\n<img class="logo" src="/logo.png" alt={alt} />\n` },
+    ...["menu", "order", "about", "contact"].map((page) => ({
+      path: `src/pages/${page}.astro`,
+      content: `<main>${page} from the bakery</main>\n`,
+    })),
+  ];
+}
+
+function filesForPrompt(promptId: string): Array<{ path: string; content: string }> {
+  if (promptId === "001") return shellFiles();
+  if (promptId === "002") return [{ path: "src/components/SectionOpening.astro", content: "<section>Fresh loaves this morning</section>\n" }];
+  if (promptId === "003") return [{ path: "src/components/SectionMenu.astro", content: "<section>Today on the counter</section>\n" }];
+  if (promptId === "004") {
+    return [
+      { path: "src/scripts/motion.ts", content: "export const motion = true;\n" },
+      { path: "src/styles/motion.css", content: "html { scroll-behavior: auto; }\n" },
+    ];
+  }
+  if (promptId === "005") return [{ path: "src/data/copy.ts", content: `export const copy = "Order a loaf for pickup.";\n` }];
+  return [];
+}
+
+function chatReply(files: Array<{ path: string; content: string }>): { pid: number; done: Promise<{ code: number; stdout: string; stderr: string; errorCode: null }> } {
+  return { pid: 424242, done: Promise.resolve({ code: 0, stdout: JSON.stringify({ files }), stderr: "", errorCode: null }) };
+}
+
+test("chat runner passes post-step checks when fonts are stacks and skips legacy drift", async () => {
+  const dir = project();
+  const prompts: string[] = [];
+  const spawn: BuildSpawn = (request) => {
+    const promptFile = request.args[request.args.indexOf("--prompt-file") + 1] ?? "";
+    const raw = readFileSync(promptFile, "utf8");
+    const text = promptFile.endsWith(".json") ? String((JSON.parse(raw) as Array<{ text?: string }>)[0]?.text ?? "") : raw;
+    prompts.push(text);
+    assert.equal(request.args[request.args.indexOf("--max-turns") + 1], "1");
+    assert.equal(request.args[request.args.indexOf("--tools") + 1], "read_file");
+    assert.equal(request.args[request.args.indexOf("--disallowed-tools") + 1], "read_file,search_tool,use_tool");
+    assert.equal(request.effort === "high" || request.effort === "medium", true);
+    if (request.promptId === "001") {
+      mkdirSync(path.join(request.cwd, "reference", "comps"), { recursive: true });
+      writeFileSync(path.join(request.cwd, "reference", "comps", "home.png"), PNG);
+    }
+    return chatReply(filesForPrompt(request.promptId));
+  };
+  setProjectBuildRunner(dir, spawn);
+  try {
+    await prepareSiteBuild(dir, BRIEF);
+    const fonts = readFileSync(path.join(dir, "src", "styles", "fonts.css"), "utf8");
+    assert.match(fonts, /"Boska", "Iowan Old Style"/);
+    await ensureSiteBuild(dir);
+    await siteBuildSettled(dir);
+    const queue = await loadQueue(dir);
+    assert.equal(queue?.items.every((item) => item.status === "passed"), true);
+    assert.equal(prompts.some((text) => text.includes("Design drift failed")), false);
+    assert.equal(readBuildRun(dir)?.status, "passed");
+  } finally {
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a missing section file is sent back once for a corrected file", async () => {
+  const dir = project();
+  const seen: string[] = [];
+  let corrections = 0;
+  const spawn: BuildSpawn = (request) => {
+    const promptFile = request.args[request.args.indexOf("--prompt-file") + 1] ?? "";
+    const raw = readFileSync(promptFile, "utf8");
+    const text = promptFile.endsWith(".json") ? String((JSON.parse(raw) as Array<{ text?: string }>)[0]?.text ?? "") : raw;
+    seen.push(text);
+    if (text.includes("Return corrected file contents")) {
+      corrections += 1;
+      return chatReply(filesForPrompt(request.promptId));
+    }
+    if (request.promptId === "002" && corrections === 0) return chatReply([]);
+    return chatReply(filesForPrompt(request.promptId));
+  };
+  setProjectBuildRunner(dir, spawn);
+  try {
+    await prepareSiteBuild(dir, BRIEF);
+    await ensureSiteBuild(dir);
+    await siteBuildSettled(dir);
+    assert.equal(corrections, 1);
+    const repair = seen.find((text) => text.includes("Return corrected file contents")) ?? "";
+    assert.match(repair, /SectionOpening\.astro is missing/);
+    assert.equal(repair.includes("## Site Brief"), false);
+    assert.equal((await loadQueue(dir))?.items.find((item) => item.id === "002")?.status, "passed");
+  } finally {
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a dead chat build is marked failed so the desk can offer the build again", async () => {
+  const dir = project();
+  try {
+    await prepareSiteBuild(dir, BRIEF);
+    writeFlowBuildJob(dir, { jobId: "started", revision: "", preview: "", error: "" });
+    writeFileSync(
+      path.join(dir, ".hitchhiker", "build-run.json"),
+      `${JSON.stringify({
+        promptId: "001",
+        status: "running",
+        model: "grok-4.7-build-fast",
+        effort: "medium",
+        startedAt: "2026-10-13T00:00:00.000Z",
+        elapsedMs: 10,
+        lastLines: ["Building"],
+        filesWritten: [],
+        reason: "",
+        pid: 999999,
+      })}\n`,
+      "utf8",
+    );
+    const run = readBuildRun(dir);
+    assert.equal(run?.status, "failed");
+    assert.match(run?.reason ?? "", /stopped before it finished/);
+    assert.match(readFlowBuildJob(dir)?.error ?? "", /stopped before it finished/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+function bakeryProject(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-chat-bakery-"));
+  const fixture = bakeryFixtureDir();
+  if (fixture !== "") {
+    cpSync(fixture, dir, { recursive: true });
+  } else {
+    cpSync(project(), dir, { recursive: true });
+    writeBakeryImages(dir);
+  }
+  for (const rel of [
+    "DESIGN.md",
+    "VISUAL-CONSTITUTION.md",
+    "VISUAL-TRUTH.md",
+    "src",
+    "public",
+    "dist",
+    ".hitchhiker/queue.json",
+    ".hitchhiker/prompts",
+    ".hitchhiker/build-run.json",
+    ".hitchhiker/flow-build-job.json",
+    ".hitchhiker/design-lock.json",
+    ".hitchhiker/chat-build-plan.json",
+    ".hitchhiker/chat-build-progress.json",
+  ]) {
+    rmSync(path.join(dir, rel), { recursive: true, force: true });
+  }
+  const pendingPath = path.join(dir, ".hitchhiker", "brief-pending.json");
+  if (existsSync(pendingPath)) {
+    const pending = JSON.parse(readFileSync(pendingPath, "utf8")) as Record<string, unknown>;
+    pending.buildStarted = false;
+    pending.error = "";
+    writeFileSync(pendingPath, `${JSON.stringify(pending, null, 2)}\n`, "utf8");
+  } else {
+    writeFileSync(
+      pendingPath,
+      `${JSON.stringify({
+        status: "approved",
+        draft: {
+          goal: "Neighbourhood sourdough bakery and morning cafe in Edmonton",
+          visitor: "Neighbourhood locals",
+          action: "Order bread for pickup",
+          offer: "Pastries laminated and baked before the cafe opens",
+          vibe: "Warm, Natural Bright and airy",
+          references: "https://tartinebakery.com/\nhttps://www.poilane.com/",
+          exists: "I am starting from nothing",
+          protected: "The field is not stated yet.",
+          motion: "Slow drift",
+          limits: "Privacy, Terms",
+          hosting: "The field is not stated yet.",
+          maintainer: "The field is not stated yet.",
+          pages: "Home, Menu, Order, About, Contact",
+          features: "Online pre-order for pickup and weekly bake-list newsletter",
+          cadence: "No",
+          languages: "English",
+          imagery: "Make videos with Grok Imagine Fresh sourdough loaves",
+          budget: "The field is not stated yet.",
+          session: "Sunrise Bakery",
+          logo: "Yes, make logo ideas",
+          palette: "Suggest colors for me",
+          coverage: "Covered: Q-01, Q-09.",
+        },
+        buildStarted: false,
+        planApproved: true,
+        error: "",
+        fallback: true,
+      })}\n`,
+      "utf8",
+    );
+  }
+  return dir;
+}
+
+function bakeryFixtureDir(): string {
+  const candidates = [
+    "/tmp/bakery-fixture",
+    "/home/ubuntu/.cursor/projects/agent-repos-hitchhikers-guide-to-web-design/uploads/bakery-fixture_4a15.zip",
+  ];
+  if (existsSync("/tmp/bakery-fixture/.hitchhiker/interview.json")) return "/tmp/bakery-fixture";
+  const zip = candidates[1] ?? "";
+  if (zip !== "" && existsSync(zip)) {
+    const dest = mkdtempSync(path.join(tmpdir(), "hh-bakery-fixture-"));
+    const unzip = spawnSync("unzip", ["-q", zip, "-d", dest], { encoding: "utf8" });
+    if (unzip.status === 0 && existsSync(path.join(dest, ".hitchhiker", "interview.json"))) return dest;
+    const nested = path.join(dest, "bakery-fixture");
+    if (existsSync(path.join(nested, ".hitchhiker", "interview.json"))) return nested;
+  }
+  return "";
+}
+
+function writeBakeryImages(dir: string): void {
+  const files = [
+    path.join(dir, ".hitchhiker", "brand", "logo.png"),
+    path.join(dir, ".hitchhiker", "section-design", "opening-1-a-edit-2.png"),
+    path.join(dir, ".hitchhiker", "section-design", "menu-1-b.png"),
+  ];
+  for (const file of files) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    const made = spawnSync(
+      "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xfef9f3:s=96x96",
+        "-vf",
+        "drawbox=x=0:y=0:w=28:h=96:color=0x190200:t=fill,drawbox=x=68:y=0:w=28:h=96:color=0x5e6548:t=fill",
+        "-frames:v",
+        "1",
+        file,
+      ],
+      { encoding: "utf8" },
+    );
+    if (made.status !== 0) writeFileSync(file, PNG);
+  }
+}
+
+function hexDistance(left: string, right: string): number {
+  const parse = (hex: string) => {
+    const value = Number.parseInt(hex.slice(1), 16);
+    return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+}
+
+function chatSpawn(): BuildSpawn {
+  return (request) => chatReply(filesForPrompt(request.promptId));
+}
+
+test("chat build starts from a bakery project with no DESIGN.md and finishes the queue", async () => {
+  const dir = bakeryProject();
+  try {
+    assert.equal(existsSync(path.join(dir, "DESIGN.md")), false);
+    const blocked = await startChatSiteBuild(dir);
+    assert.equal(blocked.buildStarted, false);
+    assert.match(blocked.error, /could not start|not ready|Press Build again|Grok|runner|build/i);
+    assert.equal(existsSync(path.join(dir, ".hitchhiker", "queue.json")), false);
+    assert.match(readFlowBuildJob(dir)?.error ?? "", /could not start|not ready|Press Build again|Grok|runner|build/i);
+    assert.equal(readBriefDesk(dir).buildStarted, false);
+
+    setProjectBuildRunner(dir, chatSpawn());
+    const started = await startChatSiteBuild(dir);
+    assert.equal(started.error, "");
+    assert.equal(started.buildStarted, true);
+    const design = readFileSync(path.join(dir, "DESIGN.md"), "utf8");
+    assert.match(design, /44px/);
+    assert.match(design, /viewport-fit=cover/);
+    assert.match(design, /safe-area/);
+    assert.match(design, /360/);
+    assert.match(design, /390/);
+    assert.match(design, /768/);
+    assert.match(design, /1440/);
+    const paper = /paper:\s*"(#[0-9a-fA-F]{6})"/.exec(design)?.[1]?.toLowerCase() ?? "";
+    const ink = /ink:\s*"(#[0-9a-fA-F]{6})"/.exec(design)?.[1]?.toLowerCase() ?? "";
+    const accent = /accent:\s*"(#[0-9a-fA-F]{6})"/.exec(design)?.[1]?.toLowerCase() ?? "";
+    assert.notEqual(accent, "");
+    assert.notEqual(accent, "#2c0d00");
+    assert.ok(hexDistance(accent, ink) >= 48);
+    assert.ok(hexDistance(accent, paper) >= 48);
+    assert.ok(contrastRatio(accent, paper) >= 3);
+    const layout = readFileSync(path.join(dir, "src", "layouts", "Base.astro"), "utf8");
+    assert.match(layout, /viewport-fit=cover/);
+    const tokens = readFileSync(path.join(dir, "src", "styles", "tokens.css"), "utf8");
+    assert.match(tokens, /44px/);
+    assert.match(tokens, /safe-area-inset/);
+    assert.match(tokens, /360/);
+    assert.match(tokens, /1440/);
+    assert.equal(readDesignLock(dir)?.pickedId, "chat-flow");
+    await siteBuildSettled(dir);
+    const queue = await loadQueue(dir);
+    assert.equal(queue?.items.every((item) => item.status === "passed"), true);
+    assert.equal(readBuildRun(dir)?.status, "passed");
+    assert.equal(existsSync(path.join(dir, "dist", "index.html")), true);
+  } finally {
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("opening notes stay on opening and a chosen background skips generation", async () => {
+  const dir = project();
+  const flowPath = path.join(dir, ".hitchhiker", "section-design.json");
+  const flow = JSON.parse(readFileSync(flowPath, "utf8")) as {
+    options: Array<{ id: string; caption: string }>;
+    changeNote: string;
+  };
+  flow.options = flow.options.filter((option) => option.id !== "opening-1-a-edit-2");
+  flow.changeNote = "Add warm golden sunrise light across the sourdough loaves and keep the headline crisp.";
+  writeFileSync(flowPath, `${JSON.stringify(flow, null, 2)}\n`, "utf8");
+  mkdirSync(path.join(dir, ".hitchhiker", "uploads", "Q-22"), { recursive: true });
+  writeFileSync(path.join(dir, ".hitchhiker", "uploads", "Q-22", "loaves.png"), PNG);
+  writeSectionMedia(dir, {
+    opening: { kind: "image", file: ".hitchhiker/uploads/Q-22/loaves.png" },
+  });
+  let generated = 0;
+  setChatMediaRunner(async () => {
+    generated += 1;
+    return false;
+  });
+  try {
+    assert.deepEqual(readSectionMedia(dir).opening, { kind: "image", file: ".hitchhiker/uploads/Q-22/loaves.png" });
+    const inputs = compileApprovedBuildInputs(dir);
+    const opening = inputs.sections.find((section) => section.id === "opening");
+    const menu = inputs.sections.find((section) => section.id === "menu");
+    assert.match(opening?.description ?? "", /Welcome visitors/);
+    assert.match(opening?.description ?? "", /Change requested: Add warm golden sunrise/);
+    assert.notEqual((opening?.description ?? "").trim(), "");
+    assert.notEqual((opening?.description ?? "").trim(), ".");
+    assert.equal((menu?.description ?? "").includes("Change requested"), false);
+    await prepareSiteBuild(dir, BRIEF);
+    const prompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "002.md"), "utf8");
+    assert.equal(prompt.includes("Design notes: ."), false);
+    assert.match(prompt, /Welcome visitors/);
+    assert.match(prompt, /Change requested: Add warm golden sunrise/);
+    const menuPrompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "003.md"), "utf8");
+    assert.match(menuPrompt, /- Menu: A grid of pictures/);
+    assert.equal(/- Menu:[^\n]*Change requested/.test(menuPrompt), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), true);
+    assert.equal(generated, 0);
+  } finally {
+    setChatMediaRunner(null);
+    removeTempDir(dir);
+  }
+});
+
+test("a Q-22 video becomes the section background with a poster still", async () => {
+  const dir = project();
+  mkdirSync(path.join(dir, ".hitchhiker", "uploads", "Q-22"), { recursive: true });
+  cpSync("/tmp/section-bg.mp4", path.join(dir, ".hitchhiker", "uploads", "Q-22", "opening.mp4"));
+  try {
+    await prepareSiteBuild(dir, BRIEF);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-bg.mp4")), true);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), true);
+    const prompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "002.md"), "utf8");
+    assert.match(prompt, /opening-bg\.mp4/);
+    assert.match(prompt, /muted, looped, and inline/);
+    assert.match(prompt, /prefers reduced motion/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("chat close ignores install artifacts, accepts token fonts, and dedupes findings", async () => {
+  const dir = project();
+  try {
+    await prepareSiteBuild(dir, BRIEF);
+    writeFileSync(
+      path.join(dir, "src", "styles", "tokens.css"),
+      readFileSync(path.join(dir, "src", "styles", "tokens.css"), "utf8").replace(
+        /--font-display:[^;]+;/,
+        "--font-display: var(--font-display);",
+      ),
+      "utf8",
+    );
+    const findings = chatCloseFindings(dir, "001", [".pnpm-store/v3/files/00/abc", "node_modules/astro/package.json", "src/layouts/Base.astro", "reference/comps/home.png"]);
+    assert.equal(findings.some((row) => row.includes("reference/comps")), false);
+    assert.equal(findings.some((row) => row.includes(".pnpm-store")), false);
+    assert.equal(findings.some((row) => /must use Boska|must start with Boska/.test(row)), false);
+    const repeated = chatCloseFindings(dir, "001", ["secret.txt", "secret.txt"]);
+    assert.equal(repeated.filter((row) => row.includes("secret.txt")).length, 1);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("desk start generates section photos before the first model step", async () => {
+  const dir = bakeryProject();
+  const calls: string[] = [];
+  const modelPrompts: string[] = [];
+  let photosReadyAtFirstStep = false;
+  let sawPreparing = false;
+  mkdirSync(path.join(dir, "public", "sections"), { recursive: true });
+  writeFileSync(path.join(dir, "public", "sections", "opening-1.webp"), PNG);
+  setChatImagineProvider(dir, {
+    async generateImage(req) {
+      calls.push(req.prompt);
+      if (readChatBuildProgress(dir)?.line === "Preparing photos") sawPreparing = true;
+      const destDir = path.join(dir, ".hitchhiker", "assets", "cli-out");
+      mkdirSync(destDir, { recursive: true });
+      writeFileSync(path.join(destDir, `${calls.length}.png`), PNG);
+      return [{}];
+    },
+    async editImage(req) {
+      calls.push(req.prompt);
+      if (readChatBuildProgress(dir)?.line === "Preparing photos") sawPreparing = true;
+      const destDir = path.join(dir, ".hitchhiker", "assets", "cli-out");
+      mkdirSync(destDir, { recursive: true });
+      writeFileSync(path.join(destDir, `${calls.length}.png`), PNG);
+      return { images: [{}] };
+    },
+  });
+  const spawn: BuildSpawn = (request) => {
+    if (modelPrompts.length === 0) {
+      photosReadyAtFirstStep =
+        existsSync(path.join(dir, "public", "sections", "opening-1.png")) &&
+        existsSync(path.join(dir, "public", "sections", "menu-1.png")) &&
+        existsSync(path.join(dir, "public", "sections", "menu-4.png"));
+    }
+    const promptFile = request.args[request.args.indexOf("--prompt-file") + 1] ?? "";
+    if (promptFile !== "" && existsSync(promptFile)) modelPrompts.push(readFileSync(promptFile, "utf8"));
+    return chatSpawn()(request);
+  };
+  setProjectBuildRunner(dir, spawn);
+  try {
+    const started = await startChatSiteBuild(dir);
+    assert.equal(started.buildStarted, true);
+    await siteBuildSettled(dir);
+    assert.equal(sawPreparing, true);
+    assert.equal(photosReadyAtFirstStep, true);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), false);
+    assert.ok(calls.length >= 5);
+    assert.equal(new Set(calls).size, calls.length);
+    const joined = calls.join("\n");
+    assert.match(joined, /Sunrise Bakery/);
+    assert.match(joined, /Neighbourhood sourdough bakery/);
+    assert.match(joined, /Fresh sourdough loaves/);
+    assert.match(joined, /Welcome visitors|Opening/);
+    assert.match(joined, /clean photograph of the subject/);
+    assert.match(joined, /same light and palette/);
+    assert.match(joined, /No text, logo/);
+    assert.match(joined, /distinct from the other photographs/);
+    const log = readFileSync(path.join(dir, ".hitchhiker", "chat-media.log"), "utf8");
+    assert.match(log, /call opening/);
+    assert.match(log, /call menu/);
+    const openingPrompt = readFileSync(path.join(dir, ".hitchhiker", "prompts", "002.md"), "utf8");
+    assert.match(openingPrompt, /\/sections\/opening-1\.png is 1x1/);
+    assert.equal(readBuildRun(dir)?.status, "passed");
+  } finally {
+    setChatImagineProvider(dir, null);
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("photo generation fails twice with Retry and does not ship a design crop", async () => {
+  const dir = bakeryProject();
+  let attempts = 0;
+  mkdirSync(path.join(dir, "public", "sections"), { recursive: true });
+  writeFileSync(path.join(dir, "public", "sections", "opening-1.webp"), PNG);
+  setChatImagineProvider(dir, {
+    async generateImage() {
+      attempts += 1;
+      throw new Error("Imagine is unavailable.");
+    },
+    async editImage() {
+      attempts += 1;
+      throw new Error("Imagine is unavailable.");
+    },
+  });
+  setProjectBuildRunner(dir, chatSpawn());
+  try {
+    const started = await startChatSiteBuild(dir);
+    assert.equal(started.buildStarted, true);
+    await siteBuildSettled(dir);
+    assert.ok(attempts >= 2);
+    assert.equal(readBuildRun(dir)?.status, "failed");
+    assert.match(readBuildRun(dir)?.reason ?? "", /section photos could not be made/);
+    assert.match(readBuildRun(dir)?.reason ?? "", /Retry/);
+    assert.match(readFlowBuildJob(dir)?.error ?? "", /Retry/);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.webp")), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "opening-1.png")), false);
+    const log = readFileSync(path.join(dir, ".hitchhiker", "chat-media.log"), "utf8");
+    assert.match(log, /fail opening/);
+  } finally {
+    setChatImagineProvider(dir, null);
+    clearProjectBuildRunner(dir);
     removeTempDir(dir);
   }
 });

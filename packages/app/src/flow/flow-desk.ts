@@ -65,6 +65,7 @@ import {
   siteNeedsRebuild,
   siteBuildSettled,
   ensureChatBrief,
+  setChatImagineDeps,
   startChatSiteBuild,
   tasteSummary,
   writeBriefHeading,
@@ -89,6 +90,7 @@ import { bindGuidedSampleBuild, isGuidedSampleProject, writeGuidedSampleSite } f
 import { parseMultipartForm } from "../server/uploads.ts";
 import { galleryPreviewFile } from "./preview-file.ts";
 import { awaitFlowImagine, flowImaginePending, scheduleFlowImagine } from "./flow-imagine.ts";
+import { deskImagineDeps } from "../server/desk-imagine.ts";
 import { prepareFlowBuild } from "./flow-build.ts";
 import { renderLocked, renderLogoView, renderMotionVideoStep, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
 
@@ -202,12 +204,18 @@ export function openSections(projectDir: string): string {
     job?.error ||
     (run?.status === "failed" ? run.reason : "") ||
     (started && brief.error !== "" && !siteOutputReady(projectDir) ? brief.error : "");
-  const siteReady = siteOutputReady(projectDir);
-  const motion = readyForBuild(state) && !siteReady && error === "" && !buildInFlight(job, run, brief.buildStarted) ? missingMotionStep(projectDir) : "";
+  const busy = run?.status === "running" || run?.status === "queued";
+  const failed = error !== "" || run?.status === "failed" || run?.status === "interrupted";
+  const unfinished = brief.buildStarted && run?.status !== "passed";
+  const siteReady = siteOutputReady(projectDir) && !busy && !failed && !unfinished;
+  const motion =
+    readyForBuild(state) && !siteReady && error === "" && !busy && !unfinished && !buildInFlight(job, run, brief.buildStarted)
+      ? missingMotionStep(projectDir)
+      : "";
   if (motion !== "") {
     return withFlowNotice(projectDir, renderMotionVideoStep(motion));
   }
-  const line = chatBuildLine(projectDir, run, brief.buildStarted, error, siteReady);
+  const line = buildProgressLine(projectDir, run, brief.buildStarted, error, siteReady);
   const transitionPending = state.awaitingTransition && videoWanted(answers) && flowImaginePending(projectDir);
   return withFlowNotice(
     projectDir,
@@ -223,19 +231,6 @@ export function openSections(projectDir: string): string {
       siteNeedsRebuild(projectDir).needed,
     ),
   );
-}
-
-function chatBuildLine(
-  projectDir: string,
-  run: ReturnType<typeof readBuildRun>,
-  buildStarted: boolean,
-  error: string,
-  siteReady: boolean,
-): string {
-  if (siteReady || error !== "") return "";
-  const progress = readChatBuildProgress(projectDir);
-  if (progress !== null && progress.line.trim() !== "") return progress.line;
-  return buildProgressLine(run, buildStarted, error, siteReady);
 }
 
 function buildInFlight(
@@ -296,12 +291,15 @@ function saveInterviewAnswer(projectDir: string, id: string, value: string): voi
 }
 
 function buildProgressLine(
+  projectDir: string,
   run: ReturnType<typeof readBuildRun>,
   buildStarted: boolean,
   error: string,
   siteReady: boolean,
 ): string {
   if (siteReady || error !== "") return "";
+  const chat = readChatBuildProgress(projectDir);
+  if (chat !== null && chat.line.trim() !== "") return chat.line;
   if (run !== null && run.status !== "failed") {
     const detail = readableBuildDetail(run.lastLines.at(-1)?.trim() ?? "", run.promptId);
     if (run.status === "queued") return detail === "" ? "The site build is waiting to start." : `The site build is waiting to start. ${detail}`;
@@ -570,6 +568,7 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
         applySavedFlowBrief(projectDir);
         writeApprovedBuildInputs(projectDir);
         writeFlowBuildJob(projectDir, { jobId: "started", revision: "", preview: "", error: "" });
+        setChatImagineDeps(projectDir, await deskImagineDeps(projectDir));
         await startChatSiteBuild(projectDir);
         applySavedFlowBrief(projectDir);
         writeApprovedBuildInputs(projectDir);
