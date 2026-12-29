@@ -17,17 +17,205 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  unit:
-    name: Lint, typecheck, unit tests, and pack smoke
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+  ubuntu-lint:
+    name: Lint and typecheck (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
+            pnpm install
+          fi
+
+      - name: Lint
+        run: pnpm -r run --if-present lint
+
+      - name: Typecheck
+        run: pnpm exec tsc -b
+
+      - name: Evals from cassettes
+        run: pnpm -r run --if-present eval
+        env:
+          HH_CASSETTE: replay
+
+  ubuntu-unit:
+    name: Unit tests (ubuntu-latest, shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
+            pnpm install
+          fi
+
+      - name: Install ffmpeg
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: Unit tests
+        shell: bash
+        run: node scripts/ci-unit-shard.mjs
+        env:
+          HH_CASSETTE: replay
+          SHARD: ${{ matrix.shard }}
+          SHARDS: "4"
+
+  ubuntu-pack:
+    name: Pack smoke (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
+            pnpm install
+          fi
+
+      - name: Install ffmpeg
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: Pack smoke
+        run: node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
+
+  ubuntu:
+    name: Lint, typecheck, unit tests, and pack smoke (ubuntu-latest)
+    needs: [ubuntu-lint, ubuntu-unit, ubuntu-pack]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require lint, every unit shard, and pack smoke
+        shell: bash
+        run: |
+          lint="${{ needs.ubuntu-lint.result }}"
+          unit="${{ needs.ubuntu-unit.result }}"
+          pack="${{ needs.ubuntu-pack.result }}"
+          echo "lint=${lint} unit=${unit} pack=${pack}"
+          if [ "${lint}" != "success" ] || [ "${unit}" != "success" ] || [ "${pack}" != "success" ]; then
+            echo "::error::Ubuntu CI did not all succeed. A failed, cancelled, or skipped shard fails this check."
+            exit 1
+          fi
+
+  windows-lint:
+    name: Lint and typecheck (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Enable long paths on Windows
-        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
+            pnpm install
+          fi
+
+      - name: Lint
+        run: pnpm -r run --if-present lint
+
+      - name: Typecheck
+        run: pnpm exec tsc -b
+
+      - name: Evals from cassettes
+        run: pnpm -r run --if-present eval
+        env:
+          HH_CASSETTE: replay
+
+  windows-unit:
+    name: Unit tests (windows-latest, shard ${{ matrix.shard }}/4)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Enable long paths on Windows
         run: git config --global core.longpaths true
 
       - name: Checkout
@@ -67,24 +255,80 @@ jobs:
           fi
           ffmpeg -version | head -n 1
 
-      - name: Lint
-        run: pnpm -r run --if-present lint
-
-      - name: Typecheck
-        run: pnpm exec tsc -b
-
       - name: Unit tests
-        run: pnpm -r test
+        shell: bash
+        run: node scripts/ci-unit-shard.mjs
         env:
           HH_CASSETTE: replay
+          SHARD: ${{ matrix.shard }}
+          SHARDS: "4"
 
-      - name: Evals from cassettes
-        run: pnpm -r run --if-present eval
-        env:
-          HH_CASSETTE: replay
+  windows-pack:
+    name: Pack smoke (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Enable long paths on Windows
+        run: git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            echo "::warning::No pnpm-lock.yaml yet. Falling back to pnpm install."
+            pnpm install
+          fi
+
+      - name: Install ffmpeg
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            ffmpeg -version | head -n 1
+            exit 0
+          fi
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            choco install ffmpeg --no-progress -y
+          else
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
 
       - name: Pack smoke
         run: node --experimental-strip-types --test packages/cli/test/pack-243.test.ts
+
+  windows:
+    name: Lint, typecheck, unit tests, and pack smoke (windows-latest)
+    needs: [windows-lint, windows-unit, windows-pack]
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require lint, every unit shard, and pack smoke
+        shell: bash
+        run: |
+          lint="${{ needs.windows-lint.result }}"
+          unit="${{ needs.windows-unit.result }}"
+          pack="${{ needs.windows-pack.result }}"
+          echo "lint=${lint} unit=${unit} pack=${pack}"
+          if [ "${lint}" != "success" ] || [ "${unit}" != "success" ] || [ "${pack}" != "success" ]; then
+            echo "::error::Windows CI did not all succeed. A failed, cancelled, or skipped shard fails this check."
+            exit 1
+          fi
 
   macos:
     name: Lint, typecheck, unit tests, and pack smoke (macos-latest)
