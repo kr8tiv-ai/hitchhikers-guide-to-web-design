@@ -96,6 +96,24 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
     wasConnected: false,
     loginRunning: false,
   };
+  let pending: Promise<GrokConnectionSnapshot> | null = null;
+  let pendingForce = false;
+
+  const request = (forceTiny: boolean): Promise<GrokConnectionSnapshot> => {
+    if (pending !== null) {
+      if (!forceTiny || pendingForce) return pending;
+      return pending.then(
+        () => request(true),
+        () => request(true),
+      );
+    }
+    pendingForce = forceTiny;
+    pending = probe(forceTiny).finally(() => {
+      pending = null;
+      pendingForce = false;
+    });
+    return pending;
+  };
 
   const probe = async (forceTiny: boolean): Promise<GrokConnectionSnapshot> => {
     const version = await runner.run("grok", ["--version"]);
@@ -141,11 +159,11 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
 
   return {
     snapshot() {
-      return probe(false);
+      return request(false);
     },
     recheck() {
       memory.tinyAt = 0;
-      return probe(true);
+      return request(true);
     },
     async startLogin() {
       memory.loginRunning = true;

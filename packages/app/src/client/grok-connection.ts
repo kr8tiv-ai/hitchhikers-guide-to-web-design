@@ -148,7 +148,12 @@ function bindLoginButtons(document: ConnectDocument): void {
 async function pollDesk(document: ConnectDocument): Promise<void> {
   const response = await fetch("/api/grok/status");
   if (!response.ok) return;
-  const snap = (await response.json()) as { canInterview?: boolean; label?: string; reconnect?: boolean };
+  const snap = (await response.json()) as {
+    canInterview?: boolean;
+    label?: string;
+    reconnect?: boolean;
+    guidedSample?: boolean;
+  };
   const label = document.querySelector("[data-grok-status-label]");
   if (label !== null && typeof snap.label === "string") label.textContent = snap.label;
   const status = document.querySelector("[data-grok-status]");
@@ -166,7 +171,11 @@ async function pollDesk(document: ConnectDocument): Promise<void> {
     }
     if (snap.reconnect !== true) existing?.remove?.();
   }
-  if (snap.canInterview !== true && document.querySelector("[data-region='question']") !== null) {
+  if (
+    snap.canInterview !== true &&
+    snap.guidedSample !== true &&
+    document.querySelector("[data-region='question']") !== null
+  ) {
     location.assign("/");
   }
 }

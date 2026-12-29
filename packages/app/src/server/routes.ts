@@ -3299,7 +3299,15 @@ async function handleGet(
       pathname === "/api/grok/recheck-status" && grokConnection !== null
         ? await grokConnection.recheck()
         : await connectionSnapshot();
-    sendJson(req, res, 200, snap ?? { canInterview: true, label: "Grok connected" });
+    const guidedSample = isGuidedSampleProject(liveProjectDir(req, projectDir));
+    sendJson(
+      req,
+      res,
+      200,
+      snap === null
+        ? { canInterview: true, label: "Grok connected", guidedSample }
+        : { ...snap, guidedSample },
+    );
     return;
   }
   if (!connectionPageAllowed(pathname)) {
@@ -6784,7 +6792,8 @@ function renderFirstRun(
       "</head>",
       `    <link rel="stylesheet" href="/src/grok-connection.css" />\n  </head>`,
     );
-    html = html.replace("</body>", `${renderConnectionStatus(grok)}\n    <script type="module" src="/client/grok-connection.js"></script>\n  </body>`);
+    html = html.replace("</header>", `${renderConnectionStatus(grok)}</header>`);
+    html = html.replace("</body>", `    <script type="module" src="/client/grok-connection.js"></script>\n  </body>`);
   }
   html = html.replace(
     `<div class="hh-interview" data-interview>

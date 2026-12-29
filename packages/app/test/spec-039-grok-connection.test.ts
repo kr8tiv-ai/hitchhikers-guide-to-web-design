@@ -218,6 +218,9 @@ test("signed in with a status flag is connected after the status check", async (
     const approvals = await (await fetch(new URL("/approve", handle.url))).text();
     assert.match(approvals, /Grok connected/);
     assert.match(approvals, /data-grok-status="on"/);
+    const headerEnd = approvals.indexOf("</header>");
+    const statusAt = approvals.indexOf("data-grok-status");
+    assert.equal(statusAt > 0 && headerEnd > statusAt, true);
   });
 });
 
@@ -229,6 +232,26 @@ test("a CLI with no status flag is connected only after a tiny official request 
   assert.equal(snap.check, "passed");
   assert.equal(fake.calls.some((call) => call.startsWith("grok ") && (call.includes(" -p") || call.includes("--print") || call.includes("--prompt-file"))), true);
   assert.equal(fake.calls.includes("grok login"), false);
+});
+
+test("overlapping status checks share one tiny request", async () => {
+  const fake = scripted("no-flag-ok");
+  let tinyCalls = 0;
+  const inner = fake.runner.run.bind(fake.runner);
+  fake.runner.run = async (command, args) => {
+    if (args.includes("-p") || args.includes("--print")) {
+      tinyCalls += 1;
+      await new Promise((resolve) => {
+        setTimeout(resolve, 40);
+      });
+    }
+    return inner(command, args);
+  };
+  const runtime = createGrokConnectionRuntime({ runner: fake.runner });
+  const [first, second] = await Promise.all([runtime.snapshot(), runtime.snapshot()]);
+  assert.equal(first.label, CONNECTED_LABEL);
+  assert.equal(second.label, CONNECTED_LABEL);
+  assert.equal(tinyCalls, 1);
 });
 
 test("a CLI with no status flag stays not connected when the tiny request fails", async () => {
@@ -297,6 +320,14 @@ test("the documented offline sample opens without a Grok connection", async () =
     assert.equal(opened.status, 200);
     assert.match(sampleHtml, /Mostly Towels|Guided Sample|guided sample/i);
     assert.equal(sampleHtml.includes("Connect your Grok account"), false);
+    const status = (await (await fetch(new URL("/api/grok/status", handle.url))).json()) as {
+      canInterview?: boolean;
+      guidedSample?: boolean;
+    };
+    assert.equal(status.canInterview, false);
+    assert.equal(status.guidedSample, true);
+    const client = readFileSync(path.join(here, "..", "src", "client", "grok-connection.ts"), "utf8");
+    assert.match(client, /guidedSample !== true/);
   });
 });
 

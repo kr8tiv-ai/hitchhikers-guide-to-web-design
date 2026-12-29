@@ -95,10 +95,17 @@ export function withDeskConnectionStatus(html: string, snapshot: GrokConnectionS
   if (!page.includes("/src/grok-connection.css")) {
     page = page.replace("</head>", `    <link rel="stylesheet" href="/src/grok-connection.css" />\n  </head>`);
   }
+  const pill = renderConnectionStatus(snapshot, "desk");
+  const headerEnd = page.indexOf("</header>");
+  if (headerEnd !== -1) {
+    page = `${page.slice(0, headerEnd)}${pill}${page.slice(headerEnd)}`;
+  } else {
+    page = page.replace("</body>", `<aside class="hh-grok-landmark" aria-label="Grok connection">${pill}</aside>\n  </body>`);
+  }
   const script = page.includes("/client/grok-connection.js")
     ? ""
     : `\n    <script type="module" src="/client/grok-connection.js"></script>`;
-  return page.replace("</body>", `${renderConnectionStatus(snapshot, "desk")}${script}\n  </body>`);
+  return page.replace("</body>", `${script}\n  </body>`);
 }
 
 export function renderConnectionPage(input: {
