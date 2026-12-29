@@ -40,15 +40,22 @@ import {
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
 import { approvedRendererBlock } from "./approved-build-inputs.ts";
 import {
+  CHAT_TURN_CAP,
   chatBuildStepTitle,
+  chatCloseFindings,
   chatPlanRequirements,
   chatPromptEffort,
   chatPromptImages,
+  chatRepairPromptPath,
   chatSiteBuildActive,
+  downscaleChatImage,
   noteChatBuildProgress,
   planChatSiteBuild,
   prepareChatSiteBuild,
+  writeChatDesignTokens,
+  writeChatRepairPrompt,
 } from "./chat-site-build.ts";
+import { readFlowBuildJob, writeFlowBuildJob } from "./approved-build-inputs.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
@@ -571,13 +578,14 @@ export function buildSpawnArgs(
   cwd: string,
   promptPath: string,
   resumeSessionId?: string,
-  options?: { effort?: string; images?: readonly string[] },
+  options?: { effort?: string; images?: readonly string[]; maxTurns?: number; chat?: boolean },
 ): string[] {
   const head = ["--no-auto-update", "--no-alt-screen"];
   if (resumeSessionId !== undefined && resumeSessionId !== "") head.push("--resume", resumeSessionId);
   const effort = options?.effort !== undefined && options.effort !== "" ? options.effort : BUILD_EFFORT;
   const images = options?.images ?? [];
-  const promptFile = images.length > 0 ? writeImagePromptFile(cwd, promptPath, images) : promptPath;
+  const promptFile = images.length > 0 ? writeImagePromptFile(cwd, promptPath, images, options?.chat === true) : promptPath;
+  const chat = options?.chat === true;
   return [
     ...head,
     "--prompt-file",
@@ -590,21 +598,24 @@ export function buildSpawnArgs(
     "streaming-json",
     "--effort",
     effort,
+    ...(options?.maxTurns !== undefined && options.maxTurns > 0 ? ["--max-turns", String(options.maxTurns)] : []),
+    ...(chat ? ["--deny", "WebSearch(*)", "--deny", "WebFetch(*)"] : []),
     ...buildConfinementArgs(cwd),
   ];
 }
 
 /** Same image content blocks grok-cli.ts writes for --prompt-json. */
-function writeImagePromptFile(cwd: string, promptPath: string, images: readonly string[]): string {
+function writeImagePromptFile(cwd: string, promptPath: string, images: readonly string[], chat = false): string {
   const prompt = readOptional(promptPath);
   const blocks: Array<Record<string, string>> = [{ type: "text", text: prompt }];
   for (const image of images) {
     if (!existsSync(image)) continue;
-    const bytes = readFileSync(image);
+    const attached = chat ? downscaleChatImage(cwd, image) : image;
+    const bytes = readFileSync(attached);
     if (bytes.byteLength > 20 * 1024 * 1024) continue;
     blocks.push({
       type: "image",
-      mimeType: imageMime(image),
+      mimeType: imageMime(attached),
       data: bytes.toString("base64"),
     });
   }
@@ -1013,6 +1024,7 @@ export async function draftBriefPlan(projectDir: string, briefMarkdown: string):
   if (chatSiteBuildActive(projectDir)) {
     const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
     refreshBuildInputs(projectDir, briefMarkdown, briefAnswers(projectDir));
+    writeChatDesignTokens(projectDir);
     writeVisualTruth(projectDir);
     return ids;
   }
@@ -1078,7 +1090,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
     chosenStack(projectDir, briefMarkdown, answers);
     const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
     refreshBuildInputs(projectDir, briefMarkdown, answers);
-    writeBrandKit(projectDir, answers);
+    writeChatDesignTokens(projectDir);
     writeVisualTruth(projectDir);
     await writeSweepArtifacts(projectDir, briefMarkdown);
     await replaceBuildQueue(projectDir, ids);
@@ -1266,6 +1278,11 @@ export async function reconcileSiteBuild(projectDir: string): Promise<boolean> {
   const run = readRunFile(projectDir);
   if (run === null || run.status !== "running") return false;
   if (pidAlive(run.pid)) return false;
+  if (chatSiteBuildActive(projectDir)) {
+    settleDeadChatBuild(projectDir);
+    await setStatus(projectDir, run.promptId, "failed");
+    return true;
+  }
   if (runnerFor(projectDir) !== null) {
     await recoverSiteBuild(projectDir);
     return true;
@@ -1348,7 +1365,55 @@ export async function resumePausedQueue(projectDir: string): Promise<void> {
   if (outcome === "rejected") throw new Error("That prompt is not waiting.");
 }
 
+/** A chat build whose process is gone is failed, so the desk can offer Build again. */
+function settleDeadChatBuild(projectDir: string): void {
+  if (!chatSiteBuildActive(projectDir)) return;
+  if (jobs.has(path.resolve(projectDir))) return;
+  const run = readRunFile(projectDir);
+  if (run === null || run.status !== "running") return;
+  if (pidAlive(run.pid)) return;
+  const reason = "The build stopped before it finished.";
+  writeRun(projectDir, {
+    ...run,
+    status: "failed",
+    reason,
+    pid: null,
+    elapsedMs: elapsed(run),
+  });
+  markQueuePromptFailed(projectDir, run.promptId);
+  noteChatBuildStopped(projectDir, reason);
+}
+
+function markQueuePromptFailed(projectDir: string, promptId: string): void {
+  const file = path.join(projectDir, ".hitchhiker", "queue.json");
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { items?: unknown }).items)) return;
+    const queue = parsed as { items: Array<{ id?: unknown; status?: unknown }> };
+    let changed = false;
+    for (const item of queue.items) {
+      if (item.id !== promptId || item.status === "failed") continue;
+      item.status = "failed";
+      changed = true;
+    }
+    if (changed) writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  } catch {
+    // The desk still reads the failed run.
+  }
+}
+
+function noteChatBuildStopped(projectDir: string, reason: string): void {
+  const job = readFlowBuildJob(projectDir);
+  writeFlowBuildJob(projectDir, {
+    jobId: "",
+    revision: job?.revision ?? "",
+    preview: job?.preview ?? "",
+    error: reason.trim() === "" ? "The site build did not finish." : reason,
+  });
+}
+
 export function readBuildRun(projectDir: string): BuildRunView | null {
+  settleDeadChatBuild(projectDir);
   const run = readRunFile(projectDir);
   if (run === null) return null;
   return {
@@ -1440,15 +1505,24 @@ async function spawnPrompt(
   let sealed = false;
   let handle: BuildSpawnHandle;
   pruneProjectTmpDir(projectDir);
-  const sessionPath = writeSessionPrompt(projectDir, promptId, promptPath, priorRecovery);
+  const repairPath = chatRepairPromptPath(projectDir, promptId);
+  const useRepair =
+    chatSiteBuildActive(projectDir) && prior?.promptId === promptId && prior.recoveryRerun === true && existsSync(repairPath);
+  const sessionPath = useRepair ? repairPath : writeSessionPrompt(projectDir, promptId, promptPath, priorRecovery);
   const effort = effortForPrompt(projectDir, promptId);
   const images = chatPromptImages(projectDir, promptId);
+  const chat = chatSiteBuildActive(projectDir);
   noteChatBuildProgress(projectDir, promptId);
   const stepTitle = chatBuildStepTitle(projectDir, promptId);
   try {
     handle = spawnFn({
       command: "grok",
-      args: buildSpawnArgs(projectDir, sessionPath, resumeSession === "" ? undefined : resumeSession, { effort, images }),
+      args: buildSpawnArgs(projectDir, sessionPath, resumeSession === "" ? undefined : resumeSession, {
+        effort,
+        images,
+        chat,
+        ...(chat ? { maxTurns: CHAT_TURN_CAP } : {}),
+      }),
       cwd: projectDir,
       promptId,
       model: BUILD_MODEL,
@@ -1632,23 +1706,27 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
           const gate = buildGates.get(key);
           if (gate !== undefined) await gate({ projectDir, promptId: next.id, files: attempt.files });
           enforcePromptClose(projectDir, next.id, attempt.files);
-          const { ensureBuiltOutput } = await import("./approved-build.ts");
-          await ensureBuiltOutput(projectDir, next.id);
-          // 245l's screenshot loop is not in this tree, so the compare gate is its own close step.
-          const comp = await closeWithCompGate(
-            projectDir,
-            next.id,
-            spawnFn,
-            attempt.lines,
-            attempt.files,
-            attempt.startedAt,
-            outside.hits,
-          );
-          if (comp !== "ok") return;
+          if (!chatSiteBuildActive(projectDir)) {
+            const { ensureBuiltOutput } = await import("./approved-build.ts");
+            await ensureBuiltOutput(projectDir, next.id);
+            // 245l's screenshot loop is not in this tree, so the compare gate is its own close step.
+            const comp = await closeWithCompGate(
+              projectDir,
+              next.id,
+              spawnFn,
+              attempt.lines,
+              attempt.files,
+              attempt.startedAt,
+              outside.hits,
+            );
+            if (comp !== "ok") return;
+          }
           const reason = outside.readPath !== "" ? outsideWarning(outside.readPath) : "";
           await settleItem(projectDir, next.id, "passed", reason, attempt.lines, attempt.files, attempt.startedAt, outside.hits);
-          await maybeRunSectionStills(projectDir, next.id);
-          await maybeRunBeauty(projectDir, next.id);
+          if (!chatSiteBuildActive(projectDir)) {
+            await maybeRunSectionStills(projectDir, next.id);
+            await maybeRunBeauty(projectDir, next.id);
+          }
         } catch (error: unknown) {
           const reason = error instanceof Error ? publicText(error.message) : "The build did not finish.";
           const text = reason === "" ? "The build did not finish." : reason;
@@ -1826,21 +1904,25 @@ async function adoptDeadRun(projectDir: string): Promise<"continue" | "halt" | "
       const gate = buildGates.get(path.resolve(projectDir));
       if (gate !== undefined) await gate({ projectDir, promptId: run.promptId, files });
       enforcePromptClose(projectDir, run.promptId, files);
-      const comp = await closeWithCompGate(
-        projectDir,
-        run.promptId,
-        runnerFor(projectDir),
-        run.lastLines,
-        files,
-        run.startedAt,
-        outside.hits,
-      );
-      if (comp !== "ok") return "halt";
+      if (!chatSiteBuildActive(projectDir)) {
+        const comp = await closeWithCompGate(
+          projectDir,
+          run.promptId,
+          runnerFor(projectDir),
+          run.lastLines,
+          files,
+          run.startedAt,
+          outside.hits,
+        );
+        if (comp !== "ok") return "halt";
+      }
       const recovered = recoveredReason(run.promptId);
       const reason = outside.readPath !== "" ? outsideWarning(outside.readPath) : recovered;
       await settleItem(projectDir, run.promptId, "passed", reason, run.lastLines, files, run.startedAt, outside.hits);
-      await maybeRunSectionStills(projectDir, run.promptId);
-      await maybeRunBeauty(projectDir, run.promptId);
+      if (!chatSiteBuildActive(projectDir)) {
+        await maybeRunSectionStills(projectDir, run.promptId);
+        await maybeRunBeauty(projectDir, run.promptId);
+      }
       stampRecovery(projectDir, recovered, false);
       return "continue";
     } catch (error: unknown) {
@@ -3360,6 +3442,11 @@ async function noteCompPause(
 /** Save leftover project files, then fail the prompt when dist it owns still has bad visitor copy, a placeholder contact, a repeated sentence, a bad document head, a listing structure its requirements own, a hero that misses its variant structure, or a broken signature moment. */
 function enforcePromptClose(projectDir: string, promptId: string, files: readonly string[]): void {
   commitGeneratedFiles(projectDir, promptId);
+  if (chatSiteBuildActive(projectDir)) {
+    const findings = chatCloseFindings(projectDir, promptId, files);
+    if (findings.length > 0) throw new Error(`Chat check failed. ${findings.join(" ")}`);
+    return;
+  }
   const promptText = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
   const copyReason = visibleCopyCloseReason(projectDir, promptId, promptText, files);
   const surfaceReason = surfaceCloseReason(projectDir, promptId, promptText, files);
@@ -3684,6 +3771,7 @@ function ownedPageDistHits(projectDir: string, promptText: string, files: readon
 
 /** Session text only. The prompt file's task stays as it was written. */
 function writeSessionPrompt(projectDir: string, promptId: string, promptPath: string, priorRecovery: string): string {
+  if (chatSiteBuildActive(projectDir)) return promptPath;
   const promptText = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
   const ownedFiles = parseExpectedFiles(promptText);
   const surface = isSurfaceCloseReason(priorRecovery);
@@ -3750,8 +3838,31 @@ async function failOrRerunCloseFailure(
   const run = readRunFile(projectDir);
   const already = run?.promptId === promptId && run.recoveryRerun === true;
   const promptText = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
-  if (!canRerunCloseFailure(reason, startedOverPrevious, promptText, files) || already) {
+  const chatRepair = chatSiteBuildActive(projectDir) && reason.startsWith("Chat check failed.");
+  if (chatRepair && !already) {
+    writeChatRepairPrompt(projectDir, promptId, reason.replace(/^Chat check failed\.\s*/, ""));
+    await setStatus(projectDir, promptId, "queued");
+    const current = readRunFile(projectDir) ?? run;
+    const same = current?.promptId === promptId;
+    writeRun(projectDir, {
+      promptId,
+      status: "interrupted",
+      model: current?.model && current.model !== "" ? current.model : BUILD_MODEL,
+      effort: current?.effort && current.effort !== "" ? current.effort : effortForPrompt(projectDir, promptId),
+      startedAt: same && current !== null ? current.startedAt : startedAt,
+      elapsedMs: same && current !== null ? elapsed(current) : 0,
+      lastLines: [...lines],
+      filesWritten: [...files],
+      reason,
+      pid: null,
+      recovery: reason,
+      recoveryRerun: true,
+    });
+    return "rerun";
+  }
+  if (chatSiteBuildActive(projectDir) || !canRerunCloseFailure(reason, startedOverPrevious, promptText, files) || already) {
     await settleItem(projectDir, promptId, "failed", reason, lines, files, startedAt, outside);
+    if (chatSiteBuildActive(projectDir)) noteChatBuildStopped(projectDir, reason);
     return "failed";
   }
   await setStatus(projectDir, promptId, "queued");
@@ -3872,6 +3983,7 @@ function recordVisibleCopyBaseline(projectDir: string, promptId: string, started
 }
 
 async function refreshUnpassedPrompts(projectDir: string, onlyId?: string): Promise<void> {
+  if (chatSiteBuildActive(projectDir)) return;
   const queue = await loadBuildQueue(projectDir);
   if (queue === null) return;
   for (const item of queue.items) {

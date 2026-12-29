@@ -224,6 +224,7 @@ function recordText(state: StageApprovals, key: keyof StageApprovals, text: stri
 }
 
 function hasValidPick(projectDir: string): boolean {
+  if (existsSync(path.join(projectDir, ".hitchhiker", "chat-site-build.json"))) return true;
   try {
     const deal = readDirectionDeal(projectDir);
     if (deal === null || deal.pickedId === null) return false;

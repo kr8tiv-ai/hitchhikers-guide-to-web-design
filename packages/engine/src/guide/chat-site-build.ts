@@ -1,16 +1,20 @@
 /**
- * Chat-flow site build. Mechanical files are written here. Grok gets a short
- * queue: tokens, shell, one step per chosen section, motion, features, quality,
- * and a check. Deploy, handoff, and the launch kit stay off this queue.
+ * Chat-flow site build. Tokens, fonts, and brand families are written here.
+ * Grok gets a short queue: shell, one step per chosen section, motion,
+ * features, quality, and a check. Deploy, handoff, and the launch kit stay
+ * off this queue.
  */
 
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { TYPE_LIBRARY } from "../brand/type-library.ts";
 import { packagedPackage } from "../packaged-dir.ts";
+import { writeDesignExports } from "../spec/design-export.ts";
+import { lintDesignMd } from "../spec/design-md-lint.ts";
 import { writeChosenSitemap } from "../spec/design-stages.ts";
 import { planFromBrief, type BriefAnswer } from "../spec/brief-plan.ts";
-import { SITE_RULES } from "../spec/site-rules.ts";
 import { transitionClipRel } from "../spec/section-design-flow.ts";
 import {
   compileApprovedBuildInputs,
@@ -19,10 +23,13 @@ import {
   type ApprovedSectionInput,
 } from "./approved-build-inputs.ts";
 import { loadFacts } from "./suggest.ts";
+import { readTailored } from "./tailored-gallery.ts";
 
 export const CHAT_SITE_BUILD_REL = ".hitchhiker/chat-site-build.json";
 export const CHAT_BUILD_PLAN_REL = ".hitchhiker/chat-build-plan.json";
 export const CHAT_BUILD_PROGRESS_REL = ".hitchhiker/chat-build-progress.json";
+export const CHAT_TURN_CAP = 20;
+export const CHAT_ATTACH_WIDTH = 1024;
 
 export type ChatBuildEffort = "low" | "medium" | "high";
 
@@ -30,7 +37,7 @@ export interface ChatBuildStep {
   id: string;
   title: string;
   effort: ChatBuildEffort;
-  kind: "tokens" | "shell" | "section" | "motion" | "features" | "quality" | "check";
+  kind: "shell" | "section" | "motion" | "features" | "quality" | "check";
   sectionId: string;
   files: string[];
   requirements: string[];
@@ -49,7 +56,32 @@ export interface ChatBuildProgress {
   line: string;
 }
 
+export interface ChatPalette {
+  paper: string;
+  ink: string;
+  accent: string;
+  muted: string;
+  surface: string;
+  band: string;
+  leaf: string;
+}
+
 const SKIP_TEMPLATE = new Set(["node_modules", ".git", "dist", ".astro"]);
+const SKIP_BRIEF = [
+  /^one shared path\.?$/i,
+  /^the difference is still the slogan\.?$/i,
+  /^the field is not stated yet\.?$/i,
+];
+const DISPLAY_FALLBACK = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
+const BODY_FALLBACK = '"Avenir Next", "Segoe UI", sans-serif';
+const FORBIDDEN_WRITE = [
+  "DESIGN.md",
+  "VISUAL-CONSTITUTION.md",
+  "VISUAL-TRUTH.md",
+  ".hitchhiker/brand/BRAND.md",
+  ".hitchhiker/design/tokens.json",
+  ".hitchhiker/design/tailwind-theme.css",
+];
 
 export function markChatSiteBuild(projectDir: string): void {
   mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
@@ -79,21 +111,21 @@ export function planChatSiteBuild(projectDir: string): ChatBuildPlan {
     steps.push({ ...step, id: String(steps.length + 1).padStart(3, "0") });
   };
 
-  push({
-    title: "Set up brand tokens from the chosen designs",
-    effort: "high",
-    kind: "tokens",
-    sectionId: "",
-    files: ["src/styles/tokens.css", "src/styles/fonts.css", "DESIGN.md"],
-    requirements: ["REQ-CHAT-TOKENS", "REQ-TOKENS", "REQ-FONTS", "REQ-LOGO"],
-    images: uniqueFiles([logo, ...sectionImages]),
+  const pageFiles = inputs.routes.map((title) => {
+    const id = title.toLowerCase() === "home" ? "index" : slug(title);
+    return id === "index" ? "src/pages/index.astro" : `src/pages/${id}.astro`;
   });
   push({
     title: "Build the page shell and navigation",
-    effort: "high",
+    effort: "medium",
     kind: "shell",
     sectionId: "",
-    files: ["src/layouts/Base.astro", "src/components/Nav.astro", "src/components/Logo.astro", "src/pages/index.astro"],
+    files: uniqueFiles([
+      "src/layouts/Base.astro",
+      "src/components/Nav.astro",
+      "src/components/Logo.astro",
+      ...pageFiles,
+    ]),
     requirements: ["REQ-CHAT-SHELL", "REQ-LAYOUT", "REQ-NAV", "REQ-ROUTES", ...planned.pages.map((page) => `REQ-PAGE-${page.id}`)],
     images: uniqueFiles([logo, sectionImages[0] ?? ""]),
   });
@@ -114,7 +146,7 @@ export function planChatSiteBuild(projectDir: string): ChatBuildPlan {
     effort: "medium",
     kind: "motion",
     sectionId: "",
-    files: ["src/scripts/motion.ts", "src/styles/motion.css", "src/pages/index.astro"],
+    files: ["src/scripts/motion.ts", "src/styles/motion.css", "src/pages/index.astro", "public/hero-film.mp4"],
     requirements: ["REQ-CHAT-MOTION", "REQ-MOTION-CLOCK"],
     images: uniqueFiles([logo, sectionImages[0] ?? ""]),
   });
@@ -123,25 +155,25 @@ export function planChatSiteBuild(projectDir: string): ChatBuildPlan {
     effort: "medium",
     kind: "features",
     sectionId: "",
-    files: ["src/pages/index.astro", "src/data/copy.ts"],
+    files: uniqueFiles(["src/pages/index.astro", "src/data/copy.ts", ...pageFiles]),
     requirements: ["REQ-CHAT-FEATURES", ...planned.features.map((feature) => featureRequirement(feature))],
     images: uniqueFiles([logo]),
   });
   push({
     title: "Quality pass against the chosen designs",
-    effort: "high",
+    effort: "medium",
     kind: "quality",
     sectionId: "",
-    files: ["src/pages/index.astro", "src/styles/tokens.css"],
+    files: uniqueFiles(["src/pages/index.astro", "src/layouts/Base.astro", "src/components/Nav.astro", ...pageFiles]),
     requirements: ["REQ-CHAT-QUALITY", "REQ-ONCE-OVER"],
     images: uniqueFiles([logo, ...sectionImages]),
   });
   push({
     title: "Check the built site on phone and desktop",
-    effort: "low",
+    effort: "medium",
     kind: "check",
     sectionId: "",
-    files: ["dist/index.html"],
+    files: uniqueFiles(["dist/index.html", "src/pages/index.astro", ...pageFiles]),
     requirements: ["REQ-CHAT-CHECK", "REQ-GATE-VISUAL"],
     images: uniqueFiles([logo, ...sectionImages]),
   });
@@ -154,10 +186,30 @@ export function prepareChatSiteBuild(projectDir: string, briefMarkdown: string):
   writeApprovedBuildInputs(projectDir);
   writeChosenSitemap(projectDir, briefMarkdown, answers);
   writeMechanicalSite(projectDir, briefMarkdown, answers);
+  writeChatDesignTokens(projectDir);
   const plan = planChatSiteBuild(projectDir);
   writePlanFiles(projectDir, briefMarkdown, plan);
   writeProgress(projectDir, plan.steps[0]?.id ?? "001", plan);
   return plan.steps.map((step) => step.id);
+}
+
+/** Rewrite token files after the brand kit so a dealt direction cannot rename the chosen fonts. */
+export function writeChatDesignTokens(projectDir: string): ChatPalette {
+  const inputs = compileApprovedBuildInputs(projectDir);
+  const display = inputs.font.display.trim() || "Fraunces";
+  const body = inputs.font.body.trim() || "Source Sans 3";
+  const palette = sampleChatPalette(projectDir, inputs);
+  mkdirSync(path.join(projectDir, "src", "styles"), { recursive: true });
+  mkdirSync(path.join(projectDir, ".hitchhiker", "brand"), { recursive: true });
+  mkdirSync(path.join(projectDir, ".hitchhiker", "design"), { recursive: true });
+  writeFonts(projectDir, display, body);
+  writeTokensCss(projectDir, display, body, palette);
+  const markdown = renderChatDesignMd(projectDir, display, body, palette);
+  writeFileSync(path.join(projectDir, "DESIGN.md"), markdown, "utf8");
+  if (lintDesignMd(markdown).ok) writeDesignExports(projectDir, markdown);
+  else writeTokenExports(projectDir, display, body, palette);
+  writeBrandFamilies(projectDir, display, body, palette);
+  return palette;
 }
 
 export function readChatBuildPlan(projectDir: string): ChatBuildPlan | null {
@@ -228,6 +280,112 @@ export function chatPlanRequirements(plan: ChatBuildPlan): Array<{ id: string; l
   return rows;
 }
 
+export function chatCloseFindings(projectDir: string, promptId: string, files: readonly string[]): string[] {
+  const findings: string[] = [];
+  const plan = readChatBuildPlan(projectDir);
+  const step = plan?.steps.find((row) => row.id === promptId);
+  const inputs = compileApprovedBuildInputs(projectDir);
+  const display = inputs.font.display.trim();
+  const body = inputs.font.body.trim();
+  checkFontStack(projectDir, "src/styles/fonts.css", "font-display", display, findings);
+  checkFontStack(projectDir, "src/styles/fonts.css", "font-body", body, findings);
+  checkFontStack(projectDir, "src/styles/tokens.css", "font-display", display, findings);
+  checkFontStack(projectDir, "src/styles/tokens.css", "font-body", body, findings);
+  const logo = path.join(projectDir, "src", "components", "Logo.astro");
+  if (existsSync(logo)) {
+    const text = readFileSync(logo, "utf8");
+    if (/base64/i.test(text) || /<svg[\s>]/i.test(text)) {
+      findings.push("Logo.astro must show the logo image file.");
+    }
+  }
+  const allowed = allowedWrites(step);
+  for (const file of files) {
+    const rel = file.replaceAll("\\", "/").replace(/^\.\//, "");
+    if (rel.startsWith("reference/comps/") || rel.includes("/reference/comps/")) {
+      findings.push(`Do not write new reference comps: ${rel}.`);
+      continue;
+    }
+    if (FORBIDDEN_WRITE.includes(rel)) {
+      findings.push(`Leave ${rel} as the build wrote it.`);
+      continue;
+    }
+    if (rel === "src/styles/fonts.css" || rel === "src/styles/tokens.css") continue;
+    if (step !== undefined && !writeAllowed(rel, allowed, step.kind)) {
+      findings.push(`This step may edit only ${step.files.join(", ")}. Found ${rel}.`);
+    }
+  }
+  if (step?.kind === "section" && step.sectionId !== "") {
+    const component = `src/components/Section${pascal(step.sectionId)}.astro`;
+    if (!existsSync(path.join(projectDir, component))) findings.push(`${component} is missing.`);
+  }
+  for (const file of files) {
+    const rel = file.replaceAll("\\", "/");
+    if (!/\.(astro|html|ts|css|md)$/i.test(rel)) continue;
+    const abs = path.join(projectDir, rel);
+    if (!existsSync(abs) || !statSync(abs).isFile()) continue;
+    const text = readFileSync(abs, "utf8");
+    if (/\b(lorem ipsum|TODO|placeholder copy)\b/i.test(text)) findings.push(`${rel} still has placeholder copy.`);
+  }
+  if (step?.kind === "check") {
+    for (const section of inputs.sections) {
+      const component = path.join(projectDir, "src", "components", `Section${pascal(section.id)}.astro`);
+      if (!existsSync(component)) findings.push(`Section ${sectionLabel(section)} is missing.`);
+    }
+  }
+  return findings;
+}
+
+export function writeChatRepairPrompt(projectDir: string, promptId: string, reason: string): string {
+  const plan = readChatBuildPlan(projectDir);
+  const step = plan?.steps.find((row) => row.id === promptId);
+  const files = step?.files.join(", ") ?? "the files this step owns";
+  const file = path.join(projectDir, ".hitchhiker", `chat-repair-${promptId}.md`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const body = [
+    "Fix only these problems. Do not start the step over.",
+    `Edit only: ${files}.`,
+    "Do not take screenshots, search the web, or read outside this project.",
+    "A font stack is correct when it starts with the chosen family.",
+    "",
+    reason.trim(),
+    "",
+  ].join("\n");
+  writeFileSync(file, body, "utf8");
+  return file;
+}
+
+export function chatRepairPromptPath(projectDir: string, promptId: string): string {
+  return path.join(projectDir, ".hitchhiker", `chat-repair-${promptId}.md`);
+}
+
+export function downscaleChatImage(projectDir: string, image: string): string {
+  if (!existsSync(image)) return image;
+  const dir = path.join(projectDir, ".hitchhiker", "tmp", "attach");
+  mkdirSync(dir, { recursive: true });
+  const hash = createHash("sha256").update(image).update(String(statSync(image).mtimeMs)).digest("hex").slice(0, 16);
+  const dest = path.join(dir, `${hash}.jpg`);
+  if (existsSync(dest)) return dest;
+  const result = spawnSync(
+    "ffmpeg",
+    [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-i",
+      image,
+      "-vf",
+      `scale='min(${CHAT_ATTACH_WIDTH},iw)':-2`,
+      "-q:v",
+      "4",
+      dest,
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status === 0 && existsSync(dest)) return dest;
+  return image;
+}
+
 function writePlanFiles(projectDir: string, briefMarkdown: string, plan: ChatBuildPlan): void {
   const dir = path.join(projectDir, ".hitchhiker", "prompts");
   mkdirSync(dir, { recursive: true });
@@ -236,7 +394,7 @@ function writePlanFiles(projectDir: string, briefMarkdown: string, plan: ChatBui
   }
   const inputs = compileApprovedBuildInputs(projectDir);
   for (const step of plan.steps) {
-    writeFileSync(path.join(dir, `${step.id}.md`), renderChatPrompt(step, briefMarkdown, inputs, plan.steps.length), "utf8");
+    writeFileSync(path.join(dir, `${step.id}.md`), renderChatPrompt(step, briefMarkdown, inputs, plan.steps.length, projectDir), "utf8");
     writeFileSync(
       path.join(dir, `${step.id}.meta.json`),
       `${JSON.stringify({ title: step.title, effort: step.effort, images: step.images, kind: step.kind, sectionId: step.sectionId }, null, 2)}\n`,
@@ -251,6 +409,7 @@ function renderChatPrompt(
   briefMarkdown: string,
   inputs: ApprovedBuildInputs,
   total: number,
+  projectDir: string,
 ): string {
   const section = inputs.sections.find((row) => row.id === step.sectionId);
   const imageNote =
@@ -271,58 +430,47 @@ function renderChatPrompt(
     "",
     "## Site Brief",
     "",
-    briefMarkdown.trim() === "" ? "The brief text was empty." : briefMarkdown.trim(),
+    cleanBriefForChat(briefMarkdown, inputs, projectDir),
     "",
     "## Approved choices",
     "",
     `Routes: ${inputs.routes.join(", ") || "Home"}`,
-    `Logo file: ${inputs.logo.file === "" ? "none" : inputs.logo.file} (already copied to public/${logoPublicName(inputs)})`,
-    `Fonts: ${inputs.font.sample || `${inputs.font.display} / ${inputs.font.body}` || "none chosen"}`,
+    `Logo file: public/${logoPublicName(inputs)}`,
+    `Fonts: ${inputs.font.display || "display"} for headlines, ${inputs.font.body || "body"} for body text.`,
     `Motion: ${inputs.media.motion || "Gentle fade"}`,
-    `Video: ${inputs.media.video || "Photos only, no video"}`,
     inputs.media.opening === "" ? "Opening film: none." : `Opening film: ${inputs.media.opening}`,
     "",
     "## Chosen sections",
     "",
-    ...inputs.sections.map(
-      (row) =>
-        `- ${row.id} (${row.title}): ${row.description}${row.image === "" ? "" : ` Design image: ${row.image}`}`,
-    ),
+    ...inputs.sections.map((row) => {
+      const note = cleanSectionNote(row);
+      return `- ${sectionLabel(row)}${note === "" ? "" : `: ${note}`}`;
+    }),
     "",
     "## Transitions",
     "",
     ...(inputs.transitions.length === 0
       ? ["No transitions."]
-      : inputs.transitions.map((seam) => `- ${seam.from} to ${seam.to}: ${seam.transition}${seam.clip === "" ? "" : ` clip ${seam.clip}`}`)),
-    "",
-    "## Rules",
-    "",
-    SITE_RULES,
+      : inputs.transitions.map((seam) => `- ${seam.from} to ${seam.to}: ${seam.transition}`)),
     "",
     "## Task",
     "",
     taskFor(step, inputs, section),
-    `Files: ${step.files.join(", ")}`,
-    `Requirements: ${step.requirements.join(", ")}`,
+    `Create or edit only these files: ${step.files.join(", ")}.`,
+    "Touch nothing else.",
+    "Do not write DESIGN.md, VISUAL-CONSTITUTION.md, VISUAL-TRUTH.md, BRAND.md, token files, or new reference comps.",
+    "Do not take screenshots, open a browser, search the web, or read outside this project.",
     imageNote,
     "Write visitor copy from the brief. No placeholder copy, lorem, or TODO.",
     "The site must work on a phone and on a desktop.",
     "Do not deploy, write a handoff, or draft a launch kit.",
+    `Requirements: ${step.requirements.join(", ")}`,
     "",
   ];
   return `${lines.join("\n")}\n`;
 }
 
 function taskFor(step: ChatBuildStep, inputs: ApprovedBuildInputs, section: ApprovedSectionInput | undefined): string {
-  if (step.kind === "tokens") {
-    return [
-      "Read the attached chosen designs and logo.",
-      "Set color and type tokens to match those designs.",
-      `Use the chosen fonts: ${inputs.font.display || "the display face"} for headlines and ${inputs.font.body || "the body face"} for body text.`,
-      `Keep the logo as an image file at /${logoPublicName(inputs)}. Do not wrap it in a base64 SVG.`,
-      "The route module, section registry, requirement ids, scaffold, fonts, and logo copy are already on disk.",
-    ].join(" ");
-  }
   if (step.kind === "shell") {
     return [
       "Build the document shell and navigation for these pages:",
@@ -330,7 +478,7 @@ function taskFor(step: ChatBuildStep, inputs: ApprovedBuildInputs, section: Appr
       "Match the chosen opening design for the header, logo placement, color, and type.",
       `Show the logo with an img pointing at /${logoPublicName(inputs)}.`,
       "Leave a mount point for each chosen section in order:",
-      inputs.sections.map((row) => row.id).join(", ") || "opening",
+      inputs.sections.map((row) => sectionLabel(row)).join(", ") || "Opening",
     ].join(" ");
   }
   if (step.kind === "section" && section !== undefined) {
@@ -340,25 +488,20 @@ function taskFor(step: ChatBuildStep, inputs: ApprovedBuildInputs, section: Appr
       "Use real HTML and CSS for the page.",
       "Generate or reuse clean photography without baked-in text for pictures inside the section.",
       "Do not paste the design screenshot as the section.",
-      section.description === "" ? "" : `Design notes: ${section.description}`,
+      cleanSectionNote(section) === "" ? "" : `Design notes: ${cleanSectionNote(section)}`,
     ]
       .filter((part) => part !== "")
       .join(" ");
   }
   if (step.kind === "motion") {
-    const clips = inputs.transitions
-      .filter((seam) => seam.clip !== "")
-      .map((seam) => seam.clip)
-      .join(", ");
     return [
       `Apply the chosen motion style: ${inputs.media.motion || "Gentle fade"}.`,
       inputs.transitions.length === 0
         ? "No section transitions were chosen."
         : `Apply these transitions: ${inputs.transitions.map((seam) => `${seam.from} to ${seam.to} (${seam.transition})`).join("; ")}.`,
-      clips === "" ? "No transition clip files are on disk yet. Use CSS for the chosen transition." : `Use these transition clips: ${clips}.`,
       inputs.media.opening === ""
         ? "No opening film was requested."
-        : `Apply the opening film for: ${inputs.media.opening}. Use public/hero-film.mp4 when that file exists, otherwise generate a silent opening film and save it there.`,
+        : `Apply the opening film for: ${inputs.media.opening}. Use public/hero-film.mp4 when that file exists, otherwise save a silent opening film there.`,
       "Honor prefers-reduced-motion.",
     ].join(" ");
   }
@@ -369,6 +512,79 @@ function taskFor(step: ChatBuildStep, inputs: ApprovedBuildInputs, section: Appr
     return "Compare the built pages with the attached chosen designs. Fix layout, color, type, spacing, and copy so the site looks like those designs on phone and desktop. Remove placeholder copy.";
   }
   return "Build the site if needed, then check phone and desktop. Confirm every chosen section is present, the logo is an image file, the chosen fonts load, and there is no placeholder copy. Fix what fails.";
+}
+
+export function cleanBriefForChat(briefMarkdown: string, inputs: ApprovedBuildInputs, projectDir: string): string {
+  const vibe = chosenVibe(briefMarkdown, projectDir);
+  const loved = lovedGalleryReferences(projectDir, inputs);
+  const blocks = briefMarkdown.replace(/\r\n/g, "\n").split(/\n(?=## )/g);
+  const kept: string[] = [];
+  for (const block of blocks) {
+    const heading = /^##\s+(.+)\s*$/m.exec(block)?.[1]?.trim() ?? "";
+    if (/^coverage$/i.test(heading)) continue;
+    if (/^references$/i.test(heading)) continue;
+    if (/^vibe$/i.test(heading)) continue;
+    const lines = block
+      .split("\n")
+      .map((line) => cleanBriefLine(line))
+      .filter((line) => line !== "");
+    if (lines.length === 0) continue;
+    if (heading !== "" && lines.length === 1) continue;
+    kept.push(lines.join("\n"));
+  }
+  if (vibe !== "") kept.push(`## Vibe\n\n${vibe}`);
+  if (loved !== "") kept.push(`## References\n\n${loved}`);
+  const text = kept.join("\n\n").trim();
+  return text === "" ? "The brief text was empty." : text;
+}
+
+function cleanBriefLine(line: string): string {
+  let text = line.trimEnd();
+  for (const skip of SKIP_BRIEF) {
+    if (skip.test(text.trim())) return "";
+  }
+  text = text.replace(/\s*One shared path\.?/gi, "");
+  text = text.replace(/\s*The difference is still the slogan\.?/gi, "");
+  text = text.replace(/\s*The field is not stated yet\.?/gi, "");
+  text = text.replace(/\b[A-Z]\s*·\s*Revised\b/g, "");
+  return text.trim();
+}
+
+function chosenVibe(briefMarkdown: string, projectDir: string): string {
+  const fromBrief = headingText(briefMarkdown, "Vibe");
+  const cleaned = cleanBriefLine(fromBrief).replace(/\s+/g, " ").trim();
+  if (cleaned !== "") return cleaned;
+  const answers = safeFacts(projectDir);
+  const parts = ["Q-15", "Q-16", "Q-14"]
+    .map((id) => answers.find((answer) => answer.id === id)?.value.trim() ?? "")
+    .filter((value) => value !== "");
+  return parts.join(". ");
+}
+
+function lovedGalleryReferences(projectDir: string, inputs: ApprovedBuildInputs): string {
+  const loved = readTailored(projectDir)
+    .reactions.filter((row) => row.reaction === "love")
+    .map((row) => row.url.trim())
+    .filter((url) => url !== "");
+  if (loved.length > 0) return loved.join("\n");
+  const refs = inputs.references.map((row) => cleanBriefLine(row)).filter((row) => row !== "" && !/^the field is not stated yet/i.test(row));
+  return refs.join("\n");
+}
+
+function headingText(markdown: string, heading: string): string {
+  const pattern = new RegExp(`^##\\s+${heading}\\s*$`, "im");
+  const match = pattern.exec(markdown);
+  if (match === null || match.index === undefined) return "";
+  const rest = markdown.slice(match.index + match[0].length);
+  const next = rest.search(/\n##\s+/);
+  return (next === -1 ? rest : rest.slice(0, next)).trim();
+}
+
+function cleanSectionNote(section: ApprovedSectionInput): string {
+  return section.description
+    .replace(/\b[A-Z]\s*·\s*[^.]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function writeMechanicalSite(projectDir: string, briefMarkdown: string, answers: readonly BriefAnswer[]): void {
@@ -382,7 +598,6 @@ function writeMechanicalSite(projectDir: string, briefMarkdown: string, answers:
   writeRoutes(projectDir, inputs);
   writeSectionRegistry(projectDir, inputs);
   writeRequirements(projectDir, inputs, planned.pages.map((page) => page.id), planned.features);
-  writeFonts(projectDir, inputs);
   copyLogo(projectDir, inputs);
   copyMotionMedia(projectDir, inputs);
   writeLogoComponent(projectDir, inputs);
@@ -408,11 +623,7 @@ function writeRoutes(projectDir: string, inputs: ApprovedBuildInputs): void {
     const route = id === "home" ? "/" : `/${id}`;
     return `  { id: ${JSON.stringify(id)}, title: ${JSON.stringify(title)}, route: ${JSON.stringify(route)} },`;
   });
-  writeFileSync(
-    path.join(projectDir, "src", "data", "routes.ts"),
-    `export const routes = [\n${rows.join("\n")}\n] as const;\n`,
-    "utf8",
-  );
+  writeFileSync(path.join(projectDir, "src", "data", "routes.ts"), `export const routes = [\n${rows.join("\n")}\n] as const;\n`, "utf8");
 }
 
 function writeSectionRegistry(projectDir: string, inputs: ApprovedBuildInputs): void {
@@ -420,11 +631,7 @@ function writeSectionRegistry(projectDir: string, inputs: ApprovedBuildInputs): 
     (section) =>
       `  { id: ${JSON.stringify(section.id)}, title: ${JSON.stringify(sectionLabel(section))}, component: ${JSON.stringify(`src/components/Section${pascal(section.id)}.astro`)} },`,
   );
-  writeFileSync(
-    path.join(projectDir, "src", "data", "sections.ts"),
-    `export const sections = [\n${rows.join("\n")}\n] as const;\n`,
-    "utf8",
-  );
+  writeFileSync(path.join(projectDir, "src", "data", "sections.ts"), `export const sections = [\n${rows.join("\n")}\n] as const;\n`, "utf8");
 }
 
 function writeRequirements(
@@ -434,7 +641,6 @@ function writeRequirements(
   features: readonly string[],
 ): void {
   const ids = [
-    "REQ-CHAT-TOKENS",
     "REQ-CHAT-SHELL",
     ...inputs.sections.map((section) => `REQ-CHAT-SECTION-${section.id}`),
     "REQ-CHAT-MOTION",
@@ -444,24 +650,18 @@ function writeRequirements(
     ...pageIds.map((id) => `REQ-PAGE-${id}`),
     ...features.map((feature) => featureRequirement(feature)),
   ];
-  writeFileSync(
-    path.join(projectDir, "src", "data", "requirements.ts"),
-    `export const requirements = ${JSON.stringify(ids, null, 2)} as const;\n`,
-    "utf8",
-  );
+  writeFileSync(path.join(projectDir, "src", "data", "requirements.ts"), `export const requirements = ${JSON.stringify(ids, null, 2)} as const;\n`, "utf8");
 }
 
-function writeFonts(projectDir: string, inputs: ApprovedBuildInputs): void {
-  const display = inputs.font.display.trim() || "Fraunces";
-  const body = inputs.font.body.trim() || "Source Sans 3";
+function writeFonts(projectDir: string, display: string, body: string): void {
   const imports = uniqueFiles([stylesheetFor(display), stylesheetFor(body)])
     .map((href) => `@import url("${href}");`)
     .join("\n");
   const css = `${imports}
 
 :root {
-  --font-display: "${display}", serif;
-  --font-body: "${body}", sans-serif;
+  --font-display: "${display}", ${DISPLAY_FALLBACK};
+  --font-body: "${body}", ${BODY_FALLBACK};
 }
 
 html, body {
@@ -473,6 +673,265 @@ h1, h2, h3, .display {
 }
 `;
   writeFileSync(path.join(projectDir, "src", "styles", "fonts.css"), css, "utf8");
+}
+
+function writeTokensCss(projectDir: string, display: string, body: string, palette: ChatPalette): void {
+  const css = `:root {
+  --font-display: "${display}", ${DISPLAY_FALLBACK};
+  --font-body: "${body}", ${BODY_FALLBACK};
+  --color-paper: ${palette.paper};
+  --color-ink: ${palette.ink};
+  --color-accent: ${palette.accent};
+  --color-muted: ${palette.muted};
+  --color-surface: ${palette.surface};
+  --color-band: ${palette.band};
+  --color-leaf: ${palette.leaf};
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+`;
+  writeFileSync(path.join(projectDir, "src", "styles", "tokens.css"), css, "utf8");
+}
+
+function renderChatDesignMd(projectDir: string, display: string, body: string, palette: ChatPalette): string {
+  const name = readName(projectDir);
+  return `---
+version: alpha
+name: "${name.replace(/"/g, "")}"
+colors:
+  paper: "${palette.paper}"
+  ink: "${palette.ink}"
+  accent: "${palette.accent}"
+  muted: "${palette.muted}"
+  surface: "${palette.surface}"
+  band: "${palette.band}"
+  leaf: "${palette.leaf}"
+  primary: "${palette.ink}"
+  button: "${palette.accent}"
+  onButton: "${palette.paper}"
+typography:
+  display:
+    fontFamily: "${display}"
+    fontSize: "56px"
+    lineHeight: "1.05"
+    letterSpacing: "-0.02em"
+  body:
+    fontFamily: "${body}"
+    fontSize: "18px"
+    lineHeight: "1.5"
+rounded:
+  sm: "4px"
+  md: "8px"
+spacing:
+  space-1: "4px"
+  space-2: "8px"
+  space-3: "12px"
+  space-4: "16px"
+  space-5: "24px"
+  space-6: "40px"
+  space-7: "64px"
+  space-8: "96px"
+components:
+  button:
+    backgroundColor: "{colors.button}"
+    textColor: "{colors.onButton}"
+    padding: "12px"
+    rounded: "{rounded.sm}"
+---
+
+# Design
+
+The style guide records the tokens sampled from the chosen designs and logo.
+
+## Overview
+
+These tokens are a starting point. Remix them. Any appropriate library may carry a technique.
+
+## Brand idea
+
+The chosen section designs set the look of this site.
+
+## Colors
+
+Paper ${palette.paper} carries ink ${palette.ink}. Accent ${palette.accent}. Surface ${palette.surface}. Band ${palette.band}. Leaf ${palette.leaf}.
+
+## Typography
+
+Families: ${display}, ${body}.
+Ratio: 1.25 (major third).
+
+## Layout
+
+The page keeps an equal inset and a clear first frame.
+
+## Elevation
+
+Cards sit on a 1px muted border.
+
+## Shapes
+
+Buttons and cards use a 4px corner.
+
+## Components
+
+Buttons use the body-size pair named under Colors.
+
+## Do's and Don'ts
+
+Remix the tokens. Any appropriate library may carry a technique.
+
+## Image direction
+
+Pictures show the real place, food, and people named in the brief. No baked-in text.
+
+## Signature moments
+
+None locked yet.
+`;
+}
+
+function writeTokenExports(projectDir: string, display: string, body: string, palette: ChatPalette): void {
+  const colors = {
+    paper: palette.paper,
+    ink: palette.ink,
+    accent: palette.accent,
+    muted: palette.muted,
+    surface: palette.surface,
+    band: palette.band,
+    leaf: palette.leaf,
+  };
+  const dtcg: Record<string, unknown> = {
+    $schema: "https://www.designtokens.org/schemas/2025.10/format.json",
+    color: Object.fromEntries(
+      Object.entries(colors).map(([name, hex]) => [name, { $type: "color", $value: { colorSpace: "srgb", hex } }]),
+    ),
+    typography: {
+      display: { fontFamily: { $value: display } },
+      body: { fontFamily: { $value: body } },
+    },
+  };
+  const css = [
+    "@theme {",
+    ...Object.entries(colors).map(([name, hex]) => `  --color-${name}: ${hex};`),
+    `  --font-display: "${display}";`,
+    `  --font-body: "${body}";`,
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(path.join(projectDir, ".hitchhiker", "design", "tokens.json"), `${JSON.stringify(dtcg, null, 2)}\n`, "utf8");
+  writeFileSync(path.join(projectDir, ".hitchhiker", "design", "tailwind-theme.css"), css, "utf8");
+}
+
+function writeBrandFamilies(projectDir: string, display: string, body: string, palette: ChatPalette): void {
+  const file = path.join(projectDir, ".hitchhiker", "brand", "BRAND.md");
+  const line = `Picked families: ${display} and ${body}.`;
+  let text = existsSync(file) ? readFileSync(file, "utf8") : `# Brand\n\n## Type\n\n${line}\n`;
+  if (/^(?:Dealt|Picked) families: .+$/m.test(text)) text = text.replace(/^(?:Dealt|Picked) families: .+$/m, line);
+  else text = `${text.trimEnd()}\n\n${line}\n`;
+  writeFileSync(file, text.endsWith("\n") ? text : `${text}\n`, "utf8");
+  const moduleFile = path.join(projectDir, "src", "data", "brand.ts");
+  mkdirSync(path.dirname(moduleFile), { recursive: true });
+  writeFileSync(
+    moduleFile,
+    `export const brand = {\n  paper: "${palette.paper}",\n  ink: "${palette.ink}",\n  accent: "${palette.accent}",\n  muted: "${palette.muted}",\n  display: ${JSON.stringify(display)},\n  body: ${JSON.stringify(body)},\n} as const;\n`,
+    "utf8",
+  );
+}
+
+function sampleChatPalette(projectDir: string, inputs: ApprovedBuildInputs): ChatPalette {
+  const files = uniqueFiles([
+    logoAbs(projectDir, inputs),
+    ...inputs.sections.map((section) => sectionImageAbs(projectDir, section)),
+  ]);
+  const colors = files.flatMap((file) => sampleImageColors(file));
+  const fallback: ChatPalette = {
+    paper: "#fbf6f0",
+    ink: "#1c1915",
+    accent: "#b85c38",
+    muted: "#6f675e",
+    surface: "#fbf6f0",
+    band: "#f8f2e2",
+    leaf: "#8d8e7a",
+  };
+  if (colors.length === 0) return fallback;
+  const ranked = [...colors].sort((left, right) => right.count - left.count);
+  const paper = ranked.find((row) => row.light > 0.72)?.hex ?? ranked[0]?.hex ?? fallback.paper;
+  const ink = [...ranked].sort((left, right) => left.light - right.light).find((row) => row.light < 0.35)?.hex ?? fallback.ink;
+  const accent =
+    [...ranked].sort((left, right) => right.sat - left.sat).find((row) => row.sat > 0.18 && row.hex !== paper && row.hex !== ink)?.hex ??
+    fallback.accent;
+  const muted = ranked.find((row) => row.sat < 0.2 && row.light > 0.3 && row.light < 0.7)?.hex ?? fallback.muted;
+  const surface = ranked.find((row) => row.hex !== paper && row.light > 0.7)?.hex ?? paper;
+  const band = ranked.find((row) => row.hex !== paper && row.hex !== surface && row.light > 0.62)?.hex ?? surface;
+  const leaf = ranked.find((row) => row.g > row.r && row.g > row.b)?.hex ?? muted;
+  return { paper, ink, accent, muted, surface, band, leaf };
+}
+
+function sampleImageColors(file: string): Array<{ hex: string; count: number; light: number; sat: number; r: number; g: number; b: number }> {
+  if (file === "" || !existsSync(file)) return [];
+  const result = spawnSync(
+    "ffmpeg",
+    ["-hide_banner", "-loglevel", "error", "-i", file, "-vf", "scale=32:32:force_original_aspect_ratio=decrease", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+    { encoding: "buffer", maxBuffer: 2_000_000 },
+  );
+  if (result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length < 3) return [];
+  const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
+  const bytes = result.stdout;
+  for (let i = 0; i + 2 < bytes.length; i += 3) {
+    const r = bytes[i] ?? 0;
+    const g = bytes[i + 1] ?? 0;
+    const b = bytes[i + 2] ?? 0;
+    const key = `${r >> 3},${g >> 3},${b >> 3}`;
+    const row = buckets.get(key);
+    if (row === undefined) buckets.set(key, { count: 1, r, g, b });
+    else row.count += 1;
+  }
+  return [...buckets.values()].map((row) => {
+    const light = (0.2126 * row.r + 0.7152 * row.g + 0.0722 * row.b) / 255;
+    const max = Math.max(row.r, row.g, row.b) / 255;
+    const min = Math.min(row.r, row.g, row.b) / 255;
+    return { hex: hexOf(row.r, row.g, row.b), count: row.count, light, sat: max === 0 ? 0 : (max - min) / max, r: row.r, g: row.g, b: row.b };
+  });
+}
+
+function hexOf(r: number, g: number, b: number): string {
+  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function checkFontStack(projectDir: string, rel: string, token: string, family: string, findings: string[]): void {
+  if (family === "") return;
+  const file = path.join(projectDir, rel);
+  if (!existsSync(file)) {
+    findings.push(`${rel} is missing.`);
+    return;
+  }
+  const text = readFileSync(file, "utf8");
+  const match = new RegExp(`--${token}\\s*:\\s*([^;]+);`).exec(text);
+  const stack = match?.[1]?.trim() ?? "";
+  if (!stackStartsWith(stack, family)) findings.push(`${rel} ${token} must start with ${family}.`);
+}
+
+function stackStartsWith(stack: string, family: string): boolean {
+  const first = stack.split(",")[0]?.trim().replace(/^["']|["']$/g, "") ?? "";
+  return first.toLowerCase() === family.toLowerCase();
+}
+
+function allowedWrites(step: ChatBuildStep | undefined): Set<string> {
+  return new Set(step?.files ?? []);
+}
+
+function writeAllowed(rel: string, allowed: Set<string>, kind: ChatBuildStep["kind"]): boolean {
+  if (allowed.has(rel)) return true;
+  if (kind === "section" && (rel.startsWith("public/") || rel.startsWith("src/assets/"))) return true;
+  if (kind === "motion" && rel.startsWith("public/")) return true;
+  if (kind === "features" && (rel.startsWith("src/components/") || rel.startsWith("src/pages/") || rel.startsWith("src/data/"))) return true;
+  if (kind === "quality" && (rel.startsWith("src/") || rel.startsWith("public/"))) return true;
+  if (kind === "check" && (rel.startsWith("src/") || rel.startsWith("dist/") || rel.startsWith("public/"))) return true;
+  if (kind === "shell" && rel.startsWith("src/pages/")) return true;
+  return false;
 }
 
 function stylesheetFor(family: string): string {
@@ -528,7 +987,7 @@ function patchBaseLayout(projectDir: string): void {
   if (!existsSync(file)) return;
   let text = readFileSync(file, "utf8");
   if (!text.includes("fonts.css")) {
-    text = text.replace('import "../styles/blank.css";', 'import "../styles/blank.css";\nimport "../styles/fonts.css";');
+    text = text.replace('import "../styles/blank.css";', 'import "../styles/blank.css";\nimport "../styles/fonts.css";\nimport "../styles/tokens.css";');
   }
   writeFileSync(file, text, "utf8");
 }
@@ -578,11 +1037,13 @@ function featureRequirement(feature: string): string {
 }
 
 function slug(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "item";
+  return (
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "item"
+  );
 }
 
 function pascal(value: string): string {
@@ -607,6 +1068,11 @@ function readBrief(projectDir: string): string {
   } catch {
     return "";
   }
+}
+
+function readName(projectDir: string): string {
+  const answer = safeFacts(projectDir).find((row) => row.id === "Q-01")?.value.trim() ?? "";
+  return answer === "" ? "Site" : answer;
 }
 
 function safeFacts(projectDir: string): BriefAnswer[] {

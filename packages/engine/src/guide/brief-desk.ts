@@ -28,11 +28,10 @@ import { BRIEF_KEYS, BRIEF_OPTIONAL_KEYS, type BriefKey, type SiteBrief } from "
 import { loadFacts } from "./suggest.ts";
 import { dropInternalCopy, repoGuidanceLines } from "./guidance.ts";
 import { advanceDesignStages, designReadyForBuild } from "../spec/design-stages.ts";
-import { chooseDirection, dealDirections, readDirectionDeal, saveDirectionDeal } from "../brand/directions.ts";
-import { writeDesignLock } from "../spec/design-lock.ts";
 import { approveComp, compsWaiting } from "../spec/comps.ts";
 import { PlanCoverageError } from "../spec/plan-coverage.ts";
-import { markChatSiteBuild } from "./chat-site-build.ts";
+import { markChatSiteBuild, writeChatDesignTokens } from "./chat-site-build.ts";
+import { writeDesignLock } from "../spec/design-lock.ts";
 import { writeApprovedBuildInputs } from "./approved-build-inputs.ts";
 import {
   assertSiteBuildReady,
@@ -40,7 +39,9 @@ import {
   draftBriefPlan,
   launchSiteBuild,
   prepareSiteBuild,
+  readBuildRun,
   recordStackDecision,
+  retrySiteBuild,
   setSiteBuildFailureSink,
 } from "./site-build.ts";
 import type { GuideSession } from "./live-turn.ts";
@@ -602,12 +603,33 @@ export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskV
   ensureChatBrief(projectDir);
   const ready = readBriefDesk(projectDir);
   if (ready.planApproved !== true) await approveSitePlan(projectDir);
-  ensureChatDirection(projectDir);
-  ensureChatReferences(projectDir);
-  approveChatDesignStages(projectDir);
   markChatSiteBuild(projectDir);
   writeApprovedBuildInputs(projectDir);
+  ensureChatReferences(projectDir);
+  writeChatDesignTokens(projectDir);
+  writeDesignLock(projectDir, "chat-flow");
+  approveChatDesignStages(projectDir);
+  const run = readBuildRun(projectDir);
+  if (run !== null && (run.status === "failed" || run.status === "interrupted")) {
+    await markChatPromptFailed(projectDir, run.promptId);
+    await retrySiteBuild(projectDir, run.promptId);
+    return readBriefDesk(projectDir);
+  }
   return startSiteBuild(projectDir);
+}
+
+async function markChatPromptFailed(projectDir: string, promptId: string): Promise<void> {
+  const { loadQueue, saveQueue } = await import("../queue-file.ts");
+  const queue = await loadQueue(projectDir);
+  if (queue === null) return;
+  let changed = false;
+  for (const item of queue.items) {
+    if (item.id !== promptId) continue;
+    if (item.status === "failed" || item.status === "interrupted") return;
+    item.status = "failed";
+    changed = true;
+  }
+  if (changed) await saveQueue(projectDir, queue);
 }
 
 function ensureChatReferences(projectDir: string): void {
@@ -638,10 +660,6 @@ function approveChatDesignStages(projectDir: string): void {
         approval: { stage, text: "Approved from the finished chat flow." },
         acknowledge: stage === "prebuild",
       });
-      if (stage === "style-guide") {
-        const picked = readDirectionDeal(projectDir)?.pickedId ?? "";
-        if (picked !== "" && existsSync(path.join(projectDir, "DESIGN.md"))) writeDesignLock(projectDir, picked);
-      }
     }
     approveChatSketches(projectDir);
     const gate = designReadyForBuild(projectDir, brief);
@@ -667,16 +685,6 @@ function approveChatSketches(projectDir: string): void {
       return;
     }
   }
-}
-
-function ensureChatDirection(projectDir: string): void {
-  const existing = readDirectionDeal(projectDir);
-  if (existing?.pickedId) return;
-  const deal = existing ?? dealDirections(undefined, projectDir);
-  if (existing === null) saveDirectionDeal(projectDir, deal);
-  const first = deal.directions[0];
-  if (first === undefined) return;
-  chooseDirection(projectDir, first.id, "The chat flow kept this direction for the build.");
 }
 
 /** The only desk path that starts billed work. Design stages and checks must already pass. */
