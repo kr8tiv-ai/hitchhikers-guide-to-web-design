@@ -1,5 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
+// Existing end-to-end desks start the interview. Spec 039 connection tests
+// unset this and pass a fake CLI runtime of their own.
+process.env.HH_GROK_CONNECTION_FIXTURE = "connected";
+
 export default defineConfig({
   testDir: "e2e",
   outputDir: "e2e/.artifacts",

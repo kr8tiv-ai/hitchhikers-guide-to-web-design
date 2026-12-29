@@ -253,6 +253,15 @@ import {
 import { blockingNotes, readGuideNotes, renderGuideNotes, upsertGuideNote, type GuideNote } from "./guide-notes.ts";
 import { restartInterview } from "./restart.ts";
 import {
+  GROK_BLOCK_MESSAGE,
+  connectionPageAllowed,
+  connectionPostBlocked,
+  interviewBlocked,
+  renderConnectionPage,
+  renderConnectionStatus,
+} from "./grok-connection-desk.ts";
+import type { GrokConnectionRuntime, GrokConnectionSnapshot } from "./grok-connection-runtime.ts";
+import {
   clearAllDrafts,
   clearQuestionDraft,
   currentDraft,
@@ -474,6 +483,8 @@ export async function createDeskApp(opts: {
   toolNow?: () => number;
   /** Binds the build runner after New project or Open switches the folder. */
   bindRunner?: (projectDir: string) => void;
+  /** When set, the interview stays closed until this runtime reports connected. */
+  grokConnection?: GrokConnectionRuntime;
 }): Promise<DeskApp> {
   let activeDir = path.resolve(opts.projectDir);
   let holding = isInsideDeskRepo(activeDir);
@@ -576,6 +587,11 @@ export async function createDeskApp(opts: {
 
   const notice = opts.cassetteNotice ?? null;
   let preflight = opts.preflight ?? null;
+  const grokConnection = opts.grokConnection ?? null;
+  const connectionSnapshot = async (): Promise<GrokConnectionSnapshot | null> => {
+    if (grokConnection === null) return null;
+    return grokConnection.snapshot();
+  };
   const view = (): DeskSession => {
     if (holding) return holdingView();
     const session = buildSession(activeDir, interview, questions, overlay, notice, preflight, depth);
@@ -641,7 +657,7 @@ export async function createDeskApp(opts: {
         dir: () => projectDir,
       });
       if (method === "POST") {
-        if (holding && !pathname.startsWith("/api/project/")) {
+        if (holding && !holdingPostAllowed(pathname)) {
           sendJson(req, res, 409, {
             error: "Start a project first. The desk will not write into its own source folder.",
           });
@@ -665,6 +681,7 @@ export async function createDeskApp(opts: {
           switchTo,
           holding,
           leaveGuidedSample,
+          grokConnection,
         );
         return;
       }
@@ -681,6 +698,8 @@ export async function createDeskApp(opts: {
         notice,
         () => preflight,
         holding,
+        grokConnection,
+        connectionSnapshot,
       );
     },
   };
@@ -1143,6 +1162,7 @@ async function handlePost(
   switchProject: (dir: string) => Promise<void> = async () => undefined,
   holding = false,
   leaveGuidedSample: () => Promise<void> = async () => undefined,
+  grokConnection: GrokConnectionRuntime | null = null,
 ): Promise<void> {
   if (
     pathname === "/api/project/guided-sample" ||
@@ -1150,6 +1170,19 @@ async function handlePost(
   ) {
     await handleGuidedSampleRoute(req, res, pathname, token, projectDir, switchProject, leaveGuidedSample, holding);
     return;
+  }
+  if (grokConnection !== null) {
+    const snap = await grokConnection.snapshot();
+    const guided = isGuidedSampleProject(liveProjectDir(req, projectDir));
+    if (interviewBlocked(pathname, snap, guided) || connectionPostBlocked(pathname, snap, guided)) {
+      if (pathname.startsWith("/api/")) {
+        sendJson(req, res, 409, { error: GROK_BLOCK_MESSAGE });
+        return;
+      }
+      res.writeHead(303, { location: "/" });
+      res.end();
+      return;
+    }
   }
   if (pathname === "/settings") {
     await handleSettingsPost(req, res, token, projectDir, enqueue, notice);
@@ -1220,6 +1253,10 @@ async function handlePost(
   }
   if (pathname === "/api/plan/approve") {
     await handlePlanApprove(req, res);
+    return;
+  }
+  if (pathname === "/api/grok/login" || pathname === "/api/grok/recheck") {
+    await handleGrokConnectionPost(req, res, pathname, grokConnection);
     return;
   }
   if (pathname === "/api/answer" || pathname === "/api/suggest" || pathname === "/api/skip") {
@@ -3220,6 +3257,8 @@ async function handleGet(
   notice: string | null = null,
   getPreflight: () => DeskPreflight | null = () => null,
   holding = false,
+  grokConnection: GrokConnectionRuntime | null = null,
+  connectionSnapshot: () => Promise<GrokConnectionSnapshot | null> = async () => null,
 ): Promise<void> {
   if (pathname === "/src/splash/hold" || pathname === "/src/splash/release") {
     let id = "";
@@ -3252,6 +3291,27 @@ async function handleGet(
     });
     return;
   }
+  if (pathname === "/api/grok/status" || pathname === "/api/grok/recheck-status") {
+    const snap =
+      pathname === "/api/grok/recheck-status" && grokConnection !== null
+        ? await grokConnection.recheck()
+        : await connectionSnapshot();
+    sendJson(req, res, 200, snap ?? { canInterview: true, label: "Grok connected" });
+    return;
+  }
+  if (!connectionPageAllowed(pathname)) {
+    const snap = await connectionSnapshot();
+    const guided = isGuidedSampleProject(projectDir);
+    if (snap !== null && !snap.canInterview && !guided) {
+      if (pathname.startsWith("/api/")) {
+        sendJson(req, res, 409, { error: GROK_BLOCK_MESSAGE });
+        return;
+      }
+      res.writeHead(303, { location: "/" });
+      res.end();
+      return;
+    }
+  }
   if (
     holding &&
     pathname !== "/" &&
@@ -3271,8 +3331,24 @@ async function handleGet(
   if (pathname === "/") {
     const openNotice = openErrorNotice(rawUrl);
     const splashLoop = resolveSplashLoop(rawUrl);
+    const snap = await connectionSnapshot();
+    const guided = isGuidedSampleProject(projectDir);
+    if (snap !== null && !snap.canInterview && !guided) {
+      await deliverHtml(
+        req,
+        res,
+        200,
+        renderConnectionPage({ token, snapshot: snap, notice, holding }),
+        projectDir,
+        token,
+        false,
+        undefined,
+        openNotice,
+      );
+      return;
+    }
     if (holding) {
-      await deliverHtml(req, res, 200, renderFirstRun(token, splashLoop), projectDir, token, true, undefined, openNotice);
+      await deliverHtml(req, res, 200, renderFirstRun(token, splashLoop, snap), projectDir, token, true, undefined, openNotice);
       return;
     }
     const session = view();
@@ -3293,7 +3369,7 @@ async function handleGet(
       req,
       res,
       200,
-      renderDesk(token, session, flags, showTour, projectDir, splashLoop),
+      renderDesk(token, session, flags, showTour, projectDir, splashLoop, snap),
       projectDir,
       token,
       !stay,
@@ -3573,6 +3649,16 @@ async function handleGet(
   }
   if (pathname === "/client/tool-install.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(TOOL_SOURCE)));
+    return;
+  }
+  if (pathname === "/client/grok-connection.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "grok-connection.ts"))),
+    );
     return;
   }
   if (pathname === "/client/save-status.js") {
@@ -4323,6 +4409,7 @@ function renderDesk(
   showTour = false,
   projectDir = "",
   splashLoop: SplashLoop = "cosmos",
+  grok: GrokConnectionSnapshot | null = null,
 ): string {
   const voiceFlags = flags ?? { xaiSetting: false, rateAccepted: false, localWhisper: false };
   const engine = engineForDesk(voiceFlags, true);
@@ -4365,13 +4452,14 @@ function renderDesk(
         <p class="hh-mast__line" data-mast-line${lineHidden}>${escapeHtml(session.mastLine)}</p>
         ${deskMenu(token)}
         ${routeNav("/")}
+        ${grok === null ? "" : renderConnectionStatus(grok)}
         ${routerMarkup(session.routerLine)}`,
     "mast",
   );
   html = mustReplace(
     html,
     '<link rel="stylesheet" href="src/shell.css" />',
-    `<link rel="stylesheet" href="src/shell.css" />\n    <link rel="stylesheet" href="src/card.css" />\n    <link rel="stylesheet" href="src/motion-previews/motion.css" />\n    <style>${MAP_FOLD_CSS}</style>`,
+    `<link rel="stylesheet" href="src/shell.css" />\n    <link rel="stylesheet" href="src/card.css" />\n    <link rel="stylesheet" href="src/motion-previews/motion.css" />\n    <link rel="stylesheet" href="src/grok-connection.css" />\n    <style>${MAP_FOLD_CSS}</style>`,
     "shell css",
   );
   html = html.replaceAll('href="src/', 'href="/src/');
@@ -4423,7 +4511,7 @@ function renderDesk(
   }
   html = html.replace(
     "</body>",
-    `    <script type="module" src="/client/tooltip.js"></script>\n    <script type="module" src="/client/desk.js"></script>\n${motion}${directionScript}  </body>`,
+    `    <script type="module" src="/client/tooltip.js"></script>\n    <script type="module" src="/client/desk.js"></script>\n    <script type="module" src="/client/grok-connection.js"></script>\n${motion}${directionScript}  </body>`,
   );
   return applySplash(html, splashLoop);
 }
@@ -6594,6 +6682,41 @@ function sendDriveResult(req: IncomingMessage, res: ServerResponse, result: Driv
   sendJson(req, res, result.status, result.body);
 }
 
+async function handleGrokConnectionPost(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  grokConnection: GrokConnectionRuntime | null,
+): Promise<void> {
+  if (grokConnection === null) {
+    sendJson(req, res, 404, { error: "The connection check is not on this desk." });
+    return;
+  }
+  if (contentLengthExceeds(req.headers["content-length"], JSON_LIMIT)) {
+    sendJson(req, res, 413, { error: "That request is too large." });
+    dropRequest(req);
+    return;
+  }
+  const capped = await readCapped(req, JSON_LIMIT);
+  if (!capped.ok) {
+    sendJson(req, res, 413, { error: "That request is too large." });
+    dropRequest(req);
+    return;
+  }
+  // The body is discarded. A password or token in it is never read, stored, or logged.
+  if (pathname === "/api/grok/recheck") {
+    sendJson(req, res, 200, await grokConnection.recheck());
+    return;
+  }
+  try {
+    await grokConnection.startLogin();
+  } catch {
+    sendJson(req, res, 500, { error: "The guide could not start the official Grok sign-in." });
+    return;
+  }
+  sendJson(req, res, 200, await grokConnection.snapshot());
+}
+
 function sendJson(
   req: IncomingMessage,
   res: ServerResponse,
@@ -6614,8 +6737,8 @@ async function deliverHtml(
   headers?: Record<string, string>,
   notice = "",
 ): Promise<void> {
-  const chrome = await projectChrome(projectDir, token, first, notice);
-  let page = applyProjectChrome(html, chrome);
+  const chrome = html.includes("data-grok-connect") ? "" : await projectChrome(projectDir, token, first, notice);
+  let page = chrome === "" ? html : applyProjectChrome(html, chrome);
   if (page.includes("data-splash")) page = deferSplashModuleScripts(page);
   sendHtml(req, res, status, page, headers);
 }
@@ -6632,12 +6755,32 @@ function openErrorNotice(rawUrl: string): string {
   return "";
 }
 
-function renderFirstRun(token: string, splashLoop: SplashLoop = "cosmos"): string {
+function holdingPostAllowed(pathname: string): boolean {
+  return (
+    pathname.startsWith("/api/project/") ||
+    pathname === "/api/grok/login" ||
+    pathname === "/api/grok/recheck" ||
+    pathname.startsWith("/api/tools")
+  );
+}
+
+function renderFirstRun(
+  token: string,
+  splashLoop: SplashLoop = "cosmos",
+  grok: GrokConnectionSnapshot | null = null,
+): string {
   let html = renderShell();
   html = html.replace(
     '<meta charset="utf-8" />',
     `<meta charset="utf-8" />\n    <meta name="hh-csrf" content="${escapeHtml(token)}" />`,
   );
+  if (grok !== null) {
+    html = html.replace(
+      "</head>",
+      `    <link rel="stylesheet" href="/src/grok-connection.css" />\n  </head>`,
+    );
+    html = html.replace("</body>", `${renderConnectionStatus(grok)}\n    <script type="module" src="/client/grok-connection.js"></script>\n  </body>`);
+  }
   html = html.replace(
     `<div class="hh-interview" data-interview>
             <div class="hh-interview__head" data-interview-head></div>

@@ -1,0 +1,130 @@
+/* Connection screen only. The rest of the desk keeps its current look. */
+html, body { margin: 0; }
+body.hh-connect {
+  min-height: 100vh;
+  font-family: Inter, "Segoe UI", sans-serif;
+  background: #f6f6f4;
+  color: #17191c;
+}
+.hh-connect-top {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  background: #fff;
+  border-bottom: 1px solid #e8e8e5;
+}
+.hh-connect-brand { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 17px; }
+.hh-connect-mark {
+  width: 34px; height: 34px; border-radius: 10px; background: #111418; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+}
+.hh-connect-steps {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: #fff;
+  border-bottom: 1px solid #eeeeeb;
+  padding: 8px 16px;
+}
+.hh-connect-step { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5f646b; font-weight: 500; white-space: nowrap; }
+.hh-connect-step span {
+  width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid #d5d6d3;
+  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+}
+.hh-connect-step--now { color: #111418; font-weight: 700; }
+.hh-connect-step--now span { background: #111418; border-color: #111418; color: #fff; }
+.hh-connect-main { width: min(980px, calc(100% - 32px)); margin: 48px auto 64px; display: flex; flex-direction: column; gap: 22px; }
+.hh-connect-main h1 { margin: 0; text-align: center; font-size: 40px; letter-spacing: -0.02em; }
+.hh-connect-lead { margin: 0; text-align: center; font-size: 18px; color: #5f646b; }
+.hh-connect-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.hh-connect-card {
+  background: #fff;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.03);
+}
+.hh-connect-card--now { border-color: #111418; box-shadow: 0 0 0 2px #111418; }
+.hh-connect-card--wait { opacity: 0.72; }
+.hh-connect-card--wait .hh-connect-num {
+  background: transparent;
+  color: #5f646b;
+  border: 1.5px solid #c9cac6;
+}
+.hh-connect-card__head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.hh-connect-card p { margin: 0; font-size: 15px; color: #3b4047; line-height: 1.5; }
+.hh-connect-num {
+  width: 28px; height: 28px; border-radius: 50%; background: #111418; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
+}
+.hh-connect-num--done { background: #1d7a43; }
+.hh-connect-ok { margin-top: 14px; color: #1d7a43; font-weight: 600; font-size: 13.5px; }
+.hh-connect-muted { margin-top: 14px; color: #8a8f96; font-weight: 600; font-size: 13.5px; }
+.hh-connect-btn {
+  margin-top: 16px;
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 22px;
+  font-size: 16px;
+  font-weight: 600;
+  background: #111418;
+  color: #fff;
+  cursor: pointer;
+}
+.hh-connect-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.hh-connect-btn--secondary { background: #fff; color: #111418; border: 1.5px solid #d5d6d3; }
+.hh-connect-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #fbfbf9;
+  border: 1px solid #e6e6e2;
+  border-radius: 18px;
+  padding: 18px;
+}
+.hh-connect-note p, .hh-connect-limit { margin: 0; font-size: 15px; line-height: 1.55; color: #3b4047; }
+.hh-connect-foot, .hh-connect-sample, .hh-connect-live, .hh-connect-notice { text-align: center; font-size: 15px; color: #5f646b; }
+.hh-connect-foot a, .hh-connect-link { color: #17191c; font-weight: 600; }
+.hh-connect-link { background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; font: inherit; }
+.hh-connect-install { margin-top: 12px; }
+.hh-grok-status {
+  display: inline-flex; align-items: center; gap: 8px;
+  width: fit-content;
+  font-size: 14px; font-weight: 600;
+  padding: 8px 14px; border-radius: 999px;
+  background: #eaf6ee; color: #1d7a43; border: 1px solid #cfe9d8;
+  white-space: nowrap;
+  flex: none;
+}
+.hh-mast .hh-grok-status {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 30;
+  margin: 0;
+}
+.hh-grok-status--off { background: #fdf1ec; color: #b4451f; border-color: #f3d3c6; }
+.hh-grok-status__dot { width: 9px; height: 9px; border-radius: 50%; background: #2fa35a; }
+.hh-grok-status--off .hh-grok-status__dot { background: #d9603a; }
+.hh-grok-reconnect {
+  margin-left: 6px; border: 0; background: transparent; color: inherit;
+  font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
+}
+.hh-grok-banner { margin: 12px 0; }
+@media (max-width: 860px) {
+  .hh-connect-grid { grid-template-columns: 1fr; }
+  .hh-connect-main h1 { font-size: 32px; }
+  .hh-connect-top { padding: 0 16px; gap: 12px; }
+  .hh-connect-brand { min-width: 0; }
+  .hh-connect-steps {
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}
