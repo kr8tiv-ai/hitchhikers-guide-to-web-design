@@ -677,7 +677,8 @@ export function renderCard(state: CardState): string {
   const prepared = buildChoicesForQuestion(question.id, ask, pushback, state.choices);
   const choicesHtml = prepared === null ? "" : `${renderChoiceGroup(prepared)}\n`;
   const motionHtml = renderMotionVideoCard(question, field);
-  const treeButtonsHtml = motionHtml === "" ? renderTreeButtons(question, field) : motionHtml;
+  const inlineHtml = interviewInlineCards(question, field);
+  const treeButtonsHtml = inlineHtml !== "" ? inlineHtml : motionHtml === "" ? renderTreeButtons(question, field) : motionHtml;
   const partLine =
     question.part === undefined || question.part.trim() === ""
       ? ""
@@ -755,6 +756,95 @@ function renderMotionVideoCard(question: Question, field: string): string {
     return `  <div class="hh-motion-video" data-motion-video><label class="hh-opening">What should the opening video show?<input name="opening" type="text" data-opening-video value="${escapeHtml(field)}" /></label></div>\n`;
   }
   return "";
+}
+
+/** Q-14 and Q-18 draw the taste pair or gallery sites. Other questions stay unchanged. */
+function interviewInlineCards(question: Question, field: string): string {
+  const nodeRequire = nodeCreateRequire();
+  if (nodeRequire !== null) {
+    try {
+      const inline = nodeRequire("./interview-inline.ts") as {
+        interviewInlineForQuestion: (question: Question, field: string) => string;
+      };
+      if (question.id !== "Q-14" && question.id !== "Q-18") return "";
+      return inline.interviewInlineForQuestion(question, field);
+    } catch {
+      // The browser bundle and a missing helper both fall through to the local markup.
+    }
+  }
+  if (question.id !== "Q-14" && question.id !== "Q-18") return "";
+  return browserInlineCards(question, field);
+}
+
+function nodeCreateRequire(): ((specifier: string) => unknown) | null {
+  const runtime = globalThis as {
+    process?: { versions?: { node?: string }; getBuiltinModule?: (id: string) => { createRequire: (url: string) => (specifier: string) => unknown } };
+  };
+  if (runtime.process?.versions?.node === undefined) return null;
+  const mod = runtime.process.getBuiltinModule?.("node:module");
+  if (mod === undefined) return null;
+  return mod.createRequire(import.meta.url);
+}
+
+function browserInlineCards(question: Question, _field: string): string {
+  if (question.id === "Q-14") {
+    return `  <div class="hh-interview-inline" data-interview-inline="taste" data-taste-round="1" data-tree-buttons data-tree-multi="false" role="group" aria-label="Taste pair">
+  <p>Round 1 of 4. Pick the one that feels closer to your site. There is no wrong answer.</p>
+  <div class="hh-taste__pair">
+    <article class="hh-taste__card" data-taste-side="left">
+  <p class="hh-kicker">Still image</p>
+  <img src="/gallery-preview/olson-kundig.jpg" alt="A · Quiet and spacious" width="640" height="400" />
+  <h2>A · Quiet and spacious</h2>
+  <p>Soft light, lots of open space, calm type</p>
+  <button type="button" class="hh-btn hh-btn--primary" data-tree-button="I like A" aria-pressed="false">I like A</button>
+</article>
+    <article class="hh-taste__card" data-taste-side="right">
+  <p class="hh-kicker">Short video · 4s</p>
+  <img src="/gallery-preview/poolsuite.jpg" alt="B · Bold and lively" width="640" height="400" />
+  <h2>B · Bold and lively</h2>
+  <p>Strong color, big type, more movement</p>
+  <button type="button" class="hh-btn hh-btn--primary" data-tree-button="I like B" aria-pressed="false">I like B</button>
+</article>
+  </div>
+  <div class="hh-taste__more">
+    <button type="button" class="hh-btn hh-btn--secondary" data-tree-button="Both" aria-pressed="false">Both</button>
+    <button type="button" class="hh-btn hh-btn--secondary" data-tree-button="Neither" aria-pressed="false">Neither</button>
+    <button type="button" class="hh-btn hh-btn--ghost" data-tree-button="Skip taste finding" aria-pressed="false">Skip taste finding</button>
+  </div>
+</div>
+`;
+  }
+  const sites = [
+    ["Olson Kundig", "Space is shown as a sequence of openings, and the copy stays shorter than the view.", "olson-kundig", "https://olsonkundig.com/"],
+    ["Kinfolk", "A quiet magazine layout with paper white space and a slow reading pace.", "kinfolk", "https://www.kinfolk.com/"],
+    ["Poolsuite", "Bright color and a lively first screen with more movement.", "poolsuite", "https://poolsuite.net/"],
+    ["Lando Norris", "Depth and a single object do the explaining, and the rest of the page stays out of the way.", "lando-norris", "https://landonorris.com/"],
+  ] as const;
+  const body = sites
+    .map(
+      ([title, note, preview, href]) => `<article class="hh-site" data-url="${escapeHtml(href)}" data-preview="${escapeHtml(preview)}">
+  <a class="hh-site__open" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Open site</a>
+  <img class="hh-site__preview" src="/gallery-preview/${escapeHtml(preview)}.jpg" alt="Preview of ${escapeHtml(title)}" width="640" height="400" />
+  <h2 class="hh-site__title">${escapeHtml(title)}</h2>
+  <p class="hh-site__note">${escapeHtml(note)}</p>
+  <div class="hh-site__votes">
+    <button type="button" class="hh-btn hh-btn--secondary" data-tree-button="${escapeHtml(`Love ${title}`)}" aria-pressed="false">Love</button>
+    <button type="button" class="hh-btn hh-btn--secondary" data-tree-button="${escapeHtml(`Not for me ${title}`)}" aria-pressed="false">Not for me</button>
+  </div>
+</article>`,
+    )
+    .join("\n");
+  return `  <div class="hh-interview-inline" data-interview-inline="gallery" data-tree-buttons data-tree-multi="true" role="group" aria-label="Gallery sites">
+  <p>These are curated examples. Mark each one Love or Not for me. Skip if you would rather not.</p>
+  <div class="hh-sites">
+${body}
+  </div>
+  <div class="hh-taste__more">
+    <button type="button" class="hh-btn hh-btn--secondary" data-tree-button="Show me more" aria-pressed="false">Show me more</button>
+    <button type="button" class="hh-btn hh-btn--ghost" data-tree-button="Skip" aria-pressed="false">Skip</button>
+  </div>
+</div>
+`;
 }
 
 function renderTreeButtons(question: Question, field: string): string {

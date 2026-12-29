@@ -307,6 +307,12 @@ export type { AssumedField, FlowChoice, FlowPhase, FlowState } from "./guide/flo
 export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
 export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
 export { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
+export {
+  carryInterviewFlow,
+  gallerySkippedFromInterview,
+  tasteChoiceFromInterview,
+} from "./guide/interview-flow-carry.ts";
+export type { CarryAnswer, InterviewFlowCarry } from "./guide/interview-flow-carry.ts";
 export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
 export { readDesignLock, writeDesignLock } from "./spec/design-lock.ts";
 export type { DesignLockRecord } from "./spec/design-lock.ts";
