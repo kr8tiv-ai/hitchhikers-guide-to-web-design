@@ -115,7 +115,7 @@ test("draft, review, approve, and a second approve stays one build", async () =>
     assert.equal(home.status, 200);
     assert.match(home.body, /Draft the Site Brief/);
     assert.match(home.body, /data-brief-auto="once"/);
-    assert.doesNotMatch(home.body, /Nothing is waiting for a yes/);
+    assert.doesNotMatch(home.body, /Nothing needs your approval right now/);
     const token = tokenFrom(home.body);
     const started = Date.now();
     const draft = await raw(handle.port, "POST", "/api/brief/draft", {
@@ -150,7 +150,7 @@ test("draft, review, approve, and a second approve stays one build", async () =>
     assert.match(approve.body, /value="approve">Approve</);
     assert.equal(approve.body.includes('value="approve" disabled'), false);
     assert.match(approve.body, />Change something</);
-    assert.doesNotMatch(approve.body, /Nothing is waiting for a yes/);
+    assert.doesNotMatch(approve.body, /Nothing needs your approval right now/);
     const back = await raw(
       handle.port,
       "POST",

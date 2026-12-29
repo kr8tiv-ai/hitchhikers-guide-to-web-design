@@ -313,7 +313,7 @@ test("a logo file stays in the project and the brand plate reads it", async () =
     assert.match(empty, /data-logo-question="Q-04a"/);
     assert.match(empty, new RegExp(safeName));
     assert.match(empty, /href="\/src\/brand-kit\.css"/);
-    assert.match(empty, /Approve the brief to print the kit/);
+    assert.match(empty, /Back to the chat/);
     const logoFigure = /<figure[\s\S]*?<\/figure>/.exec(empty)?.[0] ?? "";
     assert.equal(logoFigure.includes("<svg"), false);
     assert.match(empty, /<svg class="hh-nav__icon"[^>]*aria-hidden="true"/);

@@ -177,7 +177,7 @@ test("an empty queue does not post, and the theme control still flips", async ()
   paintDrive(view.env.document, []);
   assert.match(
     view.regions.get("#drive-queue-body")?.innerHTML ?? "",
-    /There is no build queue yet\. The plan appears here after a yes\./,
+    /There is no build queue yet\. The plan appears here after you approve it\./,
   );
   assert.equal(pause.getAttribute("disabled"), "");
   assert.equal(pause.getAttribute("aria-disabled"), "true");

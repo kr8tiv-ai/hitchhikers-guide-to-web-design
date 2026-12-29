@@ -40,7 +40,7 @@ export interface DeskPreflight {
   grokAuth?: "signed-in" | "signed-out" | "unknown";
 }
 
-export const EMPTY_BRAND_ACTION = "Approve the brief to print the kit";
+export const EMPTY_BRAND_ACTION = "Back to the chat";
 export const START_INTERVIEW_LABEL = "Start the interview";
 export const APPROVE_EMPTY_ACTION = "Answer the open question";
 
@@ -249,18 +249,18 @@ export function injectBrandLogo(html: string, intake: LogoIntake | null): string
  * A saved logo sits in that same column.
  */
 export function renderEmptyBrand(questionId: string | null, intake: LogoIntake | null = null): string {
-  const href = escapeHtml(openQuestionHref(questionId));
+  const questionHref = escapeHtml(openQuestionHref(questionId));
   const label = questionId === null ? "Open question" : `Open question ${questionId}`;
   const logo = logoIntakeMarkup(intake);
   const logoBlock = logo === "" ? "" : `\n        ${logo}`;
   return `<section class="hh-specimen hh-rise hh-rise--2" aria-labelledby="brand-title">
         <p class="hh-kicker" id="brand-title">Type</p>
         <h1 class="hh-specimen__display">No kit on the desk</h1>
-        <p class="hh-specimen__text">Palette, letters, and voice land on this plate after the brief is approved.</p>${logoBlock}
+        <p class="hh-specimen__text">Your brand kit appears here after the brand step.</p>${logoBlock}
       </section>
       <div class="hh-empty hh-rise hh-rise--3">
-        <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="${href}" data-tip="Opens the question that has to be answered before the kit can print.">${EMPTY_BRAND_ACTION}</a></p>
-        <p><a class="hh-btn hh-btn--ghost" href="${href}">${escapeHtml(label)}</a></p>
+        <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="/" data-tip="Returns to the chat.">${EMPTY_BRAND_ACTION}</a></p>
+        <p><a class="hh-btn hh-btn--ghost" href="${questionHref}">${escapeHtml(label)}</a></p>
       </div>`;
 }
 

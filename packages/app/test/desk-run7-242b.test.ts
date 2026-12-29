@@ -104,7 +104,7 @@ test("the brand page does not say the build started until the build exists", () 
   } as BriefDeskView;
   const waiting = brandBriefMain(view);
   assert.equal(waiting.includes("The build is started."), false);
-  assert.match(waiting, /The design is waiting for a yes/);
+  assert.match(waiting, /The design needs your approval/);
   const drafted = brandBriefMain({ ...view, planApproved: false });
   assert.equal(drafted.includes("The build is started."), false);
   assert.match(drafted, /The plan is drafted/);
