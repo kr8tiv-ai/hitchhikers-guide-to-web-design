@@ -61,9 +61,13 @@ test.describe("spec 041 chat ui", () => {
       child = startDesk(projectDir);
       url = await readUrl(child);
       await page.goto(url, { waitUntil: "domcontentloaded" });
-      await expect(page.getByRole("button", { name: "Edit this site" }).or(page.getByRole("link", { name: "Edit this site" }))).toBeVisible();
+      await expect(page.getByRole("button", { name: "Edit this site" })).toBeVisible();
       await expect(page.getByText("Change a section")).toBeVisible();
       await expect(page.getByText("Publish site")).toBeVisible();
+      await page.getByRole("button", { name: "Edit this site" }).click();
+      await expect(page.locator("[data-preview-select]")).toHaveAttribute("aria-pressed", "true");
+      await page.frameLocator("[data-live-preview]").locator("h1").click();
+      await expect(page.locator("[data-preview-edit-panel]")).toBeVisible();
       await shot(page, "built-desktop");
 
       const font = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
@@ -123,7 +127,13 @@ test.describe("spec 041 chat ui", () => {
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await expect(page.locator("[data-interview-summary], [data-project-summary]")).toBeVisible();
       await expect(page.locator("[data-chat-shell]")).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible();
+      await expect(
+        page
+          .getByRole("button", { name: "Choose the sections of your site" })
+          .or(page.getByText("Drafting the Site Brief"))
+          .or(page.getByRole("link", { name: "Review the Site Brief" }))
+          .or(page.getByRole("heading", { name: "Do you like this one or this one?" })),
+      ).toBeVisible();
       await expect(page.locator("[data-summary-edit]").first()).toBeVisible();
       await expect(page.locator("[data-project-summary]")).toContainText("Project");
       await shot(page, "summary-desktop");

@@ -4277,6 +4277,10 @@ function buildSession(
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
   const siteReady = projectDir !== "" && siteOutputReady(projectDir);
+  if (siteReady) {
+    delete card.brief;
+    delete card.nextAction;
+  }
   const flowPanel = done && !siteReady && projectDir !== "" ? chatFlowPanel(projectDir) : null;
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")

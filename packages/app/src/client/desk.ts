@@ -3358,7 +3358,10 @@ export function mountDesk(env: DeskEnv): () => void {
     }
     const transcript = env.document.querySelector('[data-region="transcript"]');
     if (transcript !== null) transcript.innerHTML = session.transcriptHtml;
-    if (mountChoices(session, questionId)) focusChoiceGroup();
+    if (mountChoices(session, questionId)) {
+      focusChoiceGroup();
+      revealChoices();
+    }
     clearSuggestNotice();
     if (!pending) setBusy(false);
   }
@@ -3388,6 +3391,21 @@ export function mountDesk(env: DeskEnv): () => void {
   function focusChoiceGroup(): void {
     const first = choiceNodeByTab() ?? region()?.querySelector("[data-choice-id]");
     if (first !== null && first !== undefined && typeof first.focus === "function") first.focus();
+  }
+
+  function revealChoices(): void {
+    if (env.document.querySelector("[data-tour]") !== null) return;
+    const group = region()?.querySelector("[data-choices]");
+    if (group === null || group === undefined) return;
+    const host = group as DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> };
+    const choices = host.querySelectorAll?.("[data-choice-id]");
+    const last = choices !== undefined && choices.length > 0 ? choices[choices.length - 1] : group;
+    if (last === null || last === undefined || typeof last.getBoundingClientRect !== "function") return;
+    const box = last.getBoundingClientRect();
+    const height = env.document.defaultView?.innerHeight;
+    if (typeof box.bottom !== "number" || typeof height !== "number") return;
+    if (box.bottom <= height - 1) return;
+    if (typeof last.scrollIntoView === "function") last.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   function focusField(): void {
@@ -4539,6 +4557,10 @@ export function mountDesk(env: DeskEnv): () => void {
   }
 
   function maybeDraftBrief(): void {
+    if (env.document.querySelector("[data-built-site]") !== null) {
+      stopBriefProgress();
+      return;
+    }
     if (view?.briefStatus === "pending" || view?.briefStatus === "approved") {
       stopBriefProgress();
       return;
@@ -4568,6 +4590,7 @@ export function mountDesk(env: DeskEnv): () => void {
       if (view.choices !== null && (view.question === null || view.choices.forId !== view.question.id)) {
         view = { ...view, choices: null };
       }
+      const builtSite = env.document.querySelector("[data-built-site]") !== null;
       const state: CardState = {
         question: view.question,
         draft,
@@ -4594,11 +4617,12 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(draftNote !== null && draftNote !== "" ? { draftNote, draftFade } : {}),
         ...(view.lead !== "" ? { lead: view.lead } : {}),
         ...(view.help !== "" ? { help: view.help } : {}),
-        ...(view.briefStatus === "idle" ||
-        view.briefStatus === "drafting" ||
-        view.briefStatus === "pending" ||
-        view.briefStatus === "approved" ||
-        view.briefStatus === "revising"
+        ...(!builtSite &&
+        (view.briefStatus === "idle" ||
+          view.briefStatus === "drafting" ||
+          view.briefStatus === "pending" ||
+          view.briefStatus === "approved" ||
+          view.briefStatus === "revising")
           ? { brief: { status: view.briefStatus } }
           : {}),
         ...(view.fontSamples !== undefined ? { fontSamples: view.fontSamples } : {}),
@@ -4606,7 +4630,7 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(view.summaryLines !== undefined && view.summaryLines.length > 0 ? { summaryLines: view.summaryLines } : {}),
         ...(view.flowHtml !== undefined && view.flowHtml !== ""
           ? {}
-          : view.interviewNext !== undefined && view.interviewNext !== ""
+          : !builtSite && view.interviewNext !== undefined && view.interviewNext !== ""
             ? { nextAction: view.interviewNext }
             : {}),
         ...(view.reviewNote !== undefined && view.reviewNote !== "" ? { reviewNote: view.reviewNote } : {}),

@@ -188,8 +188,13 @@ test("added links show Added and the project summary is one card with Edit", asy
     const page = await raw(handle.port, "GET", "/");
     assert.match(page.body, /data-interview-summary|data-project-summary/);
     assert.match(page.body, /data-chat-shell/);
-    assert.match(page.body, /Do you like this one or this one\?/);
+    assert.match(page.body, /Choose the sections of your site/);
+    assert.match(page.body, /data-action="draft-brief"/);
+    assert.match(page.body, /data-brief-auto="once"/);
+    assert.doesNotMatch(page.body, /data-chat-next[^>]*href="\/approve"/);
     assert.match(page.body, /data-summary-edit|Edit/);
+    const approve = await raw(handle.port, "GET", "/approve");
+    assert.match(approve.body, /Nothing is waiting for a yes/);
     const card = readFileSync(path.join(here, "../src/card.ts"), "utf8");
     assert.match(card, /Added/);
   } finally {
@@ -204,7 +209,11 @@ test("a built site shows the preview actions and Publish site leads to a host co
     writeFileSync(path.join(dir, "dist", "index.html"), "<!doctype html><title>Site</title><h1>Farmland</h1>\n", "utf8");
     const home = await raw(handle.port, "GET", "/");
     assert.match(home.body, /data-live-preview|data-built-site/);
+    assert.match(home.body, /data-live-preview-panel/);
+    assert.match(home.body, /data-preview-select/);
+    assert.match(home.body, /preview-edit\.js/);
     assert.match(home.body, /Edit this site/);
+    assert.doesNotMatch(home.body, /<a\b[^>]*data-edit-site/);
     assert.match(home.body, /Change a section/);
     assert.match(home.body, /Publish site/);
     const approve = await raw(handle.port, "GET", "/approve");
