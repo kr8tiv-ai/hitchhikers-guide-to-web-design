@@ -83,24 +83,23 @@ export function pickTailoredFour(
   const query = queryFromAnswers(input.answers ?? [], input.traits ?? []);
   const open = pack.filter((entry) => !seen.has(entry.url) && !rejected.has(entry.url));
   const scored = open
-    .map((entry) => ({ entry, score: scoreEntry(entry, query, lovedTraits, rejectedTraits) }))
-    .sort((left, right) => right.score - left.score || left.entry.name.localeCompare(right.entry.name));
+    .map((entry) => ({
+      entry,
+      score: scoreEntry(entry, query, lovedTraits, rejectedTraits),
+      industry: industryScore(entry, query),
+    }))
+    .sort(
+      (left, right) =>
+        right.industry - left.industry || right.score - left.score || left.entry.name.localeCompare(right.entry.name),
+    );
+  const industryHits = scored.filter((row) => row.industry > 0).map((row) => row.entry);
   const matched = scored.filter((row) => row.score > 0).map((row) => row.entry);
-  const pool = matched.length >= TAILORED_SIZE ? matched : diverseFallback(open.length > 0 ? open : pack, seen);
-  const picked: GalleryEntry[] = [];
-  const families = new Set<string>();
-  for (const entry of pool) {
-    if (picked.length >= TAILORED_SIZE) break;
-    const family = entry.family ?? entry.styleWorld;
-    if (families.has(family) && picked.length < TAILORED_SIZE - 1 && pool.length > TAILORED_SIZE) continue;
-    picked.push(entry);
-    families.add(family);
-  }
-  for (const entry of pool) {
-    if (picked.length >= TAILORED_SIZE) break;
-    if (!picked.includes(entry)) picked.push(entry);
-  }
-  return picked.slice(0, TAILORED_SIZE);
+  const preferred = industryHits.length > 0 ? industryHits : matched;
+  const pool =
+    preferred.length >= TAILORED_SIZE
+      ? preferred
+      : uniqueEntries([...preferred, ...diverseFallback(open.length > 0 ? open : pack, seen)]);
+  return takeVariedFour(pool, open.length > 0 ? open : pack);
 }
 
 export function tailoredCards(entries: readonly GalleryEntry[]): TailoredCard[] {
@@ -161,6 +160,9 @@ export function rejectedTailored(state: TailoredState): string[] {
   return state.reactions.filter((row) => row.reaction === "not-for-me").map((row) => row.url);
 }
 
+const FOOD_INDUSTRIES = new Set(["food-drink", "bakery", "cafe", "restaurant"]);
+const LOCAL_INDUSTRIES = new Set([...FOOD_INDUSTRIES, "local-services", "trades", "health"]);
+
 function queryFromAnswers(answers: readonly TailoredAnswer[], traits: readonly string[]): {
   text: string;
   industry: string;
@@ -171,11 +173,18 @@ function queryFromAnswers(answers: readonly TailoredAnswer[], traits: readonly s
     .join(" ")
     .toLowerCase();
   let industry = "";
-  if (/\b(?:farm|farmland|land|real estate|property|costa rica)\b/.test(text)) industry = "real estate";
-  else if (/\b(?:shop|store|ecommerce|e-commerce)\b/.test(text)) industry = "e-commerce";
+  if (/\b(?:bakery|bakeries|sourdough|patisserie|pastry|bread)\b/.test(text)) industry = "bakery";
+  else if (/\b(?:cafe|café|coffee|espresso)\b/.test(text)) industry = "cafe";
+  else if (/\b(?:restaurant|bistro|diner|pizza)\b/.test(text)) industry = "restaurant";
+  else if (/\b(?:food|drink|kitchen|menu|catering)\b/.test(text)) industry = "food-drink";
+  else if (/\b(?:barber|barbershop|salon|plumber|plumbing|dentist|clinic|handyman)\b/.test(text)) industry = "local-services";
+  else if (/\b(?:farm|farmland|land|real estate|property|costa rica)\b/.test(text)) industry = "real estate";
+  else if (/\b(?:shop|store|ecommerce|e-commerce|retail)\b/.test(text)) industry = "e-commerce";
   else if (/\b(?:saas|software|app)\b/.test(text)) industry = "saas";
   else if (/\b(?:hotel|travel|resort)\b/.test(text)) industry = "restaurant-hotel";
   else if (/\b(?:fashion|beauty)\b/.test(text)) industry = "fashion";
+  else if (/\b(?:portfolio|photographer|designer)\b/.test(text)) industry = "portfolio";
+  else if (/\b(?:health|wellness|fitness|clinic)\b/.test(text)) industry = "health";
   let style = "";
   if (traits.includes("bold") || /\bbold\b/.test(text)) style = "playful";
   else if (traits.includes("type") || /\beditorial\b/.test(text)) style = "editorial";
@@ -184,14 +193,24 @@ function queryFromAnswers(answers: readonly TailoredAnswer[], traits: readonly s
   return { text: `${text} ${traits.join(" ")}`.trim(), industry, style };
 }
 
+function industryScore(entry: GalleryEntry, query: { industry: string }): number {
+  if (query.industry === "") return 0;
+  if (entry.industry === query.industry) return 24;
+  if (FOOD_INDUSTRIES.has(query.industry) && FOOD_INDUSTRIES.has(entry.industry)) return 16;
+  if (LOCAL_INDUSTRIES.has(query.industry) && LOCAL_INDUSTRIES.has(entry.industry)) return 10;
+  if ((query.industry === "e-commerce" || query.industry === "retail") && (entry.industry === "e-commerce" || entry.industry === "retail")) {
+    return 16;
+  }
+  return 0;
+}
+
 function scoreEntry(
   entry: GalleryEntry,
   query: { text: string; industry: string; style: string },
   lovedTraits: ReadonlySet<string>,
   rejectedTraits: ReadonlySet<string>,
 ): number {
-  let score = 0;
-  if (query.industry !== "" && entry.industry === query.industry) score += 8;
+  let score = industryScore(entry, query);
   if (query.style !== "" && entry.styleWorld === query.style) score += 4;
   const hay = haystack(entry);
   for (const word of query.text.split(/\s+/).filter((item) => item.length > 3)) {
@@ -208,6 +227,43 @@ function scoreEntry(
   if (query.text.includes("dark") && (entry.styleTags ?? []).includes("dark")) score += 3;
   if (query.text.includes("light") && (entry.styleTags ?? []).includes("light")) score += 3;
   return score;
+}
+
+function takeVariedFour(pool: readonly GalleryEntry[], fallback: readonly GalleryEntry[]): GalleryEntry[] {
+  const picked: GalleryEntry[] = [];
+  const families = new Map<string, number>();
+  const descriptions = new Set<string>();
+  const consider = (entry: GalleryEntry, enforceFamily: boolean): void => {
+    if (picked.length >= TAILORED_SIZE) return;
+    if (picked.includes(entry)) return;
+    const description = descriptionOf(entry);
+    if (descriptions.has(description)) return;
+    const family = entry.family ?? entry.styleWorld;
+    const familyCount = families.get(family) ?? 0;
+    if (enforceFamily && familyCount >= 2 && picked.length < TAILORED_SIZE - 1 && pool.length > TAILORED_SIZE) return;
+    picked.push(entry);
+    families.set(family, familyCount + 1);
+    descriptions.add(description);
+  };
+  for (const entry of pool) consider(entry, true);
+  for (const entry of pool) consider(entry, false);
+  for (const entry of fallback) consider(entry, false);
+  return picked.slice(0, TAILORED_SIZE);
+}
+
+function uniqueEntries(entries: readonly GalleryEntry[]): GalleryEntry[] {
+  const seen = new Set<string>();
+  const kept: GalleryEntry[] = [];
+  for (const entry of entries) {
+    if (seen.has(entry.url)) continue;
+    seen.add(entry.url);
+    kept.push(entry);
+  }
+  return kept;
+}
+
+function descriptionOf(entry: GalleryEntry): string {
+  return cardDescription(entry).trim().toLowerCase();
 }
 
 function diverseFallback(pack: readonly GalleryEntry[], seen: ReadonlySet<string>): GalleryEntry[] {
@@ -258,7 +314,7 @@ function haystack(entry: GalleryEntry): string {
     .toLowerCase();
 }
 
-function cardDescription(entry: GalleryEntry): string {
+export function cardDescription(entry: GalleryEntry): string {
   const why = (entry.why ?? "").trim();
   if (why !== "" && why.toLowerCase() !== entry.name.toLowerCase()) return why;
   const noted = entry.noted.trim();
