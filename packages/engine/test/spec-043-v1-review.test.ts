@@ -172,6 +172,38 @@ test("scroll film is written onto the homepage with the chosen file", () => {
   }
 });
 
+test("replacing an opening film and poster with the same filenames refreshes both copies", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-replace-"));
+  try {
+    const dist = path.join(dir, "dist");
+    mkdirSync(dist);
+    writeFileSync(path.join(dist, "index.html"), "<html><body>Home</body></html>");
+    for (const version of ["one", "two"]) {
+      const folder = path.join(dir, ".hitchhiker", "uploads", version);
+      mkdirSync(folder, { recursive: true });
+      const movie = path.join(folder, "clip #1.mp4");
+      const poster = path.join(folder, "still #1.jpg");
+      writeFileSync(movie, "video " + version);
+      writeFileSync(poster, "poster " + version);
+      const home = writeScrollFilm(dir, movie, poster);
+      assert.equal(readFileSync(path.join(dist, "clip #1.mp4"), "utf8"), "video " + version);
+      assert.equal(readFileSync(path.join(dist, "still #1.jpg"), "utf8"), "poster " + version);
+      assert.match(readFileSync(home, "utf8"), /src="clip%20%231\.mp4"/);
+    }
+    const generated = path.join(dir, ".hitchhiker", "assets", "generated");
+    mkdirSync(generated, { recursive: true });
+    mkdirSync(path.join(dir, "public"));
+    writeFileSync(path.join(dir, "public", "hero-film.mp4"), "old");
+    for (const version of ["one", "two"]) {
+      writeFileSync(path.join(generated, "hero-film.mp4"), version);
+      writeScrollFilm(dir, "hero-film.mp4", "");
+      assert.equal(readFileSync(path.join(dist, "hero-film.mp4"), "utf8"), version);
+    }
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("scroll film binds Imagine output and owner uploads onto the built homepage", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-043-bind-"));
   try {

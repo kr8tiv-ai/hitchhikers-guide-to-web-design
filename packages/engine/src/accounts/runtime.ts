@@ -70,6 +70,10 @@ function operationId(key) {
   return next;
 }
 
+function storagePath(path) {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
 async function mediaFor(listingId) {
   const rows = await api("/rest/v1/listing_media?listing_id=eq." + encodeURIComponent(listingId) + "&select=path,kind", {
     headers: headers(false),
@@ -81,7 +85,7 @@ async function showDetail(row) {
   if (!detail) return;
   const media = await mediaFor(row.id).catch(() => []);
   const photo = media.find((item) => String(item.kind || "").startsWith("image/"));
-  const src = photo ? config.url + "/storage/v1/object/public/listing-media/" + photo.path : "";
+  const src = photo ? config.url + "/storage/v1/object/public/listing-media/" + storagePath(photo.path) : "";
   detail.hidden = false;
   detail.replaceChildren();
   const title = document.createElement("h2");
@@ -107,7 +111,7 @@ async function showDetail(row) {
     video.controls = true;
     video.playsInline = true;
     video.preload = "metadata";
-    video.src = config.url + "/storage/v1/object/public/listing-media/" + item.path;
+    video.src = config.url + "/storage/v1/object/public/listing-media/" + storagePath(item.path);
     detail.append(video);
   }
 }
@@ -205,7 +209,7 @@ async function removeListing(row) {
 async function uploadMedia(listingId, file) {
   const account = session;
   const objectPath = session.user.id + "/" + listingId + "/" + file.name;
-  const reply = await fetch(config.url + "/storage/v1/object/listing-media/" + objectPath, {
+  const reply = await fetch(config.url + "/storage/v1/object/listing-media/" + storagePath(objectPath), {
     method: "POST",
     headers: {
       apikey: config.anonKey,

@@ -65,7 +65,7 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
 
     backend.failNextUpload = true;
     await page.locator("[data-listing] input[name=media]").setInputFiles({
-      name: "farm.jpg",
+      name: "farm #1.jpg",
       mimeType: "image/jpeg",
       buffer: Buffer.from("jpeg-bytes"),
     });
@@ -92,6 +92,8 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     await page.getByRole("button", { name: /Hill farm north/ }).click();
     await expect(page.locator("[data-listing-body]")).toHaveText("Goats and coffee.");
     await expect(page.locator("[data-listing-photo]")).toBeVisible();
+    await expect(page.locator("[data-listing-photo]")).toHaveAttribute("src", /\/farm%20%231\.jpg$/);
+    expect(backend.uploads.has("user-1/listing-1/farm #1.jpg")).toBe(true);
 
     await page.locator("[data-sign-up] input[name=email]").fill("buyer@example.test");
     await page.locator("[data-sign-up] input[name=password]").fill("two-secret");
@@ -114,7 +116,7 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     expect(backend.listings).toHaveLength(1);
     expect(backend.media).toHaveLength(1);
     expect(backend.uploads.size).toBe(2);
-    expect(backend.deleteRequests).toEqual([["user-1/listing-1/farm.jpg"]]);
+    expect(backend.deleteRequests).toEqual([["user-1/listing-1/farm #1.jpg"]]);
     await remove.click();
     await expect(page.locator("[data-accounts-status]")).toHaveText("Listing removed.");
     expect(backend.listings).toHaveLength(0);
@@ -151,7 +153,7 @@ test("a double submit and a lost upload confirmation leave one playable listing 
     const listing = page.locator("form[data-listing]");
     await listing.locator("input[name=title]").fill("Orchard tour");
     await listing.locator("input[name=media]").setInputFiles({
-      name: "tour.mp4",
+      name: "tour #2.mp4",
       mimeType: "video/mp4",
       buffer: readFileSync(new URL("./fixtures/blueprint-fidelity/v1/hero-story.mp4", import.meta.url)),
     });
@@ -178,13 +180,15 @@ test("a double submit and a lost upload confirmation leave one playable listing 
     expect(backend.media).toHaveLength(1);
     const [media] = backend.media;
     expect(media?.kind).toBe("video/mp4");
+    expect(media?.path).toBe("user-1/listing-1/tour #2.mp4");
+    expect(backend.uploads.has("user-1/listing-1/tour #2.mp4")).toBe(true);
     expect(media?.listing_id).toBe(backend.listings[0]?.id);
     await page.reload();
     await page.getByRole("button", { name: "Updated orchard tour" }).click();
     const video = page.locator("[data-listing-detail] video[data-listing-video]");
     await expect(video).toBeVisible();
     await expect(video).toHaveJSProperty("controls", true);
-    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/public/listing-media/${media?.path}`);
+    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/public/listing-media/user-1/listing-1/tour%20%232.mp4`);
     await expect(page.locator("[data-listing-photo]")).toHaveCount(0);
   } finally {
     site.close();

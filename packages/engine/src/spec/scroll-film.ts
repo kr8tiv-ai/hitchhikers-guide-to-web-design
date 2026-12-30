@@ -194,23 +194,28 @@ function bindChosenFile(projectDir: string, src: string, destDir: string): strin
   if (src === "") return "";
   const base = path.basename(src);
   const dest = path.join(destDir, base);
-  if (!existsSync(dest)) {
-    const found = findMediaFile(projectDir, src);
-    if (found === null) return "";
-    copyFileSync(found, dest);
+  const found = findMediaFile(projectDir, src);
+  // A rebuild can select a different clip or regenerate the same filename.
+  if (found !== null) {
+    const selected = statSync(found);
+    if (!selected.isFile() || !selected.size) return "";
+    const existing = statSync(dest, { throwIfNoEntry: false });
+    if (!existing || selected.dev !== existing.dev || selected.ino !== existing.ino) {
+      copyFileSync(found, dest);
+    }
   }
-  const file = statSync(dest);
-  return file.isFile() && file.size > 0 ? base : "";
+  const file = statSync(dest, { throwIfNoEntry: false });
+  return file?.isFile() && file.size > 0 ? encodeURIComponent(base) : "";
 }
 
 function findMediaFile(projectDir: string, src: string): string | null {
   const base = path.basename(src);
   const candidates = [
     path.isAbsolute(src) ? src : path.join(projectDir, src),
-    path.join(projectDir, "public", src),
-    path.join(projectDir, "public", base),
     path.join(projectDir, ".hitchhiker", "assets", "generated", base),
     path.join(projectDir, "src", "assets", "generated", base),
+    path.join(projectDir, "public", src),
+    path.join(projectDir, "public", base),
     path.join(projectDir, ".hitchhiker", "uploads", base),
   ];
   for (const candidate of candidates) {
