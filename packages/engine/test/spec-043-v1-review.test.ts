@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { finishBuiltSiteWithFilm, setOpeningFilmGenerator } from "../src/spec/built-site.ts";
 import { writeSectionStillPlan } from "../src/spec/section-stills.ts";
 import { mediaPlanFromAnswers, resolveMedia, resolveProjectMedia } from "../src/spec/media-plan.ts";
 import { homepagePath, writeScrollFilm } from "../src/spec/scroll-film.ts";
@@ -73,6 +74,49 @@ test("Imagine keeps the opening subject in the video slot prompt", () => {
     assert.equal(resolved.kind, "imagine");
     if (resolved.kind === "imagine") assert.equal(resolved.subject, "A tractor crossing a field at dawn");
   } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("concurrent finishers share each project's opening film and allow retry after failure", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-finish-"));
+  const other = path.join(dir, "other");
+  try {
+    for (const root of [dir, other]) {
+      mkdirSync(path.join(root, "dist"), { recursive: true });
+      mkdirSync(path.join(root, ".hitchhiker", "assets", "generated"), { recursive: true });
+      writeFileSync(path.join(root, "dist", "index.html"), "<html><body>Home</body></html>");
+      writeFileSync(path.join(root, ".hitchhiker", "interview.json"), JSON.stringify({
+        answers: [{ id: "Q-22", value: "Make videos with Grok Imagine", status: "ANSWERED" }],
+      }));
+    }
+    const calls: string[] = [];
+    let fail = true;
+    setOpeningFilmGenerator(async (root) => {
+      calls.push(root);
+      await new Promise((resolve) => setImmediate(resolve));
+      if (fail && root === dir) throw new Error("Film unavailable");
+      writeFileSync(path.join(root, ".hitchhiker", "assets", "generated", "hero-film.mp4"), "generated film");
+    });
+    const concurrent = () => [finishBuiltSiteWithFilm(dir), finishBuiltSiteWithFilm(dir + path.sep)];
+    const results = await Promise.allSettled([...concurrent(), finishBuiltSiteWithFilm(other)]);
+    assert.deepEqual(calls, [dir, other]);
+    assert.deepEqual(results.map((job) => job.status), ["rejected", "rejected", "fulfilled"]);
+    for (const job of results) {
+      if (job.status === "rejected") assert.match(String(job.reason), /Film unavailable/);
+    }
+    assert.equal(readFileSync(path.join(other, "dist", "hero-film.mp4"), "utf8"), "generated film");
+    fail = false;
+    assert.deepEqual(await Promise.all(concurrent()), [true, true]);
+    assert.deepEqual(calls, [dir, other, dir]);
+    assert.equal(readFileSync(path.join(dir, "dist", "hero-film.mp4"), "utf8"), "generated film");
+    // A completed job must not mask later changes to the built output.
+    writeFileSync(path.join(dir, "dist", "index.html"), "<html><body>Updated</body></html>");
+    assert.equal(await finishBuiltSiteWithFilm(dir), true);
+    assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /data-scroll-film/);
+    assert.equal(calls.length, 3);
+  } finally {
+    setOpeningFilmGenerator(null);
     removeTempDir(dir);
   }
 });

@@ -23,6 +23,7 @@ export interface SiteRebuildMark {
 type OpeningFilmGenerator = (projectDir: string) => Promise<void>;
 
 let openingFilmGenerator: OpeningFilmGenerator | null = null;
+const finishingSites = new Map<string, Promise<boolean>>();
 
 export function setOpeningFilmGenerator(generator: OpeningFilmGenerator | null): void {
   openingFilmGenerator = generator;
@@ -67,7 +68,18 @@ export function finishBuiltSite(projectDir: string): boolean {
   return true;
 }
 
-export async function finishBuiltSiteWithFilm(projectDir: string): Promise<boolean> {
+// A build and a backend connection can finish the same site concurrently.
+// Share the film request and the final write until both settle.
+export function finishBuiltSiteWithFilm(projectDir: string): Promise<boolean> {
+  const key = path.resolve(projectDir);
+  const pending = finishingSites.get(key);
+  if (pending !== undefined) return pending;
+  const job = finishWithOpeningFilm(projectDir).finally(() => finishingSites.delete(key));
+  finishingSites.set(key, job);
+  return job;
+}
+
+async function finishWithOpeningFilm(projectDir: string): Promise<boolean> {
   if (!siteOutputReady(projectDir)) return false;
   const facts = loadFacts(projectDir);
   const brief = readSiteBrief(projectDir) ?? "";

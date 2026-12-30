@@ -88,13 +88,13 @@ import {
   siteOutputReady,
   readFlowBuildJob,
   writeApprovedBuildInputs,
-  finishBuiltSite,
   finishBuiltSiteWithFilm,
   markSiteNeedsRebuild,
   siteNeedsRebuild,
   accountsNeeded,
   assertAccountsReady,
   backendConnected,
+  readBackendConnection,
   writeBackendConnection,
   readBuildRun,
   readChatBuildProgress,
@@ -179,7 +179,6 @@ import {
   acceptElementEdit,
   readElementEdit,
   readPendingElementEdit,
-  elementEditHoldsSite,
   recordElementEdit,
   revertElementEdit,
   runElementEdit,
@@ -1448,23 +1447,35 @@ async function deskDrawCall(
   };
 }
 
-async function sendSitePreview(
+function listingMediaSource(projectDir: string): string {
+  const backend = readBackendConnection(projectDir);
+  if (!backend) return "'self'";
+  try {
+    const url = new URL(backend.url);
+    if (url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
+      return `'self' ${url.origin}`;
+    }
+  } catch {
+    // A malformed connection must not break the local preview.
+  }
+  return "'self'";
+}
+
+function sendSitePreview(
   req: IncomingMessage,
   res: ServerResponse,
   projectDir: string,
   pathname: string,
   rawUrl: string,
-): Promise<void> {
+): void {
   const rawPath = (rawUrl.split("?")[0] ?? pathname).toLowerCase();
   if (rawPath.includes("..") || rawPath.includes("%2e%2e") || pathname.includes("..")) {
     sendBytes(req, res, 403, "text/plain; charset=utf-8", Buffer.from("That preview path is not allowed.\n"));
     return;
   }
   const rel = pathname === "/site-preview" ? "index.html" : pathname.slice("/site-preview/".length);
-  if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed && !elementEditHoldsSite(projectDir)) {
-    if (rel === "index.html" || rel === "") await finishBuiltSiteWithFilm(projectDir);
-    else finishBuiltSite(projectDir);
-  }
+  // Builds, edits and backend changes finalize the output. Serving even a CSS
+  // request used to rewrite index.html while a preview or export was reading it.
   const file = sitePreviewFile(projectDir, rel);
   if (file === null) {
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
@@ -1474,7 +1485,7 @@ async function sendSitePreview(
   const listings = rel === "listings.html" || rel === "listings-runtime.js";
   sendBytes(req, res, 200, file.type, html, {
     "content-security-policy": listings
-      ? "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+      ? `default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; media-src ${listingMediaSource(projectDir)}; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'`
       : "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
 }
@@ -4041,7 +4052,7 @@ async function handleGet(
     return;
   }
   if (pathname === "/site-preview" || pathname.startsWith("/site-preview/")) {
-    await sendSitePreview(req, res, projectDir, pathname, rawUrl);
+    sendSitePreview(req, res, projectDir, pathname, rawUrl);
     return;
   }
   if (pathname === "/guided-sample/preview" || pathname.startsWith("/guided-sample/preview/")) {
@@ -4755,9 +4766,6 @@ function renderDesk(
     logo,
   );
   const siteReady = chatSiteBuilt(projectDir);
-  if (siteReady && !isGuidedSampleProject(projectDir) && !siteNeedsRebuild(projectDir).needed && !elementEditHoldsSite(projectDir)) {
-    void finishBuiltSiteWithFilm(projectDir);
-  }
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
   const rebuild = siteReady && siteNeedsRebuild(projectDir).needed
     ? `<p data-site-rebuild>${escapeHtml(siteNeedsRebuild(projectDir).reason || "An earlier answer changed. Rebuild the site.")}</p>`
