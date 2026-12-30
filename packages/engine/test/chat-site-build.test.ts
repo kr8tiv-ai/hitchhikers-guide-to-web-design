@@ -16,6 +16,7 @@ import {
   ensureSiteBuild,
   loadQueue,
   planChatSiteBuild,
+  prepareChatSectionMedia,
   prepareSiteBuild,
   readBuildRun,
   readChatBuildPlan,
@@ -36,6 +37,7 @@ import {
   type BuildSpawn,
 } from "../src/index.ts";
 import { contrastRatio } from "../src/brand/kit-from-interview.ts";
+import { finishChatSiteBuild } from "../src/guide/chat-site-build.ts";
 import { designDriftFindings } from "../src/spec/design-drift.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -380,7 +382,7 @@ test("chat runner passes post-step checks when fonts are stacks and skips legacy
     await ensureSiteBuild(dir);
     await siteBuildSettled(dir);
     const queue = await loadQueue(dir);
-    assert.equal(queue?.items.every((item) => item.status === "passed"), true);
+    assert.equal(queue?.items.every((item) => item.status === "passed"), true, readBuildRun(dir)?.reason);
     assert.equal(prompts.some((text) => text.includes("Design drift failed")), false);
     assert.equal(readBuildRun(dir)?.status, "passed");
   } finally {
@@ -656,7 +658,7 @@ test("chat build starts from a bakery project with no DESIGN.md and finishes the
     assert.equal(readDesignLock(dir)?.pickedId, "chat-flow");
     await siteBuildSettled(dir);
     const queue = await loadQueue(dir);
-    assert.equal(queue?.items.every((item) => item.status === "passed"), true);
+    assert.equal(queue?.items.every((item) => item.status === "passed"), true, readBuildRun(dir)?.reason);
     assert.equal(readBuildRun(dir)?.status, "passed");
     assert.equal(existsSync(path.join(dir, "dist", "index.html")), true);
   } finally {
@@ -826,6 +828,35 @@ test("desk start generates section photos before the first model step", async ()
   }
 });
 
+test("each section receives its own picture when the provider only writes shared output files", async () => {
+  const dir = project();
+  const out = path.join(dir, ".hitchhiker", "assets", "cli-out");
+  mkdirSync(out, { recursive: true });
+  const issued = new Map<string, Buffer>();
+  setChatImagineProvider(dir, {
+    async generateImage({ prompt }) {
+      const index = /photograph (\d+) of/.exec(prompt)?.[1];
+      const name = index === undefined ? "opening-1.png" : `menu-${index}.png`;
+      // A unique marker after the PNG distinguishes the five otherwise identical test images.
+      const bytes = Buffer.concat([PNG, Buffer.from(name)]);
+      issued.set(name, bytes);
+      writeFileSync(path.join(out, `${issued.size}.png`), bytes);
+      await new Promise((resolve) => setImmediate(resolve));
+      return [{}];
+    },
+  });
+  try {
+    await prepareChatSectionMedia(dir, { generate: true });
+    assert.equal(issued.size, 5);
+    for (const [name, expected] of issued) {
+      assert.deepEqual(readFileSync(path.join(dir, "public", "sections", name)), expected, name);
+    }
+  } finally {
+    setChatImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});
+
 test("photo generation fails twice with Retry and does not ship a design crop", async () => {
   const dir = bakeryProject();
   let attempts = 0;
@@ -858,6 +889,22 @@ test("photo generation fails twice with Retry and does not ship a design crop", 
   } finally {
     setChatImagineProvider(dir, null);
     clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("a failed chat rebuild cannot pass by reusing the previous preview", () => {
+  const dir = project();
+  try {
+    mkdirSync(path.join(dir, "node_modules", "astro"), { recursive: true });
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    const page = path.join(dir, "dist", "index.html");
+    writeFileSync(page, "<main>Previous preview</main>");
+    writeFileSync(path.join(dir, "fail.cjs"), "process.exit(1)");
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts: { build: "node fail.cjs" } }));
+    assert.throws(() => finishChatSiteBuild(dir, true), /build did not finish/i);
+    assert.equal(readFileSync(page, "utf8"), "<main>Previous preview</main>");
+  } finally {
     removeTempDir(dir);
   }
 });

@@ -14,6 +14,8 @@ import { contrastRatio } from "../brand/kit-from-interview.ts";
 import { syncResolvedFamilies } from "../brand/directions.ts";
 import { TYPE_LIBRARY } from "../brand/type-library.ts";
 import { packagedPackage } from "../packaged-dir.ts";
+import { hiddenChildOptions } from "../hidden-child.ts";
+import { launchSpec } from "../tool-install/win-spawn.ts";
 import { writeDesignExports } from "../spec/design-export.ts";
 import { readDesignLock, writeDesignLock } from "../spec/design-lock.ts";
 import { designTokenTree, lintDesignMd } from "../spec/design-md-lint.ts";
@@ -235,14 +237,23 @@ export function afterChatBuildStep(projectDir: string, promptId: string): void {
   patchBaseLayout(projectDir);
 }
 
+function runSitePnpm(projectDir: string, args: readonly string[]) {
+  const spec = launchSpec("pnpm", args, process.env);
+  return spawnSync(spec.file, spec.args, hiddenChildOptions({
+    cwd: projectDir,
+    encoding: "utf8" as const,
+    timeout: 180_000,
+    windowsVerbatimArguments: spec.verbatim,
+  }));
+}
+
 export function finishChatSiteBuild(projectDir: string, rebuild: boolean): void {
   wireChatIndex(projectDir);
   patchBaseLayout(projectDir);
   const dist = path.join(projectDir, "dist", "index.html");
   if (!rebuild && existsSync(dist)) return;
   if (!existsSync(path.join(projectDir, "package.json"))) {
-    if (existsSync(dist)) return;
-    if (process.env.NODE_TEST_CONTEXT !== undefined && process.env.NODE_TEST_CONTEXT !== "") {
+    if (!rebuild && process.env.NODE_TEST_CONTEXT !== undefined && process.env.NODE_TEST_CONTEXT !== "") {
       mkdirSync(path.dirname(dist), { recursive: true });
       writeFileSync(dist, "<main>site</main>\n", "utf8");
       return;
@@ -250,16 +261,16 @@ export function finishChatSiteBuild(projectDir: string, rebuild: boolean): void 
     throw new Error("The site build did not finish.");
   }
   if (!existsSync(path.join(projectDir, "node_modules", "astro"))) {
-    const install = spawnSync("pnpm", ["install"], { cwd: projectDir, encoding: "utf8", timeout: 180_000 });
-    if (install.status !== 0 && !existsSync(path.join(projectDir, "node_modules", "astro"))) {
-      if (existsSync(dist)) return;
+    const install = runSitePnpm(projectDir, ["install"]);
+    if (install.status !== 0) {
       throw new Error("The site packages did not install.");
     }
   }
-  const build = spawnSync("pnpm", ["build"], { cwd: projectDir, encoding: "utf8", timeout: 180_000 });
-  if (!existsSync(dist)) {
+  const build = runSitePnpm(projectDir, ["build"]);
+  // A failed process can leave the previous build's dist/index.html in place.
+  if (build.status !== 0 || !existsSync(dist)) {
     const detail = `${build.stderr || build.stdout || ""}`.trim().split("\n").at(-1) ?? "";
-    throw new Error(detail === "" ? "The site build did not finish." : detail);
+    throw new Error(detail === "" ? "The site build did not finish." : `The site build did not finish. ${detail}`);
   }
 }
 
@@ -499,7 +510,7 @@ export function downscaleChatImage(projectDir: string, image: string): string {
       "4",
       dest,
     ],
-    { encoding: "utf8" },
+    hiddenChildOptions({ encoding: "utf8" as const, timeout: 30_000 }),
   );
   if (result.status === 0 && existsSync(dest)) return dest;
   return image;
@@ -1118,7 +1129,7 @@ function sampleImageColors(file: string): Array<{ hex: string; count: number; li
   const result = spawnSync(
     "ffmpeg",
     ["-hide_banner", "-loglevel", "error", "-i", file, "-vf", "scale=64:64:force_original_aspect_ratio=decrease", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
-    { encoding: "buffer", maxBuffer: 4_000_000 },
+    hiddenChildOptions({ encoding: "buffer" as const, maxBuffer: 4_000_000, timeout: 30_000 }),
   );
   if (result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length < 3) return [];
   const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
@@ -1316,12 +1327,12 @@ export function runChatAstroBuild(projectDir: string): string {
   if (!existsSync(path.join(projectDir, "package.json"))) return "";
   if (!existsSync(path.join(projectDir, "node_modules", "astro"))) {
     if (process.env.NODE_TEST_CONTEXT !== undefined && process.env.NODE_TEST_CONTEXT !== "") return "";
-    const install = spawnSync("pnpm", ["install"], { cwd: projectDir, encoding: "utf8", timeout: 180_000 });
+    const install = runSitePnpm(projectDir, ["install"]);
     if (install.status !== 0 && !existsSync(path.join(projectDir, "node_modules", "astro"))) {
       return "The site packages did not install.";
     }
   }
-  const build = spawnSync("pnpm", ["exec", "astro", "build"], { cwd: projectDir, encoding: "utf8", timeout: 180_000 });
+  const build = runSitePnpm(projectDir, ["exec", "astro", "build"]);
   if (build.status === 0) return "";
   const detail = `${build.stderr || build.stdout || ""}`.trim();
   return detail === "" ? "The site build did not finish." : detail.slice(-4000);

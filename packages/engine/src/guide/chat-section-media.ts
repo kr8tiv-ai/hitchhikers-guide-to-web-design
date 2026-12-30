@@ -11,6 +11,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveGrokCommand, spawnGrok, type SpawnLike, type SpawnOutput, type SpawnRequest } from "../ai/grok-cli.ts";
 import { packagedModule } from "../packaged-dir.ts";
+import { hiddenChildOptions } from "../hidden-child.ts";
 import { loadFacts } from "./suggest.ts";
 import { compileApprovedBuildInputs, type ApprovedSectionInput } from "./approved-build-inputs.ts";
 import { readSectionMedia, type SectionMediaChoice } from "./section-media.ts";
@@ -68,7 +69,12 @@ type PhotoManifest = Record<string, PhotoRecord>;
 let mediaRunner: ChatMediaRunner | null = null;
 const imagineProviders = new Map<string, ChatImagineProvider>();
 const imagineDeps = new Map<string, ChatImagineDeps>();
-const claimedImagineOutputs = new Set<string>();
+
+// An injected provider may return only a file in cli-out or browser-out.
+// Built-in providers return the bytes for each request and can run in parallel.
+function usesSharedOutputs(projectDir: string): boolean {
+  return mediaRunner === null && imagineProviders.has(path.resolve(projectDir));
+}
 
 export function setChatMediaRunner(next: ChatMediaRunner | null): void {
   mediaRunner = next;
@@ -153,8 +159,16 @@ export async function prepareChatSectionMedia(
     })),
   );
   if (jobs.length === 0) return;
-  claimedImagineOutputs.clear();
-  const results = await Promise.all(jobs.map((job) => generatePhotoTwice(projectDir, job.section, job.rel, job.index, job.count)));
+  const generate = (job: (typeof jobs)[number]) =>
+    generatePhotoTwice(projectDir, job.section, job.rel, job.index, job.count);
+  if (usesSharedOutputs(projectDir)) {
+    // Take each directory snapshot only after the previous writer has finished.
+    for (const job of jobs) {
+      if (!(await generate(job))) throw new Error(CHAT_PHOTO_FAIL);
+    }
+    return;
+  }
+  const results = await Promise.all(jobs.map(generate));
   if (results.some((ok) => !ok)) throw new Error(CHAT_PHOTO_FAIL);
 }
 
@@ -248,7 +262,7 @@ function extractPoster(source: string, dest: string): boolean {
   const result = spawnSync(
     "ffmpeg",
     ["-hide_banner", "-loglevel", "error", "-y", "-i", source, "-frames:v", "1", dest],
-    { encoding: "utf8" },
+    hiddenChildOptions({ encoding: "utf8" as const, timeout: 30_000 }),
   );
   return result.status === 0 && existsSync(dest) && statSync(dest).size > 0;
 }
@@ -351,7 +365,7 @@ async function generatePhoto(
     return false;
   }
   const provider = await imagineProvider(projectDir);
-  const before = new Set(listImagineOutputs(projectDir));
+  const before = usesSharedOutputs(projectDir) ? new Set(listImagineOutputs(projectDir)) : null;
   let images: ChatImagineImage[] = [];
   try {
     if (designImage !== "" && existsSync(designImage) && provider.editImage !== undefined) {
@@ -449,17 +463,17 @@ function imagineCliSpawn(request: SpawnRequest): Promise<SpawnOutput> {
   return spawnGrok({ ...request, command });
 }
 
-function collectImagineBytes(projectDir: string, before: ReadonlySet<string>, images: readonly ChatImagineImage[]): Buffer | null {
+function collectImagineBytes(projectDir: string, before: ReadonlySet<string> | null, images: readonly ChatImagineImage[]): Buffer | null {
   const encoded = images[0]?.b64 ?? "";
   if (encoded !== "") {
     const bytes = Buffer.from(encoded, "base64");
     if (bytes.length > 0) return bytes;
   }
-  const fresh = listImagineOutputs(projectDir).filter((file) => !before.has(file) && !claimedImagineOutputs.has(file));
+  if (before === null) return null;
+  const fresh = listImagineOutputs(projectDir).filter((file) => !before.has(file));
   fresh.sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
   for (const file of fresh) {
     if (!existsSync(file) || statSync(file).size === 0) continue;
-    claimedImagineOutputs.add(file);
     return readFileSync(file);
   }
   return null;
