@@ -20,6 +20,7 @@ import {
   createImagineClient,
   fetchBytes,
   projectImageDataUri,
+  projectVideoRequest,
   type EditRequest,
   type GeneratedImage,
   type ImagineClient,
@@ -273,16 +274,40 @@ export function browserHandsBackProvider(projectDir = "", driver?: ImaginePageDr
   return browserImagineProvider(projectDir, driver);
 }
 
+// Chromium's persistent profile belongs to a project, even when callers
+// resolve a fresh provider for each photograph. Queue stills and clips together.
+const browserProfiles = new Map<string, { tail: Promise<void>; nextAt: number }>();
+
+async function withBrowserProfile<T>(projectDir: string, work: () => Promise<T>): Promise<T> {
+  const key = path.resolve(projectDir);
+  const profile = browserProfiles.get(key) ?? { tail: Promise.resolve(), nextAt: 0 };
+  browserProfiles.set(key, profile);
+  const result = profile.tail.then(async () => {
+    const wait = profile.nextAt - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    profile.nextAt = Date.now() + 3000;
+    return work();
+  });
+  // A failed task still releases the profile for later requests.
+  const tail = result.then(() => undefined, () => undefined);
+  profile.tail = tail;
+  try {
+    return await result;
+  } finally {
+    if (profile.tail === tail) {
+      const forget = (): void => {
+        if (profile.tail === tail) browserProfiles.delete(key);
+      };
+      const remaining = profile.nextAt - Date.now();
+      if (remaining > 0) setTimeout(forget, remaining).unref();
+      else forget();
+    }
+  }
+}
+
 export function browserImagineProvider(projectDir: string, driver: ImaginePageDriver): MediaProvider {
-  let lastAt = 0;
-  const pace = async (): Promise<void> => {
-    const wait = 3000 - (Date.now() - lastAt);
-    if (lastAt !== 0 && wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    lastAt = Date.now();
-  };
   return {
-    async generateImage(req) {
-      await pace();
+    generateImage: (req) => withBrowserProfile(projectDir, async () => {
       if (driver.openImagine !== undefined) await driver.openImagine(projectDir);
       const result = await driver.submitStill(req.prompt);
       if ("handsBack" in result) throw new ImagineHandsBack(result.handsBack);
@@ -290,9 +315,8 @@ export function browserImagineProvider(projectDir: string, driver: ImaginePageDr
       await mkdir(path.dirname(dest), { recursive: true });
       await writeFile(dest, result.bytes);
       return [{ b64: Buffer.from(result.bytes).toString("base64") }];
-    },
-    async startVideo(req) {
-      await pace();
+    }),
+    startVideo: (req) => withBrowserProfile(projectDir, async () => {
       if (driver.submitVideo === undefined) throw new ImagineHandsBack("Video is not available in this browser session.");
       const result = await driver.submitVideo(req.prompt);
       if ("handsBack" in result) throw new ImagineHandsBack(result.handsBack);
@@ -300,7 +324,7 @@ export function browserImagineProvider(projectDir: string, driver: ImaginePageDr
       await mkdir(path.dirname(dest), { recursive: true });
       await writeFile(dest, result.bytes);
       return { id: dest };
-    },
+    }),
     async pollVideo(id) {
       return { bytes: await readFile(id) };
     },
@@ -344,22 +368,8 @@ export function apiMediaProvider(deps: {
       return { images };
     },
     async startVideo(req) {
-      return paidMedia(deps.projectDir, bill, quoteVideoRequest(req), () =>
-        client.startVideo(
-          {
-            model: req.model,
-            prompt: req.prompt,
-            seconds: req.seconds,
-            resolution: req.resolution,
-            ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
-            ...(req.image === undefined ? {} : { image: req.image }),
-            ...(req.lastFrame === undefined ? {} : { lastFrame: req.lastFrame }),
-            ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
-            ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
-          },
-          http,
-        ),
-      );
+      const video = await projectVideoRequest(deps.projectDir, req);
+      return paidMedia(deps.projectDir, bill, quoteVideoRequest(req), () => client.startVideo(video, http));
     },
     async pollVideo(id) {
       return client.pollVideo(id, { ...http, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });

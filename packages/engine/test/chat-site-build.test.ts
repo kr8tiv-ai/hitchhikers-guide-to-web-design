@@ -26,6 +26,7 @@ import {
   readFlowBuildJob,
   readSectionMedia,
   routesFromPagesAnswer,
+  setChatImagineDeps,
   setChatImagineProvider,
   setChatMediaRunner,
   setProjectBuildRunner,
@@ -853,6 +854,41 @@ test("each section receives its own picture when the provider only writes shared
     }
   } finally {
     setChatImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});
+
+test("section photos share one browser profile even across independently resolved providers", async (t) => {
+  const dir = project();
+  const assets = path.join(dir, ".hitchhiker", "assets");
+  mkdirSync(assets, { recursive: true });
+  writeFileSync(path.join(assets, "media.json"), JSON.stringify({ browser: true }));
+  let active = 0;
+  let peak = 0;
+  let calls = 0;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  setChatImagineDeps(dir, {
+    browserDriver: {
+      async openImagine() {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setImmediate(resolve));
+      },
+      async submitStill() {
+        calls += 1;
+        t.mock.timers.tick(3100);
+        active -= 1;
+        return { bytes: PNG };
+      },
+    },
+  });
+  try {
+    await prepareChatSectionMedia(dir, { generate: true });
+    assert.equal(peak, 1, "Chromium cannot launch two sessions with the same profile");
+    assert.equal(calls, 5);
+    assert.equal(active, 0);
+  } finally {
+    setChatImagineDeps(dir, null);
     removeTempDir(dir);
   }
 });

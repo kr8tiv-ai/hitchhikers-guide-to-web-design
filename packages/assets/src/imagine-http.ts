@@ -267,7 +267,7 @@ export function startEdit(req: EditRequest, deps: HttpDeps): Promise<ImageStart>
 }
 
 /**
- * Turn one edit source into an http(s) URL or a data:image URI.
+ * Turn one project image into an http(s) URL or a data:image URI.
  * A local path must stay inside the project. Magic bytes and the size cap
  * are checked by fileToDataUri.
  */
@@ -320,6 +320,18 @@ export async function fileToDataUri(filePath: string): Promise<string> {
     throw new ImagineHttpError(0, "Imagine image file must be a png, jpeg, or webp.");
   }
   return `data:${mime};base64,${bytes.toString("base64")}`;
+}
+
+/** Convert project paths at the API boundary, before reserving any spend. */
+export async function projectVideoRequest(projectDir: string, request: VideoRequest): Promise<VideoRequest> {
+  const next = { ...request };
+  if (request.image !== undefined) next.image = await projectImageDataUri(projectDir, request.image);
+  if (request.lastFrame !== undefined) next.lastFrame = await projectImageDataUri(projectDir, request.lastFrame);
+  if (request.referenceImages !== undefined) {
+    next.referenceImages = await Promise.all(request.referenceImages.map((source) => projectImageDataUri(projectDir, source)));
+  }
+  validateVideoRequest(next);
+  return next;
 }
 
 export function startVideo(req: VideoRequest, deps: HttpDeps): Promise<{ id: string }> {

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { createImagineClient } from "../src/imagine-http.ts";
 import { runBatch } from "../src/imagine-run.ts";
 import { apiMediaProvider } from "../src/section-generate.ts";
+import { readPaidLedger } from "../src/spend-reserve.ts";
 import type { AssetSlot } from "../src/slots.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -82,6 +83,53 @@ test("a project-relative edit source becomes a data URI before the API POST", as
       /outside the project/,
     );
     assert.equal(posts, 1);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("transition video sends the chosen section images in order and validates before reserving", async () => {
+  const dir = tempDir();
+  try {
+    writeBudget(dir);
+    const folder = ".hitchhiker/section-design";
+    mkdirSync(path.join(dir, folder), { recursive: true });
+    const from = `${folder}/opening-1-a.png`;
+    const to = `${folder}/footer-1-b.png`;
+    writeFileSync(path.join(dir, from), png("from"));
+    writeFileSync(path.join(dir, to), png("to"));
+    const remote = "https://cdn.example/ref.png";
+    const inline = `data:image/png;base64,${png("inline").toString("base64")}`;
+    const posts: string[] = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      assert.equal(init?.method, "POST");
+      posts.push(String(init?.body));
+      return Response.json({ request_id: "transition-1" });
+    };
+    const { startVideo } = apiMediaProvider({ key: KEY, fetchImpl, projectDir: dir });
+    assert.ok(startVideo);
+    const request = {
+      model: "grok-imagine-video-1.5",
+      prompt: "Gentle fade between sections.",
+      aspect: "16:9",
+      seconds: 6,
+      resolution: "480p",
+      generateAudio: false,
+    } as const;
+    await assert.rejects(startVideo({ ...request, referenceImages: [from, "../outside.png"] }), /outside the project/);
+    assert.equal((await readPaidLedger(dir)).holds.length, 0);
+    assert.equal(posts.length, 0);
+    const started = await startVideo({ ...request, referenceImages: [from, to, remote, inline] });
+    assert.equal(started.id, "transition-1");
+    assert.equal(posts.length, 1);
+    const body = JSON.parse(posts[0] ?? "{}") as { reference_images?: { url: string }[]; generate_audio?: boolean };
+    assert.deepEqual(body.reference_images, [
+      { url: `data:image/png;base64,${png("from").toString("base64")}` },
+      { url: `data:image/png;base64,${png("to").toString("base64")}` },
+      { url: remote },
+      { url: inline },
+    ]);
+    assert.equal(body.generate_audio, false);
   } finally {
     removeTempDir(dir);
   }
