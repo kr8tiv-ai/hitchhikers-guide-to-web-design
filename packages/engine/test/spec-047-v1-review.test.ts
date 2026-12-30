@@ -195,6 +195,54 @@ test("publish check matches the new listing id and reports a failed delete", asy
   }
 });
 
+test("a confirmed test account can publish twice without new signups and only on its configured backend", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-047-verified-"));
+  const answers = [{ id: "Q-10", value: "Accounts and listings" }];
+  const origin = "https://listings.example.test";
+  const env = {
+    HH_PUBLISH_CHECK_URL: origin + "/",
+    HH_PUBLISH_CHECK_EMAIL: "review@example.test",
+    HH_PUBLISH_CHECK_PASSWORD: "fixture-only",
+  };
+  const requests: string[] = [];
+  const bodies: unknown[] = [];
+  const redirects: Array<RequestRedirect | undefined> = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    requests.push(method + " " + url.pathname);
+    if (url.pathname === "/auth/v1/token") {
+      bodies.push(JSON.parse(String(init?.body)));
+      redirects.push(init?.redirect);
+      return Response.json({ access_token: "test-session", user: { id: "owner" } });
+    }
+    if (url.pathname === "/rest/v1/listings") return Response.json([{ id: "check-id" }]);
+    if (url.pathname === "/auth/v1/logout") return new Response(null, { status: 204 });
+    return new Response(null, { status: 400 });
+  };
+  try {
+    writeBackendConnection(dir, origin, "public-key");
+    const check = () => checkAccountsPublish(dir, answers, "", undefined, fakeFetch, env);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await check();
+      assert.equal(result.ok, true, result.message);
+    }
+    const sequence = ["POST /auth/v1/token", "POST /rest/v1/listings", "PATCH /rest/v1/listings",
+      "GET /rest/v1/listings", "DELETE /rest/v1/listings", "POST /auth/v1/logout"];
+    assert.deepEqual(requests, [...sequence, ...sequence]);
+    assert.deepEqual(redirects, ["error", "error"]);
+    assert.deepEqual(bodies[0], { email: env.HH_PUBLISH_CHECK_EMAIL, password: env.HH_PUBLISH_CHECK_PASSWORD });
+    assert.equal(readFileSync(path.join(dir, ".hitchhiker", "backend.json"), "utf8").includes(env.HH_PUBLISH_CHECK_PASSWORD), false);
+    writeBackendConnection(dir, "https://another.example.test", "public-key");
+    const mismatch = await check();
+    assert.equal(mismatch.ok, false);
+    assert.ok(!mismatch.message.includes(env.HH_PUBLISH_CHECK_PASSWORD));
+    assert.equal(requests.length, 12);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("publish check reports email confirmation and still tries cleanup after a browse failure", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-047-confirm-"));
   let deleted = 0;

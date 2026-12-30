@@ -5,11 +5,15 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { accountsScopeFromAnswers } from "../guide/accounts-scope.ts";
 import { loadFacts } from "../guide/suggest.ts";
 import { FakeAccountsBackend, NOT_LIVE_LINE } from "./backend.ts";
 import { backendConnected, readBackendConnection } from "./connect.ts";
+
+const CHECK_SETUP =
+  "Confirm the email of a dedicated test user. Set HH_PUBLISH_CHECK_URL, HH_PUBLISH_CHECK_EMAIL and HH_PUBLISH_CHECK_PASSWORD for that backend, then retry publishing.";
 
 export interface PublishCheck {
   needed: boolean;
@@ -32,6 +36,7 @@ export async function checkAccountsPublish(
   brief = "",
   backend?: FakeAccountsBackend,
   fetchImpl: typeof fetch = fetch,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<PublishCheck> {
   const needed = accountsNeeded(answers, brief);
   if (!needed) {
@@ -45,7 +50,15 @@ export async function checkAccountsPublish(
     return { needed: true, live: false, ok: false, message: NOT_LIVE_LINE };
   }
   if (backend !== undefined) return runFakeCheck(backend);
-  return runLiveCheck(connection.url, connection.anonKey, fetchImpl);
+  const target = env.HH_PUBLISH_CHECK_URL?.trim().replace(/\/$/, "");
+  const email = env.HH_PUBLISH_CHECK_EMAIL?.trim();
+  const password = env.HH_PUBLISH_CHECK_PASSWORD;
+  if (!target && !email && !password) return runLiveCheck(connection.url, connection.anonKey, fetchImpl);
+  // Never send a configured user's credentials to a different project's backend.
+  if (!target || !email || !password || target !== connection.url) {
+    return { needed: true, live: true, ok: false, message: "The publish check account does not match this connection. " + CHECK_SETUP };
+  }
+  return runLiveCheck(connection.url, connection.anonKey, fetchImpl, { email, password });
 }
 
 export async function assertAccountsReady(projectDir: string, fetchImpl: typeof fetch = fetch): Promise<void> {
@@ -98,10 +111,14 @@ async function runFakeCheck(fake: FakeAccountsBackend): Promise<PublishCheck> {
   }
 }
 
-async function runLiveCheck(url: string, anonKey: string, fetchImpl: typeof fetch): Promise<PublishCheck> {
-  const stamp = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const email = `publish-check-${stamp}@example.test`;
-  const password = `check-${stamp}-not-stored`;
+async function runLiveCheck(
+  url: string,
+  anonKey: string,
+  fetchImpl: typeof fetch,
+  verified?: { email: string; password: string },
+): Promise<PublishCheck> {
+  const stamp = randomUUID();
+  const credentials = verified ?? { email: `publish-check-${stamp}@example.test`, password: randomUUID() };
   const headers = {
     apikey: anonKey,
     Authorization: `Bearer ${anonKey}`,
@@ -112,33 +129,38 @@ async function runLiveCheck(url: string, anonKey: string, fetchImpl: typeof fetc
   let listingId = "";
   let userHeaders: Record<string, string> = headers;
   try {
-    const signed = await fetchImpl(`${url}/auth/v1/signup`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ email, password }),
-    });
-    if (!signed.ok) {
-      return { needed: true, live: true, ok: false, message: "Sign-up did not work on the connected service." };
+    if (!verified) {
+      const signed = await fetchImpl(`${url}/auth/v1/signup`, {
+        method: "POST",
+        headers,
+        redirect: "error",
+        body: JSON.stringify(credentials),
+      });
+      if (!signed.ok) {
+        return { needed: true, live: true, ok: false, message: "Sign-up did not work on the connected service. " + CHECK_SETUP };
+      }
+      const signedBody = (await signed.json().catch(() => ({}))) as {
+        access_token?: string; confirmation_sent_at?: string; user?: { confirmation_sent_at?: string };
+      };
+      if (!signedBody.access_token && (signedBody.confirmation_sent_at || signedBody.user?.confirmation_sent_at)) {
+        return { needed: true, live: true, ok: false, message: CHECK_SETUP };
+      }
     }
-    const signedBody = (await signed.json().catch(() => ({}))) as {
-      access_token?: string;
-      user?: { id?: string };
-      confirmation_sent_at?: string;
-    };
     const tokenReply = await fetchImpl(`${url}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ email, password }),
+      redirect: "error",
+      body: JSON.stringify(credentials),
     });
     if (!tokenReply.ok) {
       const tokenError = (await tokenReply.json().catch(() => ({}))) as { error_description?: string; msg?: string; message?: string };
       const text = `${tokenError.error_description ?? ""} ${tokenError.msg ?? ""} ${tokenError.message ?? ""}`;
-      if (/confirm/i.test(text) || (signedBody.access_token === undefined && signedBody.confirmation_sent_at !== undefined)) {
+      if (/confirm/i.test(text)) {
         return {
           needed: true,
           live: true,
           ok: false,
-          message: "Confirm the email on the connected service before the publish check can sign in.",
+          message: CHECK_SETUP,
         };
       }
       return { needed: true, live: true, ok: false, message: "Sign-in did not work on the connected service." };
@@ -168,12 +190,16 @@ async function runLiveCheck(url: string, anonKey: string, fetchImpl: typeof fetc
       }),
     });
     if (!created.ok) {
-      return { needed: true, live: true, ok: false, message: "The test listing could not be saved." };
+      return finishCheck(url, "", userHeaders, fetchImpl, {
+        needed: true, live: true, ok: false, message: "The test listing could not be saved.",
+      });
     }
     const rows = (await created.json()) as Array<{ id?: string }>;
     listingId = rows[0]?.id ?? "";
     if (listingId === "") {
-      return { needed: true, live: true, ok: false, message: "The test listing did not return an id." };
+      return finishCheck(url, "", userHeaders, fetchImpl, {
+        needed: true, live: true, ok: false, message: "The test listing did not return an id.",
+      });
     }
     const published = await fetchImpl(`${url}/rest/v1/listings?id=eq.${encodeURIComponent(listingId)}`, {
       method: "PATCH",
@@ -216,7 +242,8 @@ async function runLiveCheck(url: string, anonKey: string, fetchImpl: typeof fetc
       message: "Sign-in and a test listing worked.",
     });
   } catch (error) {
-    const reason = error instanceof Error ? error.message : "The backend check failed.";
+    const reason = !verified && error instanceof Error ? error.message : "The backend check failed.";
+    if (access === "") return { needed: true, live: true, ok: false, message: reason };
     return await finishCheck(url, listingId, userHeaders, fetchImpl, {
       needed: true,
       live: true,
@@ -246,7 +273,7 @@ async function finishCheck(
     }
   }
   try {
-    await fetchImpl(`${url}/auth/v1/logout`, { method: "POST", headers: userHeaders });
+    await fetchImpl(`${url}/auth/v1/logout?scope=local`, { method: "POST", headers: userHeaders });
   } catch {
     // Sign-out after the probe is best effort. Cleanup of the listing is the required step.
   }
