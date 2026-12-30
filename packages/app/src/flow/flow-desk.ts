@@ -63,6 +63,7 @@ import {
   startSectionChoice,
   finishBuiltSiteWithFilm,
   siteNeedsRebuild,
+  siteBuildInFlight,
   siteBuildSettled,
   ensureChatBrief,
   setChatImagineDeps,
@@ -95,6 +96,12 @@ import { prepareFlowBuild } from "./flow-build.ts";
 import { renderLocked, renderLogoView, renderMotionVideoStep, renderSectionView, renderTailoredGallery, renderTasteView } from "./views.ts";
 
 const FORM_LIMIT = 8 * 1024 * 1024;
+// Include preparation and film assembly alongside the shared engine queue.
+const buildingProjects = new Set<string>();
+
+export function flowBuildPending(projectDir: string): boolean {
+  return buildingProjects.has(path.resolve(projectDir)) || siteBuildInFlight(projectDir);
+}
 
 export function galleryPackEntries(): { entries: GalleryEntry[]; error: string | null } {
   const fromEnv = process.env.HH_GALLERY_FILE;
@@ -204,7 +211,7 @@ export function openSections(projectDir: string): string {
     job?.error ||
     (run?.status === "failed" ? run.reason : "") ||
     (started && brief.error !== "" && !siteOutputReady(projectDir) ? brief.error : "");
-  const busy = run?.status === "running" || run?.status === "queued";
+  const busy = flowBuildPending(projectDir) || run?.status === "running" || run?.status === "queued";
   const failed = error !== "" || run?.status === "failed" || run?.status === "interrupted";
   const unfinished = brief.buildStarted && run?.status !== "passed";
   const siteReady = siteOutputReady(projectDir) && !busy && !failed && !unfinished;
@@ -300,6 +307,7 @@ function buildProgressLine(
   if (siteReady || error !== "") return "";
   const chat = readChatBuildProgress(projectDir);
   if (chat !== null && chat.line.trim() !== "") return chat.line;
+  if (flowBuildPending(projectDir) && run === null) return "Preparing photos";
   if (run !== null && run.status !== "failed") {
     const detail = readableBuildDetail(run.lastLines.at(-1)?.trim() ?? "", run.promptId);
     if (run.status === "queued") return detail === "" ? "The site build is waiting to start." : `The site build is waiting to start. ${detail}`;
@@ -549,8 +557,15 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
     scheduleFlowImagine(projectDir);
   } else if (form.action === "build") {
+    if (flowBuildPending(projectDir)) return "/sections";
+    if (!readyForBuild(readSectionFlow(projectDir))) {
+      throw new Error("Pick a design for each section and a transition between neighbouring sections before building.");
+    }
     const missing = missingMotionStep(projectDir);
     if (missing !== "") throw new Error("Choose motion and video before building the site.");
+    const key = path.resolve(projectDir);
+    let handedOff = false;
+    buildingProjects.add(key);
     try {
       const dist = path.join(projectDir, "dist");
       if (existsSync(dist) && !statSync(dist).isDirectory()) {
@@ -569,10 +584,13 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
         writeApprovedBuildInputs(projectDir);
         writeFlowBuildJob(projectDir, { jobId: "started", revision: "", preview: "", error: "" });
         setChatImagineDeps(projectDir, await deskImagineDeps(projectDir));
-        await startChatSiteBuild(projectDir);
+        const started = await startChatSiteBuild(projectDir);
+        if (started.error !== "" && !started.buildStarted) throw new Error(started.error);
         applySavedFlowBrief(projectDir);
         writeApprovedBuildInputs(projectDir);
-        await settleChatBuild(projectDir);
+        // Let the browser follow the live job while the queue and film finish.
+        handedOff = true;
+        void settleChatBuild(projectDir).finally(() => buildingProjects.delete(key));
       }
       approveNamed(projectDir, "sections");
       applyFlowChoice(projectDir, "section-pick", readSectionFlow(projectDir).picks.map((pick) => pick.title).join(", "));
@@ -581,6 +599,8 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
       const message = error instanceof Error ? error.message : "The build could not start.";
       writeFlowBuildJob(projectDir, { jobId: "", revision: "", preview: "", error: message });
       return "/sections";
+    } finally {
+      if (!handedOff) buildingProjects.delete(key);
     }
   }
   return "/sections";

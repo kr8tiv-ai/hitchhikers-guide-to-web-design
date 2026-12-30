@@ -41,6 +41,9 @@ export function transitionClipsNeeded(projectDir: string): boolean {
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   if (!videoWanted(answers)) return false;
   const state = readSectionFlow(projectDir);
+  // Polls and reloads must not submit another paid video request after a failure.
+  // Only the explicit Retry action (or a new set of picks) clears this error.
+  if (state.transitionError !== "") return false;
   if (!state.awaitingTransition && state.seams.length === 0) return false;
   for (const seam of pendingSeams(projectDir)) {
     if (seam.fromImage === "" || seam.toImage === "" || seam.transition === "none") continue;
@@ -59,8 +62,12 @@ export async function drawTransitionClips(
 ): Promise<void> {
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   if (!videoWanted(answers)) return;
-  if (provider.startVideo === undefined || provider.pollVideo === undefined) return;
   const state = readSectionFlow(projectDir);
+  if (state.transitionError !== "" || !transitionClipsNeeded(projectDir)) return;
+  if (provider.startVideo === undefined || provider.pollVideo === undefined) {
+    failTransitionImagine(projectDir, "Video previews are unavailable. Retry or choose a transition to continue.");
+    return;
+  }
   const taste = tasteSummary(readTaste(projectDir));
   const motion = [answers.find((answer) => answer.id === "Q-21")?.value ?? "", state.transitionNote]
     .filter((part) => part.trim() !== "")

@@ -5541,11 +5541,16 @@ function restoreFlowNotes(region: DeskElement, parked: readonly ParkedFlowNote[]
   }
 }
 
-/** A session poll must not replace a logo file the owner already chose. */
+/** Keep the native input attached while the file picker is open, too.
+ * During that interval files is still empty and a repaint loses the choice. */
 function keepFlowUpload(region: DeskElement, html: string): boolean {
-  if (!html.includes('id="hh-logo"') || !html.includes('data-phase="upload"')) return false;
-  const input = region.querySelector('#hh-logo input[type="file"]');
-  return input !== null && input.files !== undefined && input.files.length > 0;
+  if (!html.includes('id="hh-logo"')) return false;
+  const current = region.querySelector("#hh-logo");
+  if (current === null) return false;
+  const phase = current.getAttribute("data-phase");
+  if (phase === null || !html.includes(`data-phase="${phase}"`)) return false;
+  const input = current.querySelector('input[type="file"][name="logo"]');
+  return input !== null && (phase === "upload" || (input.files?.length ?? 0) > 0);
 }
 
 /** Keep the article node when the question id did not change. */
@@ -5982,7 +5987,8 @@ const detected = browserEnv();
 if (detected !== null) {
   mountDesk(detected);
   detected.document.querySelector("html")?.setAttribute("data-desk-ready", "");
-  if (detected.document.querySelector("[data-job]") !== null) {
+  // Running chat builds have their own progress poller and reload on completion.
+  if (detected.document.querySelector("[data-job]") !== null && detected.document.querySelector('[data-build="running"]') === null) {
     window.setTimeout(() => {
       window.location.reload();
     }, 1000);

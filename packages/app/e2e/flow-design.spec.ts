@@ -4,10 +4,29 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
-import { deterministicBrief, loadFacts } from "@hitchhiker/engine";
+import {
+  deterministicBrief, emptyFlow, emptySectionFlow, loadFacts, writeFlow, writeSectionFlow,
+} from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+function startDesk(projectDir: string): ChildProcess {
+  const serverFile = path.resolve(here, "../src/server/server.ts");
+  return spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", childSource()], {
+    env: {
+      ...process.env,
+      HH_E2E_PROJECT: projectDir,
+      HH_E2E_SERVER: pathToFileURL(serverFile).href,
+      HH_E2E_ENGINE: pathToFileURL(path.resolve(here, "../../engine/src/index.ts")).href,
+      HH_CASSETTE: "replay",
+      HH_GROK_CONNECTION_FIXTURE: "connected",
+      HH_PLAYWRIGHT: "1",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+}
 
 test("taste, logo ideas, section choice, designs, and transitions are visible", async ({ page }) => {
   test.setTimeout(120_000);
@@ -67,20 +86,7 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
       fallback: true,
     }),
   );
-  const serverFile = path.resolve(here, "../src/server/server.ts");
-  const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", childSource()], {
-    env: {
-      ...process.env,
-      HH_E2E_PROJECT: projectDir,
-      HH_E2E_SERVER: pathToFileURL(serverFile).href,
-      HH_E2E_ENGINE: pathToFileURL(path.resolve(here, "../../engine/src/index.ts")).href,
-      HH_CASSETTE: "replay",
-      HH_GROK_CONNECTION_FIXTURE: "connected",
-      HH_PLAYWRIGHT: "1",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
-  });
+  const child = startDesk(projectDir);
   try {
     const url = await readUrl(child);
     await page.goto(url);
@@ -120,12 +126,25 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.getByRole("heading", { name: "Gentle fade" })).toBeVisible();
     await expect(page.locator(".hh-transition")).toHaveCount(4);
     await expect(page.locator(".hh-transition__clip, .hh-transition__stage")).toHaveCount(4, { timeout: 30_000 });
+    const pair = page.locator(".hh-transition-pair img");
+    const second = await pair.nth(1).getAttribute("src");
+    expect(second).toBeTruthy();
+    await page.locator('.hh-transition[data-transition="gentle-fade"]').getByRole("button", { name: "Pick", exact: true }).click();
+    await expect(pair).toHaveCount(2);
+    await expect(pair.first()).toHaveAttribute("src", second!);
+    await expect(pair.nth(1)).not.toHaveAttribute("src", second!);
     await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.reload();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
+    let polls = 0;
+    await page.route("**/api/flow-imagine", async (route) => {
+      polls += 1;
+      if (polls === 1) await route.fulfill({ status: 503 });
+      else await route.continue();
+    });
     await page.getByRole("button", { name: "Build the site" }).click();
     await expect(
       page
@@ -144,6 +163,47 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(page.locator("h1")).toBeVisible();
     await expect(page.locator("body")).not.toContainText("Approved preview");
     await expect(page.locator('a[href="/approved-preview"]')).toHaveCount(0);
+  } finally {
+    await stopChild(child);
+    await removeTempDir(projectDir);
+  }
+});
+
+test("a resumed project asks for missing motion and video choices exactly once before Build", async ({ page }) => {
+  const projectDir = await mkdtemp(path.join(tmpdir(), "hh-flow-motion-"));
+  writeFlow(projectDir, { ...emptyFlow(), phase: "sections", approved: ["connect", "project", "taste", "brand"] });
+  await writeFile(path.join(projectDir, ".hitchhiker", "interview.json"), JSON.stringify({
+    version: 1, cursor: 1, pushedIds: [], answers: [{ id: "Q-01", value: "Finca Directa", status: "ANSWERED" }],
+  }));
+  const ids = ["opening", "footer"];
+  writeSectionFlow(projectDir, {
+    ...emptySectionFlow(), designing: true, awaitingTransition: true,
+    sections: ids.map(id => ({ id, title: id, purpose: id, included: true })),
+    picks: ids.map(id => ({ sectionId: id, title: id, optionId: id + "-1-a", look: id })),
+    transitionError: "Video previews are unavailable.",
+  });
+  const child = startDesk(projectDir);
+  try {
+    const url = await readUrl(child);
+    await page.goto(url + "sections");
+    const phase = page.locator("#hh-sections");
+    const build = page.getByRole("button", { name: "Build the site" });
+    await expect(page.locator("[data-transition-error]")).toContainText("Video previews are unavailable.");
+    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    await page.locator('.hh-transition[data-transition="gentle-fade"]').getByRole("button", { name: "Pick", exact: true }).click();
+    await expect(phase).toHaveAttribute("data-phase", "motion");
+    await expect(build).toHaveCount(0);
+    await page.locator('[data-motion-style="Slow drift"]').click();
+    await page.reload();
+    await expect(phase).toHaveAttribute("data-phase", "video");
+    await expect(build).toHaveCount(0);
+    await page.getByRole("button", { name: "Photos only, no video" }).click();
+    await expect(build).toHaveCount(1);
+    await page.reload();
+    await expect(phase).toHaveAttribute("data-phase", "ready");
+    await expect(build).toHaveCount(1);
+    const saved = loadFacts(projectDir).answers.filter(row => ["Q-21", "Q-22"].includes(row.id));
+    expect(saved.map(row => row.value)).toEqual(["Slow drift.", "Photos only, no video"]);
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

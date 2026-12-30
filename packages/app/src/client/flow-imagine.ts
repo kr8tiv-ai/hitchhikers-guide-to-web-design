@@ -5,27 +5,43 @@
 const root = document.querySelector("[data-imagine='pending'], [data-build='running']");
 if (root instanceof HTMLElement) {
   let submitting = false;
-  document.addEventListener("submit", () => {
+  document.addEventListener("submit", (event) => {
+    if (event.defaultPrevented) return;
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
     submitting = true;
   });
+  const pollAgain = (delay: number): void => {
+    if (!submitting) window.setTimeout(() => void tick(), delay);
+  };
   const tick = async (): Promise<void> => {
     if (submitting) return;
-    const response = await fetch("/api/flow-imagine");
-    if (!response.ok) return;
-    const body = (await response.json()) as { pending?: boolean; build?: string; buildError?: string; siteReady?: boolean };
+    let body: { pending?: boolean; building?: boolean; buildLine?: string; build?: string; buildError?: string; siteReady?: boolean };
+    try {
+      const response = await fetch("/api/flow-imagine", { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) return pollAgain(2500);
+      body = await response.json();
+    } catch {
+      // The job belongs to the server. Reconnect without starting a new job.
+      return pollAgain(2500);
+    }
     if (submitting) return;
     const building = root.getAttribute("data-build") === "running";
-    if (body.siteReady === true || (body.buildError ?? "") !== "" || body.build === "failed" || body.build === "passed") {
+    if (building && body.building) {
+      const line = body.buildLine?.trim();
+      if (line) {
+        const progress = root.querySelector("[data-build-progress]");
+        const footer = document.querySelector('[data-region="status"] > span:last-child > span');
+        if (progress !== null) progress.textContent = line;
+        if (footer !== null) footer.textContent = line;
+      }
+    } else if (building ? body.siteReady || body.buildError || ["failed", "interrupted", "passed"].includes(body.build ?? "") : !body.pending) {
       window.location.reload();
       return;
     }
-    if (!building && body.pending !== true) {
-      window.location.reload();
-      return;
-    }
-    window.setTimeout(() => {
-      void tick();
-    }, 1000);
+    pollAgain(1000);
   };
   void tick();
 }

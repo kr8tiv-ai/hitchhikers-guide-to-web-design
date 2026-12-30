@@ -97,6 +97,7 @@ import {
   backendConnected,
   writeBackendConnection,
   readBuildRun,
+  readChatBuildProgress,
   PlanCoverageError,
   checkPlanCoverage,
   planCoverageMessage,
@@ -247,6 +248,7 @@ import {
   sendSectionImage,
   sendLogoIdea,
   awaitFlowImagine,
+  flowBuildPending,
   flowImaginePending,
 } from "../flow/flow-desk.ts";
 import { renderGuideMap, renderMap } from "../map.ts";
@@ -3559,13 +3561,16 @@ async function handleGet(
     return;
   }
   if (pathname === "/api/flow-imagine") {
-    await awaitFlowImagine(projectDir);
+    if (!flowBuildPending(projectDir)) await awaitFlowImagine(projectDir);
     const brief = readBriefDesk(projectDir);
+    const building = flowBuildPending(projectDir);
     sendJson(req, res, 200, {
       pending: flowImaginePending(projectDir),
-      siteReady: siteOutputReady(projectDir),
+      building,
+      buildLine: readChatBuildProgress(projectDir)?.line ?? "",
+      siteReady: !building && siteOutputReady(projectDir),
       build: readBuildRun(projectDir)?.status ?? "",
-      buildError: brief.error,
+      buildError: readFlowBuildJob(projectDir)?.error || brief.error,
     });
     return;
   }

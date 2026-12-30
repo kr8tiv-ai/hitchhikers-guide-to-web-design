@@ -11,6 +11,7 @@ import { test } from "node:test";
 import {
   beginSectionDesign,
   chooseTransition,
+  clearTransitionError,
   pickSectionOption,
   readSectionFlow,
   readyForBuild,
@@ -168,6 +169,18 @@ test("a failed transition clip saves the real error", async () => {
     const state = readSectionFlow(dir);
     assert.match(state.transitionError, /privacy mode/);
     assert.match(state.transitionError, /storage bucket/);
+    assert.equal(flowImaginePending(dir), false);
+    const retried: VideoCall[] = [];
+    installVideoStub(dir, retried);
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    assert.equal(retried.length, 0, "refreshing the page must not retry a failed generation");
+    clearTransitionError(dir);
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    assert.ok(retried.length > 0);
+    assert.equal(readSectionFlow(dir).transitionError, "");
+    assert.equal(flowImaginePending(dir), false);
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);

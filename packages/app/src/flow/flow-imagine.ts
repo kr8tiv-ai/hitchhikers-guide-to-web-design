@@ -123,6 +123,7 @@ async function runFlowImagine(projectDir: string): Promise<void> {
     const message = imagineErrorMessage(error);
     if (logoIdeasPending(readLogoIdeas(projectDir))) failLogoImagine(projectDir, message);
     if (sectionDesignPending(readSectionFlow(projectDir))) failSectionImagine(projectDir, message);
+    if (transitionClipsNeeded(projectDir)) failTransitionImagine(projectDir, message);
   }
 }
 

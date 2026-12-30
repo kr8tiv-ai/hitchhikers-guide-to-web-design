@@ -357,6 +357,7 @@ async function finishChatFlow(
         mimeType: "image/svg+xml",
         buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#1d4d2b"/><text x="12" y="48" fill="#fff">FARM</text></svg>'),
       });
+      await expect(page.locator('input[type="file"][name="logo"]')).toHaveValue(/farm-mark\.svg$/);
       await page.getByRole("button", { name: "Upload my own logo" }).click();
       await expect(page.getByRole("button", { name: "Use this logo" })).toBeVisible({ timeout: 15_000 });
       await page.getByRole("button", { name: "Use this logo" }).click();
