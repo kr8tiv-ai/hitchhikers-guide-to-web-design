@@ -28,6 +28,7 @@ import {
   setFlowImagineProvider,
 } from "../src/flow/flow-imagine.ts";
 import { removeTempDir } from "./remove-temp.ts";
+import { renderSectionView } from "../src/flow/views.ts";
 
 process.env.HH_CASSETTE = "replay";
 
@@ -104,6 +105,28 @@ test("transition clips use both neighbouring pictures after every section is pic
     assert.equal(flowImagineCalls().some((call) => call.kind === "transition" && call.prompt.includes("slide-up")), true);
     assert.equal(liveFlowImagineAllowed(), false);
     assert.equal(readyForBuild(state), true);
+  } finally {
+    setFlowImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});
+
+test("JPEG designs keep their extension in the pair, video references and review", async () => {
+  const dir = projectDir();
+  const videos: VideoCall[] = [];
+  try {
+    installVideoStub(dir, videos, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    await designAndPickAll(dir);
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    const waiting = readSectionFlow(dir);
+    const pair = renderSectionView(waiting, "Bakery", "", "", "", false, dir);
+    const file = waiting.picks[0]?.optionId + ".jpg";
+    assert.ok(pair.includes("/section-design/" + file));
+    assert.ok(videos.some(call => call.referenceImages?.[0]?.endsWith(file)));
+    const ready = chooseTransition(dir, "slide-up", true);
+    const review = renderSectionView(ready, "Bakery", "", "", "", false, dir);
+    assert.ok(review.includes("/section-design/" + file));
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);
@@ -197,10 +220,10 @@ function projectDir(): string {
   return dir;
 }
 
-function installVideoStub(dir: string, videos: VideoCall[]): void {
+function installVideoStub(dir: string, videos: VideoCall[], image?: Buffer): void {
   setFlowImagineProvider(dir, {
     async generateImage(req) {
-      return [{ b64: Buffer.from(`png:${req.prompt}`).toString("base64") }];
+      return [{ b64: (image ?? Buffer.from(`png:${req.prompt}`)).toString("base64") }];
     },
     async startVideo(req) {
       videos.push({

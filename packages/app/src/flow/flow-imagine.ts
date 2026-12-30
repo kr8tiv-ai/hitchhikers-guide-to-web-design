@@ -19,6 +19,7 @@ import {
   recordImagineLogo,
   recordSectionImage,
   sectionDesignPending,
+  sniffImageExtension,
   type SpawnLike,
 } from "@hitchhiker/engine";
 import { deskImagineDeps } from "../server/desk-imagine.ts";
@@ -239,7 +240,8 @@ async function drawSections(projectDir: string, provider: FlowImagineProvider): 
     const b64 = images[0]?.b64 ?? "";
     if (b64 === "") throw new Error("Grok Imagine returned no section picture.");
     await withSaveLock(projectDir, () => {
-      recordSectionImage(projectDir, option.id, Buffer.from(b64, "base64"), "png");
+      const bytes = Buffer.from(b64, "base64");
+      recordSectionImage(projectDir, option.id, bytes, sniffImageExtension(bytes)?.slice(1) ?? "png");
     });
   });
 }

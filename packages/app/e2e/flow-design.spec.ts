@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import {
-  deterministicBrief, emptyFlow, emptySectionFlow, loadFacts, writeFlow, writeSectionFlow,
+  deterministicBrief, emptyFlow, emptySectionFlow, loadFacts, writeFlow, writeFlowBuildJob, writeSectionFlow,
 } from "@hitchhiker/engine";
 import { removeTempDir } from "../test/remove-temp.ts";
 
@@ -133,18 +133,16 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await expect(pair).toHaveCount(2);
     await expect(pair.first()).toHaveAttribute("src", second!);
     await expect(pair.nth(1)).not.toHaveAttribute("src", second!);
+    await page.locator("#hh-sections").getByRole("button", { name: "Go back" }).click();
+    await expect(pair.nth(1)).toHaveAttribute("src", second!);
+    await page.locator('.hh-transition[data-transition="gentle-fade"]').getByRole("button", { name: "Pick", exact: true }).click();
+    await expect(pair.first()).toHaveAttribute("src", second!);
     await page.getByRole("button", { name: "Use this transition everywhere" }).first().click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
     await page.reload();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "ready");
     await expect(page.getByRole("button", { name: "Build the site" })).toHaveCount(1);
-    let polls = 0;
-    await page.route("**/api/flow-imagine", async (route) => {
-      polls += 1;
-      if (polls === 1) await route.fulfill({ status: 503 });
-      else await route.continue();
-    });
     await page.getByRole("button", { name: "Build the site" }).click();
     await expect(
       page
@@ -204,6 +202,46 @@ test("a resumed project asks for missing motion and video choices exactly once b
     await expect(build).toHaveCount(1);
     const saved = loadFacts(projectDir).answers.filter(row => ["Q-21", "Q-22"].includes(row.id));
     expect(saved.map(row => row.value)).toEqual(["Slow drift.", "Photos only, no video"]);
+    await phase.getByRole("button", { name: "Go back" }).click();
+    await expect(phase).toHaveAttribute("data-phase", "transition");
+    await page.locator('.hh-transition[data-transition="slide-up"]').getByRole("button", { name: "Pick", exact: true }).click();
+    await expect(phase).toHaveAttribute("data-phase", "ready");
+    await expect(build).toHaveCount(1);
+  } finally {
+    await stopChild(child);
+    await removeTempDir(projectDir);
+  }
+});
+
+test("the active build panel keeps updating after a transient error and desk repaint", async ({ page }) => {
+  const projectDir = await mkdtemp(path.join(tmpdir(), "hh-live-progress-"));
+  writeFlow(projectDir, { ...emptyFlow(), phase: "sections", approved: ["connect", "project", "taste", "brand"] });
+  writeSectionFlow(projectDir, {
+    ...emptySectionFlow(), designing: true,
+    sections: [{ id: "opening", title: "Opening", purpose: "Welcome", included: true }],
+    picks: [{ sectionId: "opening", title: "Opening", optionId: "opening-1-a", look: "Wide" }],
+  });
+  writeFlowBuildJob(projectDir, { jobId: "started", revision: "", preview: "", error: "" });
+  await writeFile(path.join(projectDir, ".hitchhiker", "chat-build-progress.json"), JSON.stringify({
+    promptId: "001", title: "Preparing", line: "Preparing the opening photos",
+  }));
+  const child = startDesk(projectDir);
+  try {
+    const url = await readUrl(child);
+    let polls = 0;
+    await page.route("**/api/flow-imagine", async (route) => {
+      polls += 1;
+      if (polls === 1) await route.fulfill({ status: 503 });
+      else await route.fulfill({ json: { building: true, buildLine: "Building the opening section" } });
+    });
+    await page.goto(url + "sections");
+    const panel = page.locator('[data-build="running"]');
+    await expect(panel.getByRole("button", { name: "Go back" })).toHaveCount(0);
+    const progress = panel.locator("[data-build-progress]");
+    await expect(progress).toHaveText("Preparing the opening photos");
+    await panel.evaluate(node => node.replaceWith(node.cloneNode(true)));
+    await expect(progress).toHaveText("Building the opening section", { timeout: 10_000 });
+    expect(polls).toBeGreaterThan(1);
   } finally {
     await stopChild(child);
     await removeTempDir(projectDir);

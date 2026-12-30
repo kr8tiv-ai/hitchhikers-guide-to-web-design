@@ -10,11 +10,14 @@ import {
   chooseTransition,
   clickToEditHint,
   failTransitionImagine,
+  goBackSection,
   pickSectionOption,
   readSectionFlow,
+  recordSectionImage,
   seedSectionsFromAnswers,
   startSectionChoice,
   toggleSection,
+  videoWanted,
 } from "../src/index.ts";
 import { failSectionImagine, retrySectionImagine } from "../src/spec/section-design-flow.ts";
 import { removeTempDir } from "./remove-temp.ts";
@@ -45,6 +48,14 @@ test("the section list is seeded from interview answers and can be edited", () =
   }
 });
 
+test("only an Imagine video choice can request generated transition previews", () => {
+  const other = [{ id: "Q-02", value: "A film and video studio using Grok Imagine for stills" }];
+  assert.equal(videoWanted(other), false);
+  assert.equal(videoWanted([...other, { id: "Q-22", value: "I will upload my own videos" }]), false);
+  assert.equal(videoWanted([...other, { id: "Q-22", value: "Photos only, no video" }]), false);
+  assert.equal(videoWanted([...other, { id: "Q-22", value: "Make videos with Grok Imagine." }]), true);
+});
+
 test("each section stores the picked option and each seam stores a transition", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-section-pick-"));
   try {
@@ -59,6 +70,7 @@ test("each section stores the picked option and each seam stores a transition", 
     const included = afterFirst.sections.filter((section) => section.included);
     for (let index = 1; index < included.length; index += 1) {
       const next = beginSectionDesign(dir, "Finca Directa");
+      for (const row of next.options) recordSectionImage(dir, row.id, Buffer.from(row.id));
       pickSectionOption(dir, next.options[0]?.id ?? "");
     }
     const afterAll = readSectionFlow(dir);
@@ -67,6 +79,15 @@ test("each section stores the picked option and each seam stores a transition", 
     const state = readSectionFlow(dir);
     assert.equal(state.picks[0]?.optionId, option.id);
     assert.equal(state.seams[0]?.transition, "gentle-fade");
+    const previousPair = goBackSection(dir);
+    assert.equal(previousPair.awaitingTransition, true);
+    assert.equal(previousPair.index, 0);
+    assert.deepEqual(previousPair.picks, state.picks);
+    const previousDesign = goBackSection(dir);
+    assert.equal(previousDesign.index, included.length - 1);
+    assert.equal(previousDesign.options.length, 4);
+    assert.ok(previousDesign.options.every(row => row.status === "ready"));
+    assert.equal(previousDesign.options[0]?.id, state.picks.at(-1)?.optionId);
     assert.match(clickToEditHint(), /Click any part/);
   } finally {
     removeTempDir(dir);

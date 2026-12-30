@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readSectionLineup, writeSectionLineup, type LineupSection } from "./section-lineup.ts";
+import { mediaPlanFromAnswers } from "./media-plan.ts";
 
 export const SECTION_FLOW_REL = ".hitchhiker/section-design.json";
 
@@ -361,18 +362,49 @@ export function rememberTransitionNote(projectDir: string, note: string): Sectio
   return writeSectionFlow(projectDir, { ...state, transitionNote: note.trim() });
 }
 
-export function goBackSection(projectDir: string): SectionFlowState {
+export function goBackSection(projectDir: string, context = plainContext("the site", "")): SectionFlowState {
   const state = readSectionFlow(projectDir);
-  const index = Math.max(0, state.index - 1);
-  writeSectionFlow(projectDir, {
+  const included = state.sections.filter((section) => section.included);
+  const ready = readyForBuild(state);
+  if ((ready && included.length > 1) || (state.awaitingTransition && state.index > 0)) {
+    // Return to the last pair the owner saw, including after "use everywhere".
+    return writeSectionFlow(projectDir, {
+      ...state, index: ready ? state.index : state.index - 1, awaitingTransition: true, options: [],
+    });
+  }
+  const index = state.awaitingTransition || ready ? included.length - 1 : state.index - 1;
+  const section = included[index];
+  if (!section) {
+    return writeSectionFlow(projectDir, { ...state, designing: false, index: 0, options: [], awaitingTransition: false });
+  }
+  // Reopen the saved set without ordering new images or overwriting the pick.
+  const pick = state.picks.find((row) => row.sectionId === section.id);
+  const generation = Number(pick?.optionId.slice(section.id.length + 1).split("-")[0]) || 1;
+  const options = optionsFor(section, designFor(state, section, context), generation);
+  for (const option of options) {
+    if (pick?.optionId.startsWith(option.id + "-edit-")) {
+      option.id = pick.optionId;
+      option.title = pick.title;
+      option.caption = pick.look;
+    }
+    const file = ["png", "jpg", "webp"].map((ext) => `.hitchhiker/section-design/${option.id}.${ext}`)
+      .find((rel) => existsSync(path.join(projectDir, rel)));
+    option.imageRel = file ?? "";
+    option.status = file ? "ready" : "failed";
+  }
+  return writeSectionFlow(projectDir, {
     ...state,
     index,
+    options,
+    generation: Math.max(generation, state.generation),
+    picks: state.picks.filter((row) => row.sectionId !== section.id),
+    seams: state.seams.filter((row) => row.from !== section.id && row.to !== section.id),
     awaitingTransition: false,
     designing: true,
+    imagineError: "",
     built: false,
     stale: state.stale.filter((item) => item !== "sections"),
   });
-  return beginSectionDesign(projectDir, "the site");
 }
 
 export function sectionProgress(state: SectionFlowState): { current: number; total: number; title: string } {
@@ -469,8 +501,9 @@ export function sectionDesignPending(state: SectionFlowState): boolean {
 }
 
 export function videoWanted(answers: readonly SectionAnswer[]): boolean {
-  const text = answers.map((answer) => `${answer.value ?? ""} ${answer.text ?? ""}`).join(" ").toLowerCase();
-  return /\b(?:video|videos|film|clip|imagine)\b/.test(text) && !/\bno video\b/.test(text);
+  // Only the owner's video choice can request generated previews. They may
+  // mention video in their business description or use Imagine just for stills.
+  return mediaPlanFromAnswers(answers).imagineJobs;
 }
 
 export function transitionClipRel(from: string, to: string, transition: string): string {

@@ -203,7 +203,7 @@ function pendingSeams(projectDir: string): Array<{
   return rows;
 }
 
-function clipHasFrames(file: string, fromImage: string, toImage: string): boolean {
+export function clipHasFrames(file: string, fromImage: string, toImage: string): boolean {
   const meta = readClipMeta(file);
   if (meta === null) return false;
   const refs = Array.isArray(meta.references) ? meta.references : [];
@@ -223,8 +223,8 @@ function readClipMeta(file: string): { image?: unknown; lastFrame?: unknown; ref
   }
 }
 
-function imageRel(projectDir: string, optionId: string): string {
-  if (optionId === "") return "";
+export function imageRel(projectDir: string, optionId: string): string {
+  if (projectDir === "" || optionId === "") return "";
   for (const ext of ["png", "jpg", "webp"]) {
     const rel = `.hitchhiker/section-design/${optionId}.${ext}`;
     if (existsSync(path.join(projectDir, rel))) return rel;

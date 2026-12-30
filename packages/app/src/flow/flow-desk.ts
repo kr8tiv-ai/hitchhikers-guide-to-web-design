@@ -3,7 +3,7 @@
  * Each choice writes the brief, the saved flow, and the project files.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -50,7 +50,6 @@ import {
   retryLogoImagine,
   retrySectionImagine,
   sampleFontPairings,
-  transitionClipRel,
   scheduleGalleryMatch,
   videoWanted,
   refineLogo,
@@ -209,7 +208,7 @@ export function openSections(projectDir: string): string {
   const started = job !== null && job.jobId !== "build";
   const error =
     job?.error ||
-    (run?.status === "failed" ? run.reason : "") ||
+    (run?.status === "failed" || run?.status === "interrupted" ? run.reason || "The site build did not finish." : "") ||
     (started && brief.error !== "" && !siteOutputReady(projectDir) ? brief.error : "");
   const busy = flowBuildPending(projectDir) || run?.status === "running" || run?.status === "queued";
   const failed = error !== "" || run?.status === "failed" || run?.status === "interrupted";
@@ -481,6 +480,8 @@ function applyLogo(projectDir: string, form: FormBody): string {
 }
 
 async function applySections(projectDir: string, form: FormBody): Promise<string> {
+  // A stale tab must not change the approved inputs while they are being built.
+  if (flowBuildPending(projectDir)) return "/sections";
   const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
   const name = answers.find((answer) => answer.id === "Q-01")?.value || "your site";
   startSectionChoice(projectDir, answers, name);
@@ -499,12 +500,7 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     pickSectionOption(projectDir, form.value);
     applyFlowChoice(projectDir, "section-pick", form.value);
     const picked = readSectionFlow(projectDir);
-    for (const seam of picked.seams) {
-      for (const transition of ["gentle-fade", "slide-up", "slow-zoom", "none"]) {
-        const clip = path.join(projectDir, transitionClipRel(seam.from, seam.to, transition));
-        if (existsSync(clip)) unlinkSync(clip);
-      }
-    }
+    // Clip metadata identifies both frames. Reuse matches when revisiting a pick.
     if (picked.awaitingTransition || picked.seams.length > 0) scheduleFlowImagine(projectDir);
     if (!picked.awaitingTransition && !readyForBuild(picked)) {
       beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
@@ -553,11 +549,8 @@ async function applySections(projectDir: string, form: FormBody): Promise<string
     }
   } else if (form.action === "back") {
     const { goBackSection } = await import("@hitchhiker/engine");
-    goBackSection(projectDir);
-    beginSectionDesign(projectDir, name, tasteSummary(readTaste(projectDir)), designContext(projectDir, name));
-    scheduleFlowImagine(projectDir);
+    goBackSection(projectDir, designContext(projectDir, name));
   } else if (form.action === "build") {
-    if (flowBuildPending(projectDir)) return "/sections";
     if (!readyForBuild(readSectionFlow(projectDir))) {
       throw new Error("Pick a design for each section and a transition between neighbouring sections before building.");
     }

@@ -32,7 +32,8 @@ if (root instanceof HTMLElement) {
     if (building && body.building) {
       const line = body.buildLine?.trim();
       if (line) {
-        const progress = root.querySelector("[data-build-progress]");
+        // Session hydration can replace the original section between polls.
+        const progress = document.querySelector('[data-build="running"] [data-build-progress]');
         const footer = document.querySelector('[data-region="status"] > span:last-child > span');
         if (progress !== null) progress.textContent = line;
         if (footer !== null) footer.textContent = line;

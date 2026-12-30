@@ -26,6 +26,7 @@ import {
   type TailoredState,
 } from "@hitchhiker/engine";
 import { galleryPreviewHref, previewIdOf } from "./preview-file.ts";
+import { clipHasFrames, imageRel } from "./transition-clips.ts";
 
 export function renderTasteView(taste: TasteState, flow: FlowState): string {
   const round = currentTasteRound(taste);
@@ -259,15 +260,18 @@ export function renderSectionView(
     const to = included[state.index + 1];
     const fromPick = state.picks.find((pick) => pick.sectionId === from?.id);
     const toPick = state.picks.find((pick) => pick.sectionId === to?.id);
-    const fromImage = pickImage(state, from?.id ?? "");
-    const toImage = pickImage(state, to?.id ?? "");
+    const fromFile = pickImage(state, from?.id ?? "", projectDir);
+    const toFile = pickImage(state, to?.id ?? "", projectDir);
+    const fromImage = fromFile ? `/section-design/${escapeHtml(pathName(fromFile))}` : "";
+    const toImage = toFile ? `/section-design/${escapeHtml(pathName(toFile))}` : "";
     const fromLook = (fromPick?.look ?? "").trim() || fromPick?.title || from?.title || "This section";
     const toLook = (toPick?.look ?? "").trim() || toPick?.title || to?.title || "Next section";
     const pairTotal = Math.max(included.length - 1, 1);
     const buttons = SECTION_TRANSITIONS.map((item) => {
       const clipRel =
         from !== undefined && to !== undefined ? `.hitchhiker/section-design/transition-${from.id}-${to.id}-${item.id}.mp4` : "";
-      const clipReady = projectDir !== "" && clipRel !== "" && clipIsPlayable(path.join(projectDir, clipRel));
+      const file = path.join(projectDir, clipRel);
+      const clipReady = projectDir !== "" && clipRel !== "" && clipIsPlayable(file) && clipHasFrames(file, fromFile, toFile);
       const clip = clipReady ? `/section-design/${path.basename(clipRel)}` : "";
       const preview =
         clip !== ""
@@ -324,12 +328,11 @@ export function renderSectionView(
     const review = state.picks
       .map((pick) => {
         const section = state.sections.find((item) => item.id === pick.sectionId);
-        const option = state.options.find((item) => item.id === pick.optionId);
-        const imageRel = option?.imageRel !== undefined && option.imageRel !== "" ? option.imageRel : `${pick.optionId}.png`;
+        const selectedFile = pickImage(state, pick.sectionId, projectDir);
         const sectionName = section?.title ?? pick.sectionId;
         const look = (pick.look ?? "").trim() || pick.title;
         return `<figure class="hh-picked__card" data-section="${escapeHtml(pick.sectionId)}" data-design="${escapeHtml(pick.optionId)}">
-  <img src="/section-design/${escapeHtml(pathName(imageRel))}" alt="${escapeHtml(sectionName)}" />
+  <img src="/section-design/${escapeHtml(pathName(selectedFile))}" alt="${escapeHtml(sectionName)}" />
   <figcaption><strong>${escapeHtml(sectionName)}</strong><span>${escapeHtml(look)}</span></figcaption>
 </figure>`;
       })
@@ -352,7 +355,7 @@ export function renderSectionView(
   ${error}
   ${build}
   ${preview}
-  ${flowButton("sections", "back", "Go back")}
+  ${running ? "" : flowButton("sections", "back", "Go back")}
 </section>`;
   }
   const pending = state.options.some((option) => option.status === "loading");
@@ -521,13 +524,12 @@ function clipIsPlayable(file: string): boolean {
   }
 }
 
-function pickImage(state: SectionFlowState, sectionId: string): string {
+function pickImage(state: SectionFlowState, sectionId: string, projectDir: string): string {
   if (sectionId === "") return "";
   const pick = state.picks.find((item) => item.sectionId === sectionId);
   if (pick === undefined) return "";
   const option = state.options.find((item) => item.id === pick.optionId);
-  const imageRel = option?.imageRel !== undefined && option.imageRel !== "" ? option.imageRel : `${pick.optionId}.png`;
-  return `/section-design/${escapeHtml(pathName(imageRel))}`;
+  return option?.imageRel || imageRel(projectDir, pick.optionId) || `${pick.optionId}.png`;
 }
 
 function pathName(rel: string): string {
