@@ -138,7 +138,16 @@ async function browse(filter) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Remove listing";
-      remove.addEventListener("click", () => removeListing(row.id));
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        try {
+          await removeListing(row);
+        } catch {
+          say("The listing could not be removed. Check your connection and try Remove listing again.");
+        } finally {
+          remove.disabled = false;
+        }
+      });
       item.append(edit, remove);
     }
     list.append(item);
@@ -156,11 +165,36 @@ async function editListing(row) {
   await browse("");
 }
 
-async function removeListing(id) {
-  await api("/rest/v1/listings?id=eq." + encodeURIComponent(id), {
+async function removeListing(row) {
+  const account = session;
+  if (!account || !account.user || account.user.id !== row.owner) throw new Error("Sign in as the listing owner.");
+  const id = encodeURIComponent(row.id);
+  const owner = "&owner=eq." + encodeURIComponent(row.owner);
+  const media = await api("/rest/v1/listing_media?listing_id=eq." + id + owner + "&select=owner,listing_id,path", {
+    headers: headers(true),
+  });
+  if (!Array.isArray(media) || account !== session) throw new Error("Could not verify the listing attachments.");
+  const paths = media.map((item) => {
+    const parts = String(item.path || "").split("/");
+    if (item.owner !== row.owner || item.listing_id !== row.id || parts.length !== 3 ||
+        parts[0] !== row.owner || parts[1] !== row.id || !parts[2] || parts[2] === "." || parts[2] === ".." ||
+        parts[2].includes("\\\\")) throw new Error("Invalid attachment path.");
+    return item.path;
+  });
+  // Deleting the row cascades its metadata, so keep those paths available if storage fails.
+  if (paths.length > 0) {
+    await api("/storage/v1/object/listing-media", {
+      method: "DELETE",
+      headers: headers(true),
+      body: JSON.stringify({ prefixes: paths }),
+    });
+  }
+  if (account !== session) throw new Error("Sign in as the listing owner.");
+  await api("/rest/v1/listings?id=eq." + id + owner, {
     method: "DELETE",
     headers: headers(true),
   });
+  say("Listing removed.");
   if (detail) {
     detail.hidden = true;
     detail.replaceChildren();

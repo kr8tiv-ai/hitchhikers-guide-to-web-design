@@ -24,6 +24,7 @@ interface Listing {
 
 interface Media {
   listing_id: string;
+  owner: string;
   path: string;
   kind: string;
 }
@@ -104,7 +105,21 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     await page.locator("[data-sign-in] input[name=email]").fill("farmer@example.test");
     await page.locator("[data-sign-in] input[name=password]").fill("one-secret");
     await page.locator("[data-sign-in] button").click();
-    await page.getByRole("button", { name: "Remove listing" }).click();
+    const remove = page.getByRole("button", { name: "Remove listing" });
+    const foreign = "user-2/listing-2/other.jpg";
+    backend.uploads.set(foreign, { bytes: Buffer.from("other"), type: "image/jpeg" });
+    backend.failNextDelete = true;
+    await remove.click();
+    await expect(page.locator("[data-accounts-status]")).toContainText("try Remove listing again");
+    expect(backend.listings).toHaveLength(1);
+    expect(backend.media).toHaveLength(1);
+    expect(backend.uploads.size).toBe(2);
+    expect(backend.deleteRequests).toEqual([["user-1/listing-1/farm.jpg"]]);
+    await remove.click();
+    await expect(page.locator("[data-accounts-status]")).toHaveText("Listing removed.");
+    expect(backend.listings).toHaveLength(0);
+    expect(backend.media).toHaveLength(0);
+    expect([...backend.uploads.keys()]).toEqual([foreign]);
     await page.reload();
     await expect(page.locator("[data-listings]")).not.toContainText("Hill farm north");
     site.close();
@@ -283,6 +298,8 @@ function mockBackend() {
     draftPosts: 0,
     uploadPosts: 0,
     loseMediaConfirmation: false,
+    failNextDelete: false,
+    deleteRequests: [] as string[][],
     failNextUpload: false,
     server: createServer((req, res) => {
       void handle(req, res, { users, listings, media, nextUser: () => nextUser++, nextListing: () => nextListing++, state });
@@ -305,6 +322,8 @@ async function handle(
       draftPosts: number;
       uploadPosts: number;
       loseMediaConfirmation: boolean;
+      failNextDelete: boolean;
+      deleteRequests: string[][];
       failNextUpload: boolean;
     };
   },
@@ -376,8 +395,14 @@ async function handle(
   }
   if (url.pathname === "/rest/v1/listings" && req.method === "DELETE") {
     const id = url.searchParams.get("id")?.replace(/^eq\./, "");
-    const index = store.listings.findIndex((row) => row.id === id);
-    if (index >= 0) store.listings.splice(index, 1);
+    const owner = url.searchParams.get("owner")?.replace(/^eq\./, "");
+    const index = store.listings.findIndex((row) => row.id === id && row.owner === owner);
+    if (index >= 0 && req.headers.authorization === `Bearer token-${owner}`) {
+      store.listings.splice(index, 1);
+      for (let i = store.media.length - 1; i >= 0; i--) {
+        if (store.media[i]?.listing_id === id) store.media.splice(i, 1);
+      }
+    }
     res.writeHead(204);
     res.end();
     return;
@@ -393,6 +418,22 @@ async function handle(
   }
   const storage = "/storage/v1/object/listing-media/";
   const publicStorage = "/storage/v1/object/public/listing-media/";
+  if (url.pathname === "/storage/v1/object/listing-media" && req.method === "DELETE") {
+    const { prefixes } = JSON.parse(body) as { prefixes: string[] };
+    store.state.deleteRequests.push(prefixes);
+    if (req.headers.authorization !== "Bearer token-user-1") {
+      json(res, 403, { message: "Wrong owner." });
+      return;
+    }
+    if (store.state.failNextDelete) {
+      store.state.failNextDelete = false;
+      json(res, 500, { message: "Storage unavailable." });
+      return;
+    }
+    for (const key of prefixes) store.state.uploads.delete(key);
+    json(res, 200, prefixes.map((name) => ({ name })));
+    return;
+  }
   if (url.pathname.startsWith(storage) && req.method === "POST") {
     store.state.uploadPosts += 1;
     if (store.state.failNextUpload) {
@@ -442,10 +483,15 @@ async function handle(
   }
   if (url.pathname === "/rest/v1/listing_media" && req.method === "GET") {
     const id = url.searchParams.get("listing_id")?.replace(/^eq\./, "");
+    const owner = url.searchParams.get("owner")?.replace(/^eq\./, "");
+    if (owner && req.headers.authorization !== `Bearer token-${owner}`) {
+      json(res, 403, { message: "Wrong owner." });
+      return;
+    }
     json(
       res,
       200,
-      store.media.filter((row) => row.listing_id === id),
+      store.media.filter((row) => row.listing_id === id && (!owner || row.owner === owner)),
     );
     return;
   }

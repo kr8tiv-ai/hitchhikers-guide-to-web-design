@@ -39,6 +39,7 @@ import {
 } from "../src/index.ts";
 import { contrastRatio } from "../src/brand/kit-from-interview.ts";
 import { finishChatSiteBuild } from "../src/guide/chat-site-build.ts";
+import { chatSectionVideoRel } from "../src/guide/chat-section-media.ts";
 import { designDriftFindings } from "../src/spec/design-drift.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -732,6 +733,35 @@ test("a Q-22 video becomes the section background with a poster still", async ()
     assert.match(prompt, /opening-bg\.mp4/);
     assert.match(prompt, /muted, looped, and inline/);
     assert.match(prompt, /prefers reduced motion/);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("a photos-only rebuild ignores video choices and clears only copied backgrounds", async () => {
+  const dir = project();
+  const file = ".hitchhiker/uploads/Q-22/opening.mp4";
+  const upload = path.join(dir, file);
+  const interview = path.join(dir, ".hitchhiker", "interview.json");
+  const background = path.join(dir, "public", "sections", "opening-bg.mp4");
+  const own = path.join(dir, "public", "sections", "menu-bg.webm");
+  try {
+    mkdirSync(path.dirname(upload), { recursive: true });
+    writeFileSync(upload, "video bytes");
+    await prepareChatSectionMedia(dir);
+    assert.equal(readFileSync(background, "utf8"), "video bytes");
+    writeFileSync(own, "owner video");
+    writeSectionMedia(dir, { opening: { kind: "video", file } });
+    writeFileSync(interview, readFileSync(interview, "utf8").replace("Make videos with Grok Imagine", "Photos only, no video"));
+    assert.equal(chatSectionVideoRel(dir, "opening"), "");
+    await prepareSiteBuild(dir, BRIEF);
+    assert.equal(existsSync(background), false);
+    assert.equal(existsSync(path.join(dir, "public", "sections", "menu-bg.mp4")), false);
+    assert.equal(readFileSync(upload, "utf8"), "video bytes");
+    assert.equal(readFileSync(own, "utf8"), "owner video");
+    for (const id of ["002", "003"]) {
+      assert.doesNotMatch(readFileSync(path.join(dir, ".hitchhiker", "prompts", id + ".md"), "utf8"), /-bg\.(mp4|webm)/);
+    }
   } finally {
     removeTempDir(dir);
   }

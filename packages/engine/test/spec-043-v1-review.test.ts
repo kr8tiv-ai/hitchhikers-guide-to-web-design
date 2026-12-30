@@ -60,6 +60,33 @@ test("upload writes no Imagine job and waits for a file or binds the chosen file
   }
 });
 
+test("waiting for an upload removes the old film until the chosen video is available", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-pending-"));
+  try {
+    const uploads = path.join(dir, ".hitchhiker", "uploads", "Q-22");
+    mkdirSync(uploads, { recursive: true });
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    const home = path.join(dir, "dist", "index.html");
+    writeFileSync(home, "<html><body><!-- hh-scroll-film --><div data-scroll-film>Old</div><!-- /hh-scroll-film --><h1>Farm</h1></body></html>");
+    writeFileSync(path.join(dir, ".hitchhiker", "interview.json"), JSON.stringify({
+      answers: [{ id: "Q-22", value: "I will upload my own videos", status: "ANSWERED" }],
+    }));
+    assert.equal(await finishBuiltSiteWithFilm(dir), true);
+    const waiting = readFileSync(home, "utf8");
+    assert.match(waiting, /<h1>Farm<\/h1>/);
+    assert.doesNotMatch(waiting, /data-scroll-film|hero-film\.jpg|Old/);
+    writeFileSync(path.join(uploads, "owner.mp4"), "uploaded film");
+    assert.equal(await finishBuiltSiteWithFilm(dir), true);
+    const ready = readFileSync(home, "utf8");
+    assert.match(ready, /data-scroll-film-video/);
+    assert.match(ready, /src="owner\.mp4"/);
+    assert.doesNotMatch(ready, /data-scroll-film-poster|poster=|hero-film\.jpg/);
+    assert.equal(readFileSync(path.join(dir, "dist", "owner.mp4"), "utf8"), "uploaded film");
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("Imagine keeps the opening subject in the video slot prompt", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-043-imagine-"));
   try {

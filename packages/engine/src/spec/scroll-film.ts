@@ -82,10 +82,15 @@ export function writeScrollFilm(projectDir: string, src: string, poster: string,
   if (!existsSync(file)) return file;
   const dir = outputDir(projectDir);
   mkdirSync(dir, { recursive: true });
-  bindChosenFile(projectDir, src, dir);
-  bindChosenFile(projectDir, poster, dir);
+  const videoFile = awaitingUpload ? "" : bindChosenFile(projectDir, src, dir);
+  const posterFile = bindChosenFile(projectDir, poster, dir);
+  // A pending upload must not reserve several empty screens above the homepage.
+  if (!videoFile && !posterFile) {
+    clearScrollFilm(projectDir);
+    return file;
+  }
   writeFilmAssets(dir);
-  const markup = scrollFilmMarkup(path.basename(src) || src, path.basename(poster) || poster, awaitingUpload);
+  const markup = scrollFilmMarkup(videoFile, posterFile, awaitingUpload);
   const existing = readFileSync(file, "utf8");
   writeFileSync(file, homepageHtml(existing, markup), "utf8");
   return file;
@@ -102,7 +107,7 @@ export function scrollFilmMarkup(src: string, poster: string, awaitingUpload = f
     missing
       ? ""
       : [
-          `  <video muted playsinline preload="auto" poster="${escapeAttr(poster)}" data-scroll-film-video>`,
+          `  <video muted playsinline preload="auto"${poster ? ` poster="${escapeAttr(poster)}"` : ""} data-scroll-film-video>`,
           `    <source src="${escapeAttr(src)}" type="video/mp4" />`,
           `  </video>`,
         ].join("\n"),
@@ -132,11 +137,16 @@ function writeFilmAssets(dir: string): void {
   if (!(root instanceof HTMLElement)) return;
   const quiet = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const showPoster = () => {
+    if (!(poster instanceof HTMLImageElement) || (poster.complete && !poster.naturalWidth)) {
+      root.hidden = true;
+      return;
+    }
     root.setAttribute("data-scroll-film-fallback", "poster");
     if (video instanceof HTMLVideoElement) video.style.display = "none";
-    if (poster instanceof HTMLElement) poster.style.display = "block";
+    poster.style.display = "block";
+    poster.addEventListener("error", () => { root.hidden = true; }, { once: true });
   };
-  if (!(video instanceof HTMLVideoElement)) { showPoster(); return; }
+  if (!(video instanceof HTMLVideoElement) || video.error || video.networkState === video.NETWORK_NO_SOURCE) { showPoster(); return; }
   video.addEventListener("error", showPoster);
   const source = video.querySelector("source");
   if (source) source.addEventListener("error", showPoster);
@@ -180,15 +190,17 @@ function homepageHtml(existing: string, markup: string): string {
   return existing;
 }
 
-function bindChosenFile(projectDir: string, src: string, destDir: string): void {
-  if (src === "") return;
+function bindChosenFile(projectDir: string, src: string, destDir: string): string {
+  if (src === "") return "";
   const base = path.basename(src);
   const dest = path.join(destDir, base);
-  if (existsSync(dest)) return;
-  const found = findMediaFile(projectDir, src);
-  if (found === null) return;
-  mkdirSync(path.dirname(dest), { recursive: true });
-  copyFileSync(found, dest);
+  if (!existsSync(dest)) {
+    const found = findMediaFile(projectDir, src);
+    if (found === null) return "";
+    copyFileSync(found, dest);
+  }
+  const file = statSync(dest);
+  return file.isFile() && file.size > 0 ? base : "";
 }
 
 function findMediaFile(projectDir: string, src: string): string | null {

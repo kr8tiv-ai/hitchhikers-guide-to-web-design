@@ -12,6 +12,8 @@ import { pathToFileURL } from "node:url";
 import { resolveGrokCommand, spawnGrok, type SpawnLike, type SpawnOutput, type SpawnRequest } from "../ai/grok-cli.ts";
 import { packagedModule } from "../packaged-dir.ts";
 import { hiddenChildOptions } from "../hidden-child.ts";
+import { hasVideoChoice, mediaPlanFromAnswers } from "../spec/media-plan.ts";
+import { sha256File } from "../tool-install/checksum.ts";
 import { loadFacts } from "./suggest.ts";
 import { compileApprovedBuildInputs, type ApprovedSectionInput } from "./approved-build-inputs.ts";
 import { readSectionMedia, type SectionMediaChoice } from "./section-media.ts";
@@ -21,6 +23,7 @@ export const CHAT_PHOTO_FAIL = "The section photos could not be made. Press Retr
 const PHOTO_MANIFEST_REL = ".hitchhiker/chat-section-photos.json";
 const PHOTO_LOG_REL = ".hitchhiker/chat-media.log";
 const PHOTO_EXTS = [".png", ".jpg", ".jpeg", ".webp", ".gif"] as const;
+const VIDEO_EXTS = [".mp4", ".webm", ".mov", ".m4v"];
 const IMAGINE_MODEL = "grok-imagine-image-2.0";
 
 export interface ChatMediaRequest {
@@ -114,12 +117,37 @@ export function chatSectionPhotosReady(projectDir: string, section: ApprovedSect
   return chatSectionPhotoRels(section, projectDir).every((rel) => recordedPhoto(projectDir, rel));
 }
 
+function photosOnly(projectDir: string): boolean {
+  const { answers } = loadFacts(projectDir);
+  return hasVideoChoice(answers) && mediaPlanFromAnswers(answers).source === "photos";
+}
+
 export function chatSectionVideoRel(projectDir: string, sectionId: string): string {
-  for (const ext of [".mp4", ".webm", ".mov"]) {
+  for (const ext of VIDEO_EXTS) {
     const rel = `${CHAT_SECTION_PHOTO_DIR}/${sectionId}-bg${ext}`;
-    if (existsSync(path.join(projectDir, rel))) return rel;
+    if (existsSync(path.join(projectDir, rel))) return photosOnly(projectDir) ? "" : rel;
   }
   return "";
+}
+
+// Older builds left no manifest for copied videos. Remove a background only
+// when the original is still available and the copy was never edited.
+async function clearCopiedVideos(projectDir: string, media: SectionMediaChoice[]): Promise<void> {
+  const originals = new Set(media.filter((item) => item.kind === "video").map((item) => path.resolve(projectDir, item.file)));
+  if (originals.size === 0) return;
+  const dir = path.resolve(projectDir, CHAT_SECTION_PHOTO_DIR);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !videoExt(entry.name) || !path.parse(entry.name).name.endsWith("-bg")) continue;
+    const copy = path.join(dir, entry.name);
+    if ([...originals].some((source) => path.relative(source, copy) === "")) continue;
+    const size = statSync(copy).size;
+    for (const original of originals) {
+      if (!existsSync(original) || !statSync(original).isFile() || statSync(original).size !== size) continue;
+      if (await sha256File(copy) !== await sha256File(original)) continue;
+      unlinkSync(copy);
+      break;
+    }
+  }
 }
 
 /** Copy chosen media. Generate only when the live build asks for it. */
@@ -130,12 +158,15 @@ export async function prepareChatSectionMedia(
   const inputs = compileApprovedBuildInputs(projectDir);
   mkdirSync(path.join(projectDir, "public", "sections"), { recursive: true });
   const choices = readSectionMedia(projectDir);
-  const uploads = interviewMediaUploads(projectDir);
+  const allUploads = interviewMediaUploads(projectDir);
+  const stillsOnly = photosOnly(projectDir);
+  if (stillsOnly) await clearCopiedVideos(projectDir, [...allUploads, ...Object.values(choices)]);
+  const uploads = stillsOnly ? allUploads.filter((row) => row.kind === "image") : allUploads;
   const used = new Set<string>();
   const pending: Array<{ section: ApprovedSectionInput; photos: string[] }> = [];
   for (const section of inputs.sections) {
     const choice = choices[section.id];
-    if (choice !== undefined && placeChosenMedia(projectDir, section, choice, "choice")) {
+    if (choice !== undefined && !(stillsOnly && choice.kind === "video") && placeChosenMedia(projectDir, section, choice, "choice")) {
       const missing = missingPhotos(projectDir, section);
       if (missing.length > 0) pending.push({ section, photos: missing });
       continue;
@@ -315,7 +346,7 @@ function listMediaFiles(dir: string): string[] {
 }
 
 function videoExt(file: string): boolean {
-  return [".mp4", ".webm", ".mov", ".m4v"].includes(path.extname(file).toLowerCase());
+  return VIDEO_EXTS.includes(path.extname(file).toLowerCase());
 }
 
 function imageExt(file: string): boolean {

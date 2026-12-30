@@ -88,6 +88,27 @@ test("blocking the mp4 keeps the poster visible", async ({ page }) => {
   }
 });
 
+test("a blocked film without a poster leaves the homepage in view", async ({ page }) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hh-043-no-poster-"));
+  const dist = path.join(dir, "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), "<html><body><h1>Open farms</h1></body></html>");
+  writeFileSync(path.join(dist, "owner.mp4"), "blocked");
+  writeScrollFilm(dir, "owner.mp4", "hero-film.jpg");
+  const server = serve(dist);
+  const port = await listen(server);
+  try {
+    await page.route("**/*.mp4", (route) => route.abort());
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await expect(page.locator("[data-scroll-film-video]")).toHaveCount(1);
+    await expect(page.locator("[data-scroll-film]")).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Open farms" })).toBeInViewport();
+  } finally {
+    server.close();
+    await removeTempDir(dir);
+  }
+});
+
 test("a missing source fails the motion check or reports the poster fallback", async ({ page }) => {
   test.setTimeout(60_000);
   const dir = await mkdtemp(path.join(tmpdir(), "hh-043-missing-"));
