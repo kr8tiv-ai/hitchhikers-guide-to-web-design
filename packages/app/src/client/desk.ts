@@ -766,6 +766,7 @@ interface DeskParent {
 }
 
 interface DeskWindow {
+  confirm?(message: string): boolean;
   addEventListener(type: string, listener: (event?: DeskEvent) => void): void;
   removeEventListener(type: string, listener: (event?: DeskEvent) => void): void;
   /** Absent on harness windows that only stub storage. */
@@ -818,7 +819,11 @@ interface TurnInput {
   text?: string;
   assumed?: boolean;
   attachments?: AnswerAttachment[];
+  confirmOwnerReplace?: true;
+  baseRevision?: string;
 }
+
+type TurnResult = { ok: true; session: SessionView } | { ok: false; error: string; ownerReplaceRevision?: string };
 
 interface HeldChip {
   id: string;
@@ -950,20 +955,28 @@ function parseLogoFile(value: unknown): SessionView["logoFile"] {
   return { originalName: value.originalName, safeName: value.safeName, bytes };
 }
 
+function turnFailure(payload: unknown, status: number): TurnResult {
+  const error = isRecord(payload) && typeof payload.error === "string" && payload.error.trim() !== "" ? payload.error : DRAFT_KEPT;
+  const revision = isRecord(payload) ? payload.ownerReplaceRevision : undefined;
+  if (status === 409 && typeof revision === "string" && revision.trim() !== "") {
+    return { ok: false, error, ownerReplaceRevision: revision };
+  }
+  return { ok: false, error };
+}
+
 export async function postTurn(
   action: "answer" | "suggest" | "skip",
   token: string,
   input: TurnInput,
   fetcher: typeof fetch = fetch,
-): Promise<{ ok: true; session: SessionView } | { ok: false; error: string }> {
-  const body: {
-    questionId: string;
-    text?: string;
-    assumed?: true;
-    attachments?: AnswerAttachment[];
-  } = { questionId: input.questionId };
+): Promise<TurnResult> {
+  const body: TurnInput = { questionId: input.questionId };
   if (input.text !== undefined) body.text = input.text;
   if (input.assumed === true) body.assumed = true;
+  if (action === "answer" && input.confirmOwnerReplace === true && input.baseRevision) {
+    body.confirmOwnerReplace = true;
+    body.baseRevision = input.baseRevision;
+  }
   if (input.attachments !== undefined && input.attachments.length > 0) body.attachments = input.attachments;
   let response: Response;
   try {
@@ -986,10 +999,7 @@ export async function postTurn(
   } catch {
     payload = null;
   }
-  if (!response.ok) {
-    const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : DRAFT_KEPT;
-    return { ok: false, error: message };
-  }
+  if (!response.ok) return turnFailure(payload, response.status);
   if (!isRecord(payload)) return { ok: false, error: DRAFT_KEPT };
   const direct = parseSession(payload.session);
   if (direct !== null) return { ok: true, session: direct };
@@ -1004,7 +1014,7 @@ const GUIDE_JOB_WAIT_MS = 20 * 60 * 1000;
 async function pollGuideJob(
   jobId: string,
   fetcher: typeof fetch,
-): Promise<{ ok: true; session: SessionView } | { ok: false; error: string }> {
+): Promise<TurnResult> {
   const deadline = Date.now() + GUIDE_JOB_WAIT_MS;
   while (Date.now() < deadline) {
     let response: Response;
@@ -1025,8 +1035,7 @@ async function pollGuideJob(
       continue;
     }
     if (payload.status === "failed" || (typeof payload.httpStatus === "number" && payload.httpStatus >= 400)) {
-      const message = typeof payload.error === "string" && payload.error.trim() !== "" ? payload.error : DRAFT_KEPT;
-      return { ok: false, error: message };
+      return turnFailure(payload, typeof payload.httpStatus === "number" ? payload.httpStatus : response.status);
     }
     const session = parseSession(payload.session);
     if (session === null) return { ok: false, error: DRAFT_KEPT };
@@ -5226,7 +5235,17 @@ export function mountDesk(env: DeskEnv): () => void {
     error = null;
     notice = null;
     try {
-      const result = await postTurn("answer", token, { questionId: id, text }, env.fetch);
+      let result = await postTurn("answer", token, { questionId: id, text }, env.fetch);
+      if (!result.ok && result.ownerReplaceRevision !== undefined) {
+        if (!editing.has(id) || editNode(id, "data-edit-field")?.value !== text) return;
+        const replace = deskWindow?.confirm?.(
+          "Saving this answer will replace your direct edit in the Site Brief. Replace that edit? Cancel keeps your draft here.",
+        );
+        if (replace !== true) return;
+        result = await postTurn("answer", token, {
+          questionId: id, text, confirmOwnerReplace: true, baseRevision: result.ownerReplaceRevision,
+        }, env.fetch);
+      }
       if (!result.ok) {
         error = result.error;
         return;

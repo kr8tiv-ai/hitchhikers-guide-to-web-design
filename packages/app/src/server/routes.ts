@@ -983,8 +983,8 @@ function createLiveTurn(
         // A previous answer posts to the same /api/answer path. Same text stays
         // "already saved". A different text replaces that record in place.
         const edited = await editStoredAnswer(projectDir, input);
-        if (edited === "conflict" || edited === "confirm") {
-          throw new InterviewError("command", edited === "conflict" ? "This project changed in another tab. Reload and try again." : "This change would replace a direct owner edit. Confirm to continue.");
+        if (edited === "conflict") {
+          throw new InterviewError("command", "This project changed in another tab. Reload and try again.");
         }
         if (edited === true) {
           await reload();
@@ -1900,6 +1900,15 @@ async function handleUndo(
   }
 }
 
+class OwnerReplaceRequired extends InterviewError {
+  readonly revision: string;
+
+  constructor(message: string, revision: string) {
+    super("command", message);
+    this.revision = revision;
+  }
+}
+
 async function runDeskTurn(
   turn: TurnHandler,
   view: () => DeskSession,
@@ -1946,6 +1955,9 @@ async function runDeskTurn(
       if (error instanceof LockHeld && attempt < 7) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         continue;
+      }
+      if (error instanceof OwnerReplaceRequired) {
+        return { httpStatus: 409, body: { error: error.message, ownerReplaceRevision: error.revision } };
       }
       const mapped = turnError(error);
       if (mapped.status >= 500 || error instanceof LockHeld) logDeskError(error);
@@ -1997,7 +2009,7 @@ async function handleTurn(
       }
     }
   }
-  const key = `${kind}\u0000${parsed.questionId}\u0000${text ?? ""}\u0000${parsed.assumed === true ? "1" : "0"}`;
+  const key = JSON.stringify([kind, parsed.questionId, text, parsed.assumed === true, parsed.baseRevision, parsed.confirmOwnerReplace === true]);
   const job = guideJobsFor(projectDir).start(key, () =>
     runDeskTurn(
       turn,
@@ -6991,7 +7003,7 @@ async function editStoredAnswer(
     baseRevision?: string;
     confirmOwnerReplace?: boolean;
   },
-): Promise<boolean | "conflict" | "confirm"> {
+): Promise<boolean | "conflict"> {
   if (input.kind !== "answer" || typeof input.text !== "string") return false;
   const latest = latestStoredValue(projectDir, input.questionId);
   if (latest === null || latest === input.text) return false;
@@ -7008,7 +7020,7 @@ async function editStoredAnswer(
     ...(input.confirmOwnerReplace === true ? { confirmOwnerReplace: true } : {}),
   });
   if (preview.conflict) return "conflict";
-  if (preview.needsConfirm) return "confirm";
+  if (preview.needsConfirm) throw new OwnerReplaceRequired(preview.message, preview.revision);
   await reviseStoredAnswer(projectDir, input.questionId, input.text, input.assumed === true);
   await syncAnswer(projectDir, {
     questionId: input.questionId,

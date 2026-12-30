@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { deterministicBrief, loadFacts, renderSiteBrief, syncAnswer } from "@hitchhiker/engine";
+import { deterministicBrief, loadFacts, rememberOwnerEdit, renderSiteBrief, syncAnswer } from "@hitchhiker/engine";
 import { startServer, type ServerHandle } from "../src/server/server.ts";
 import { settleResponse } from "./settle-guide-job.ts";
 import { removeTempDir } from "./remove-temp.ts";
@@ -61,6 +61,21 @@ test("editing an earlier answer rewrites the brief from the new text", async () 
     const brief = readFileSync(path.join(folder, "SITE-BRIEF.md"), "utf8");
     assert.match(brief, /farmland listing marketplace/);
     assert.equal(brief.includes(OLD), false);
+
+    rememberOwnerEdit(dir, "goal", "Directly edited project goal.");
+    const url = new URL("/api/answer", handle.url);
+    const save = async (confirmation = {}) => settleResponse(await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-hh-csrf": token },
+      body: JSON.stringify({ questionId: "Q-02", text: OLD, ...confirmation }),
+    }));
+    const refused = await save();
+    assert.equal(refused.status, 409);
+    assert.equal(readFileSync(path.join(folder, "SITE-BRIEF.md"), "utf8"), brief);
+    const { ownerReplaceRevision } = JSON.parse(refused.text) as { ownerReplaceRevision: string };
+    assert.ok(ownerReplaceRevision);
+    assert.equal((await save({ confirmOwnerReplace: true, baseRevision: ownerReplaceRevision })).status, 200);
+    assert.match(readFileSync(path.join(folder, "SITE-BRIEF.md"), "utf8"), /bakery business/);
   } finally {
     if (handle !== undefined) await handle.close();
     removeTempDir(dir);
