@@ -221,6 +221,46 @@ test("designed listings keep the built site layout and stay live after connect",
   }
 });
 
+test("a listings recovery email opens a fresh page and changes the password", async ({ page, context }) => {
+  const backend = mockBackend();
+  const backendPort = await listen(backend.server);
+  const dir = await mkdtemp(path.join(tmpdir(), "hh-047-reset-"));
+  const site = servePublic(path.join(dir, "public"));
+  try {
+    const origin = `http://127.0.0.1:${backendPort}`;
+    writeAccountsSite(dir, [{ id: "Q-10", value: "Listings and accounts for farmers." }], "Listings and accounts.");
+    writeBackendConnection(dir, origin, "public-anon-key");
+    const listings = `http://127.0.0.1:${await listen(site)}/listings.html`;
+    await page.goto(listings);
+    await page.locator("[data-reset] input[name=email]").fill("farmer@example.test");
+    const recovery = page.waitForResponse((res) => res.url().startsWith(origin + "/auth/v1/recover") && res.request().method() === "POST");
+    await page.locator("[data-reset] button").click();
+    const request = (await recovery).request();
+    expect(request.postDataJSON()).toMatchObject({ email: "farmer@example.test" });
+    const redirect = new URL(request.url()).searchParams.get("redirect_to");
+    expect(redirect).toBe(listings);
+
+    const fresh = await context.newPage();
+    await fresh.goto(`${redirect}#type=recovery&access_token=mock-token&refresh_token=mock-refresh`);
+    await expect(fresh).toHaveURL(listings);
+    const form = fresh.locator("[data-new-password]");
+    await expect(form).toBeVisible();
+    await form.locator("input[name=password]").fill("New-farm-42!");
+    await form.locator("input[name=confirm]").fill("New-farm-42!");
+    const update = fresh.waitForResponse((res) => res.url() === origin + "/auth/v1/user" && res.request().method() === "PUT");
+    await form.locator("button").click();
+    const change = (await update).request();
+    expect(await change.headerValue("authorization")).toBe("Bearer mock-token");
+    expect(change.postDataJSON()).toEqual({ password: "New-farm-42!" });
+    await expect(fresh.locator("[data-accounts-status]")).toHaveText("Password changed. Sign in with your new password.");
+    await expect(form).toBeHidden();
+  } finally {
+    site.close();
+    backend.server.close();
+    await removeTempDir(dir);
+  }
+});
+
 test("publish connect form shows inline errors and asks only for the public key", () => {
   const html = renderBackendConnectForm(false, "tok", "Use the public anon key. Do not paste a service-role secret.");
   expect(html).toContain("data-backend-error");
@@ -278,6 +318,10 @@ async function handle(
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   const bytes = await readBody(req);
   const body = bytes.toString("utf8");
+  if ((url.pathname === "/auth/v1/recover" && req.method === "POST") || (url.pathname === "/auth/v1/user" && req.method === "PUT")) {
+    json(res, 200, {});
+    return;
+  }
   if (url.pathname === "/auth/v1/signup" && req.method === "POST") {
     const parsed = JSON.parse(body || "{}") as { email?: string; password?: string };
     const email = (parsed.email ?? "").toLowerCase();
@@ -426,8 +470,8 @@ function servePublic(root: string) {
 
 function cors(res: ServerResponse): void {
   res.setHeader("access-control-allow-origin", "*");
-  res.setHeader("access-control-allow-headers", "*");
-  res.setHeader("access-control-allow-methods", "GET,POST,PATCH,DELETE,OPTIONS");
+  res.setHeader("access-control-allow-headers", "authorization, apikey, content-type, prefer, x-upsert");
+  res.setHeader("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {

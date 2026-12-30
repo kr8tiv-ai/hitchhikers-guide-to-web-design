@@ -70,6 +70,7 @@ function planMarkdown(live: boolean): string {
       : NOT_LIVE_LINE,
     "",
     "Connect the project URL and the public anon key at publish. This is separate from the Grok connection.",
+    "Run the generated schema.sql on the connected project. Add the full published listings.html URL to the sign-in service’s allowed redirect URLs for password reset emails.",
     "Never paste a service-role secret. Passwords stay with the sign-in service.",
     VIDEO_LIMIT_LINE,
     "Payments stay out of scope unless asked.",
@@ -81,7 +82,7 @@ function listingsCss(designed: boolean): string {
   const rules = [
     "main.hh-listings { max-width: 720px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }",
     "main.hh-listings form, main.hh-listings article, main.hh-listings ul { display: grid; gap: 8px; }",
-    "main.hh-listings article[hidden] { display: none; }",
+    "main.hh-listings article[hidden], main.hh-listings form[hidden] { display: none; }",
     "main.hh-listings article { min-width: 0; }",
     "main.hh-listings article img, main.hh-listings article video { max-width: 100%; height: auto; }",
     "main.hh-listings label { display: grid; gap: 4px; }",
@@ -109,7 +110,12 @@ function siteHtml(live: boolean, url: string, anonKey: string, head: string, hea
 <body${bodyAttrs}>
   ${chromeHeader}
   <main class="hh-listings" data-listings-page>
-  <p data-accounts-status>${status}</p>
+  <p data-accounts-status role="status">${status}</p>
+  <form data-new-password method="post" hidden>
+    <label>New password <input name="password" type="password" autocomplete="new-password" required /></label>
+    <label>Confirm new password <input name="confirm" type="password" autocomplete="new-password" required /></label>
+    <button type="submit">Save new password</button>
+  </form>
   <p>${VIDEO_LIMIT_LINE}</p>
   <form data-sign-up>
     <label>Email <input name="email" type="email" autocomplete="username" /></label>

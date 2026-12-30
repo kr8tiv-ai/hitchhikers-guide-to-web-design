@@ -231,7 +231,7 @@ function bind(selector, handler) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (saving) return;
-    saving = selector === "[data-listing]";
+    saving = selector === "[data-listing]" || selector === "[data-new-password]";
     const button = saving ? form.querySelector("button") : null;
     if (button) button.disabled = true;
     try {
@@ -245,12 +245,52 @@ function bind(selector, handler) {
   });
 }
 
+// The recovery link grants access to one password update in this page.
+// Remove its credentials from the address bar and never persist them.
+function bindRecovery() {
+  const form = document.querySelector("[data-new-password]");
+  if (!(form instanceof HTMLFormElement)) return;
+  let recoveryToken = "";
+  function readLink() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.get("type") !== "recovery" && !params.has("error_code")) return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    recoveryToken = params.has("error_code") ? "" : params.get("access_token") || "";
+    form.reset();
+    form.hidden = !recoveryToken;
+    if (form.hidden) {
+      say("This reset link is invalid or expired. Request a new email.");
+      return;
+    }
+    say("Choose a new password.");
+    form.querySelector("input")?.focus();
+  }
+  bind("[data-new-password]", async (data) => {
+    if (!recoveryToken) throw new Error("Request a new reset email.");
+    const password = data.get("password");
+    if (!password || password !== data.get("confirm")) throw new Error("Enter the same new password twice.");
+    await api("/auth/v1/user", {
+      method: "PUT",
+      headers: { ...headers(false), Authorization: "Bearer " + recoveryToken },
+      body: JSON.stringify({ password }),
+    });
+    recoveryToken = "";
+    session = null;
+    form.reset();
+    form.hidden = true;
+    say("Password changed. Sign in with your new password.");
+  });
+  readLink();
+  window.addEventListener("hashchange", readLink);
+}
+
 setControls(false);
 if (!config.live || !config.url || !config.anonKey) {
   say(NOT_LIVE);
 } else {
   say("Sign-in is ready. " + LIMIT);
   setControls(true);
+  bindRecovery();
   bind("[data-sign-up]", async (data) => {
     await api("/auth/v1/signup", {
       method: "POST",
@@ -274,7 +314,8 @@ if (!config.live || !config.url || !config.anonKey) {
     say("Signed out.");
   });
   bind("[data-reset]", async (data) => {
-    await api("/auth/v1/recover", {
+    const returnTo = location.origin + location.pathname;
+    await api("/auth/v1/recover?redirect_to=" + encodeURIComponent(returnTo), {
       method: "POST",
       headers: headers(false),
       body: JSON.stringify({ email: String(data.get("email") || "") }),
