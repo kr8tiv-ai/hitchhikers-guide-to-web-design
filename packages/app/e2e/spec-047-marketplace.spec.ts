@@ -114,6 +114,70 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
   }
 });
 
+test("a double submit and a lost upload confirmation leave one playable listing video", async ({ page }) => {
+  const backend = mockBackend();
+  const backendPort = await listen(backend.server);
+  const dir = await mkdtemp(path.join(tmpdir(), "hh-047-video-"));
+  const site = servePublic(path.join(dir, "public"));
+  try {
+    const origin = `http://127.0.0.1:${backendPort}`;
+    writeAccountsSite(dir, [{ id: "Q-10", value: "Listings and accounts for farmers." }], "Listings and accounts.");
+    writeBackendConnection(dir, origin, "public-anon-key");
+    const sitePort = await listen(site);
+    await page.goto(`http://127.0.0.1:${sitePort}/listings.html`);
+    const status = page.locator("[data-accounts-status]");
+    for (const action of ["sign-up", "sign-in"]) {
+      const form = page.locator(`[data-${action}]`);
+      await form.locator("input[name=email]").fill("grower@example.test");
+      await form.locator("input[name=password]").fill("one-secret");
+      await form.locator("button").click();
+      await expect(status).toContainText(action === "sign-up" ? "Account created" : "Signed in");
+    }
+    const listing = page.locator("form[data-listing]");
+    await listing.locator("input[name=title]").fill("Orchard tour");
+    await listing.locator("input[name=media]").setInputFiles({
+      name: "tour.mp4",
+      mimeType: "video/mp4",
+      buffer: readFileSync(new URL("./fixtures/blueprint-fidelity/v1/hero-story.mp4", import.meta.url)),
+    });
+    backend.loseMediaConfirmation = true;
+    // Submit twice in one turn, before either request can resolve.
+    await listing.evaluate((form) => {
+      if (!(form instanceof HTMLFormElement)) throw new Error("Missing listing form.");
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await expect(status).toContainText("Media confirmation failed");
+    expect(backend.draftPosts).toBe(1);
+    expect(backend.uploadPosts).toBe(1);
+    expect(backend.listings).toHaveLength(1);
+    expect(backend.listings[0]?.published).toBe(false);
+    expect(backend.media).toHaveLength(1);
+
+    await listing.locator("input[name=title]").fill("Updated orchard tour");
+    await listing.locator("button").click();
+    await expect(status).toContainText("Listing saved");
+    expect(backend.listings).toHaveLength(1);
+    expect(backend.listings[0]?.published).toBe(true);
+    expect(backend.uploads.size).toBe(1);
+    expect(backend.media).toHaveLength(1);
+    const [media] = backend.media;
+    expect(media?.kind).toBe("video/mp4");
+    expect(media?.listing_id).toBe(backend.listings[0]?.id);
+    await page.reload();
+    await page.getByRole("button", { name: "Updated orchard tour" }).click();
+    const video = page.locator("[data-listing-detail] video[data-listing-video]");
+    await expect(video).toBeVisible();
+    await expect(video).toHaveJSProperty("controls", true);
+    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/public/listing-media/${media?.path}`);
+    await expect(page.locator("[data-listing-photo]")).toHaveCount(0);
+  } finally {
+    site.close();
+    backend.server.close();
+    await removeTempDir(dir);
+  }
+});
+
 test("designed listings keep the built site layout and stay live after connect", async ({ page }) => {
   test.setTimeout(90_000);
   const backend = mockBackend();
@@ -174,6 +238,11 @@ function mockBackend() {
   let nextListing = 1;
   const state = {
     listings,
+    media,
+    uploads: new Map<string, { bytes: Buffer; type: string }>(),
+    draftPosts: 0,
+    uploadPosts: 0,
+    loseMediaConfirmation: false,
     failNextUpload: false,
     server: createServer((req, res) => {
       void handle(req, res, { users, listings, media, nextUser: () => nextUser++, nextListing: () => nextListing++, state });
@@ -191,7 +260,13 @@ async function handle(
     media: Media[];
     nextUser: () => number;
     nextListing: () => number;
-    state: { failNextUpload: boolean };
+    state: {
+      uploads: Map<string, { bytes: Buffer; type: string }>;
+      draftPosts: number;
+      uploadPosts: number;
+      loseMediaConfirmation: boolean;
+      failNextUpload: boolean;
+    };
   },
 ): Promise<void> {
   cors(res);
@@ -200,16 +275,17 @@ async function handle(
     res.end();
     return;
   }
-  const url = req.url ?? "";
-  const body = await readBody(req);
-  if (url.startsWith("/auth/v1/signup") && req.method === "POST") {
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const bytes = await readBody(req);
+  const body = bytes.toString("utf8");
+  if (url.pathname === "/auth/v1/signup" && req.method === "POST") {
     const parsed = JSON.parse(body || "{}") as { email?: string; password?: string };
     const email = (parsed.email ?? "").toLowerCase();
     store.users.set(email, { id: `user-${store.nextUser()}`, password: parsed.password ?? "" });
     json(res, 200, {});
     return;
   }
-  if (url.startsWith("/auth/v1/token") && req.method === "POST") {
+  if (url.pathname === "/auth/v1/token" && req.method === "POST") {
     const parsed = JSON.parse(body || "{}") as { email?: string; password?: string };
     const user = store.users.get((parsed.email ?? "").toLowerCase());
     if (user === undefined || user.password !== parsed.password) {
@@ -219,7 +295,12 @@ async function handle(
     json(res, 200, { access_token: `token-${user.id}`, user: { id: user.id } });
     return;
   }
-  if (url.startsWith("/rest/v1/listings") && req.method === "POST") {
+  if (url.pathname === "/rest/v1/listings" && req.method === "POST") {
+    store.state.draftPosts += 1;
+    if (url.searchParams.get("on_conflict") !== "owner,submission_id") {
+      json(res, 400, { message: "Missing listing conflict key." });
+      return;
+    }
     const parsed = JSON.parse(body || "{}") as Partial<Listing>;
     const existing = store.listings.find(
       (row) => row.owner === parsed.owner && row.submission_id !== "" && row.submission_id === parsed.submission_id,
@@ -241,24 +322,24 @@ async function handle(
     json(res, 201, [listing]);
     return;
   }
-  if (url.startsWith("/rest/v1/listings") && req.method === "PATCH") {
-    const id = /id=eq\.([^&]+)/.exec(url)?.[1] ?? "";
-    const listing = store.listings.find((row) => row.id === decodeURIComponent(id));
+  if (url.pathname === "/rest/v1/listings" && req.method === "PATCH") {
+    const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+    const listing = store.listings.find((row) => row.id === id);
     const parsed = JSON.parse(body || "{}") as Partial<Listing>;
     if (listing !== undefined) Object.assign(listing, parsed);
     json(res, 200, listing === undefined ? [] : [listing]);
     return;
   }
-  if (url.startsWith("/rest/v1/listings") && req.method === "DELETE") {
-    const id = decodeURIComponent(/id=eq\.([^&]+)/.exec(url)?.[1] ?? "");
+  if (url.pathname === "/rest/v1/listings" && req.method === "DELETE") {
+    const id = url.searchParams.get("id")?.replace(/^eq\./, "");
     const index = store.listings.findIndex((row) => row.id === id);
     if (index >= 0) store.listings.splice(index, 1);
     res.writeHead(204);
     res.end();
     return;
   }
-  if (url.startsWith("/rest/v1/listings") && req.method === "GET") {
-    const publishedOnly = url.includes("published=eq.true");
+  if (url.pathname === "/rest/v1/listings" && req.method === "GET") {
+    const publishedOnly = url.searchParams.get("published") === "eq.true";
     json(
       res,
       200,
@@ -266,29 +347,57 @@ async function handle(
     );
     return;
   }
-  if (url.startsWith("/storage/v1/object/listing-media/") && req.method === "POST") {
+  const storage = "/storage/v1/object/listing-media/";
+  const publicStorage = "/storage/v1/object/public/listing-media/";
+  if (url.pathname.startsWith(storage) && req.method === "POST") {
+    store.state.uploadPosts += 1;
     if (store.state.failNextUpload) {
       store.state.failNextUpload = false;
       json(res, 500, { message: "upload failed" });
       return;
     }
-    res.writeHead(200);
-    res.end("{}");
+    const key = decodeURIComponent(url.pathname.slice(storage.length));
+    if (store.state.uploads.has(key) && req.headers["x-upsert"] !== "true") {
+      json(res, 409, { message: "Object already exists." });
+      return;
+    }
+    store.state.uploads.set(key, { bytes, type: req.headers["content-type"] ?? "" });
+    json(res, 200, {});
     return;
   }
-  if (url.startsWith("/storage/v1/object/public/listing-media/")) {
-    res.writeHead(200, { "content-type": "image/jpeg", "access-control-allow-origin": "*" });
-    res.end(Buffer.from("jpeg-bytes"));
+  if (url.pathname.startsWith(publicStorage)) {
+    const file = store.state.uploads.get(decodeURIComponent(url.pathname.slice(publicStorage.length)));
+    if (!file) {
+      json(res, 404, { message: "Missing upload." });
+      return;
+    }
+    res.writeHead(200, { "content-type": file.type, "content-length": file.bytes.length });
+    res.end(file.bytes);
     return;
   }
-  if (url.startsWith("/rest/v1/listing_media") && req.method === "POST") {
+  if (url.pathname === "/rest/v1/listing_media" && req.method === "POST") {
     const parsed = JSON.parse(body || "{}") as Media;
-    store.media.push(parsed);
+    if (url.searchParams.get("on_conflict") !== "listing_id,path") {
+      json(res, 400, { message: "Missing media conflict key." });
+      return;
+    }
+    const previous = store.media.find((item) => item.listing_id === parsed.listing_id && item.path === parsed.path);
+    if (previous === undefined) store.media.push(parsed);
+    else if (String(req.headers.prefer).includes("resolution=merge-duplicates")) Object.assign(previous, parsed);
+    else if (!String(req.headers.prefer).includes("resolution=ignore-duplicates")) {
+      json(res, 409, { message: "Media already exists." });
+      return;
+    }
+    if (store.state.loseMediaConfirmation) {
+      store.state.loseMediaConfirmation = false;
+      json(res, 500, { message: "Media confirmation failed." });
+      return;
+    }
     json(res, 201, [parsed]);
     return;
   }
-  if (url.startsWith("/rest/v1/listing_media") && req.method === "GET") {
-    const id = decodeURIComponent(/listing_id=eq\.([^&]+)/.exec(url)?.[1] ?? "");
+  if (url.pathname === "/rest/v1/listing_media" && req.method === "GET") {
+    const id = url.searchParams.get("listing_id")?.replace(/^eq\./, "");
     json(
       res,
       200,
@@ -326,11 +435,11 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
   });
 }
 

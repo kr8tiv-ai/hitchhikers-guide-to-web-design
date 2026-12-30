@@ -81,6 +81,9 @@ function listingsCss(designed: boolean): string {
   const rules = [
     "main.hh-listings { max-width: 720px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }",
     "main.hh-listings form, main.hh-listings article, main.hh-listings ul { display: grid; gap: 8px; }",
+    "main.hh-listings article[hidden] { display: none; }",
+    "main.hh-listings article { min-width: 0; }",
+    "main.hh-listings article img, main.hh-listings article video { max-width: 100%; height: auto; }",
     "main.hh-listings label { display: grid; gap: 4px; }",
     "main.hh-listings input, main.hh-listings textarea, main.hh-listings button { font: inherit; padding: 8px 10px; }",
     "main.hh-listings button, [data-sign-out] { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid currentColor; background: transparent; color: inherit; }",

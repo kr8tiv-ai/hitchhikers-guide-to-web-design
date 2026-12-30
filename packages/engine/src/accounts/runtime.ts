@@ -62,11 +62,11 @@ function allowedFile(file) {
   return "";
 }
 
-function operationId() {
-  const saved = window.sessionStorage.getItem(OP_KEY);
+function operationId(key) {
+  const saved = window.sessionStorage.getItem(key);
   if (saved) return saved;
   const next = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
-  window.sessionStorage.setItem(OP_KEY, next);
+  window.sessionStorage.setItem(key, next);
   return next;
 }
 
@@ -98,6 +98,17 @@ async function showDetail(row) {
     image.src = src;
     image.alt = row.title;
     detail.append(image);
+  }
+  for (const item of media) {
+    if (item.kind !== "video/mp4" && item.kind !== "video/webm") continue;
+    const video = document.createElement("video");
+    video.setAttribute("data-listing-video", "");
+    video.setAttribute("aria-label", row.title);
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.src = config.url + "/storage/v1/object/public/listing-media/" + item.path;
+    detail.append(video);
   }
 }
 
@@ -158,6 +169,7 @@ async function removeListing(id) {
 }
 
 async function uploadMedia(listingId, file) {
+  const account = session;
   const objectPath = session.user.id + "/" + listingId + "/" + file.name;
   const reply = await fetch(config.url + "/storage/v1/object/listing-media/" + objectPath, {
     method: "POST",
@@ -165,13 +177,15 @@ async function uploadMedia(listingId, file) {
       apikey: config.anonKey,
       Authorization: "Bearer " + session.access_token,
       "Content-Type": file.type,
+      "x-upsert": "true",
     },
     body: file,
   });
   if (!reply.ok) throw new Error("The photo or video did not upload.");
-  await api("/rest/v1/listing_media", {
+  if (account !== session) throw new Error("Sign in again to finish this listing.");
+  await api("/rest/v1/listing_media?on_conflict=listing_id,path", {
     method: "POST",
-    headers: { ...headers(true), Prefer: "return=minimal" },
+    headers: { ...headers(true), Prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify({
       listing_id: listingId,
       owner: session.user.id,
@@ -182,34 +196,52 @@ async function uploadMedia(listingId, file) {
   });
 }
 
-async function getOrCreateDraft(data) {
-  const submissionId = operationId();
-  const saved = window.sessionStorage.getItem(DRAFT_KEY);
+function listingFields(data) {
+  return {
+    title: String(data.get("title") || "").trim(),
+    place: String(data.get("place") || "").trim(),
+    body: String(data.get("body") || "").trim(),
+  };
+}
+
+async function getOrCreateDraft(data, scope) {
+  const submissionId = operationId(OP_KEY + scope);
+  const saved = window.sessionStorage.getItem(DRAFT_KEY + scope);
   if (saved) return { id: saved, submissionId };
-  const created = await api("/rest/v1/listings", {
+  const created = await api("/rest/v1/listings?on_conflict=owner,submission_id", {
     method: "POST",
-    headers: { ...headers(true), Prefer: "return=representation" },
+    headers: { ...headers(true), Prefer: "resolution=merge-duplicates,return=representation" },
     body: JSON.stringify({
       owner: session.user.id,
-      title: String(data.get("title") || "").trim(),
-      place: String(data.get("place") || "").trim(),
-      body: String(data.get("body") || "").trim(),
+      ...listingFields(data),
       published: false,
       submission_id: submissionId,
     }),
   });
   const listing = Array.isArray(created) ? created[0] : created;
   if (!listing || !listing.id) throw new Error("The listing draft was not saved.");
-  window.sessionStorage.setItem(DRAFT_KEY, listing.id);
+  window.sessionStorage.setItem(DRAFT_KEY + scope, listing.id);
   return { id: listing.id, submissionId };
 }
 
 function bind(selector, handler) {
   const form = document.querySelector(selector);
   if (!(form instanceof HTMLFormElement)) return;
-  form.addEventListener("submit", (event) => {
+  let saving = false;
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    handler(new FormData(form)).catch((error) => say(error instanceof Error ? error.message : "That step failed."));
+    if (saving) return;
+    saving = selector === "[data-listing]";
+    const button = saving ? form.querySelector("button") : null;
+    if (button) button.disabled = true;
+    try {
+      await handler(new FormData(form));
+    } catch (error) {
+      say(error instanceof Error ? error.message : "That step failed.");
+    } finally {
+      saving = false;
+      if (button) button.disabled = false;
+    }
   });
 }
 
@@ -259,15 +291,19 @@ if (!config.live || !config.url || !config.anonKey) {
       const problem = allowedFile(file);
       if (problem !== "") throw new Error(problem);
     }
-    const draft = await getOrCreateDraft(data);
+    const account = session;
+    const scope = ":" + config.url + ":" + account.user.id;
+    const draft = await getOrCreateDraft(data, scope);
+    if (account !== session) throw new Error("Sign in again to finish this listing.");
     if (file instanceof File && file.size > 0) await uploadMedia(draft.id, file);
+    if (account !== session) throw new Error("Sign in again to finish this listing.");
     await api("/rest/v1/listings?id=eq." + encodeURIComponent(draft.id), {
       method: "PATCH",
       headers: { ...headers(true), Prefer: "return=minimal" },
-      body: JSON.stringify({ published: true }),
+      body: JSON.stringify({ ...listingFields(data), published: true }),
     });
-    window.sessionStorage.removeItem(OP_KEY);
-    window.sessionStorage.removeItem(DRAFT_KEY);
+    window.sessionStorage.removeItem(OP_KEY + scope);
+    window.sessionStorage.removeItem(DRAFT_KEY + scope);
     say("Listing saved.");
     await browse("");
   });

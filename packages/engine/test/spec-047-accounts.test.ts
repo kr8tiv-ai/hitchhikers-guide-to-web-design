@@ -8,7 +8,7 @@ import { FakeAccountsBackend, NOT_LIVE_LINE } from "../src/accounts/backend.ts";
 import { writeBackendConnection } from "../src/accounts/connect.ts";
 import { checkListingUpload, VIDEO_MAX_BYTES } from "../src/accounts/limits.ts";
 import { checkAccountsPublish } from "../src/accounts/publish-check.ts";
-import { ownerMayEdit } from "../src/accounts/schema.ts";
+import { LISTINGS_SCHEMA_SQL, ownerMayEdit } from "../src/accounts/schema.ts";
 import { writeAccountsSite } from "../src/accounts/site.ts";
 import { decideStack } from "../src/spec/stack-from-brief.ts";
 import { removeTempDir } from "./remove-temp.ts";
@@ -16,6 +16,17 @@ import { removeTempDir } from "./remove-temp.ts";
 const ANSWERS = [
   { id: "Q-10", value: "Listings, accounts for farmers and buyers, photos and videos on each listing." },
 ];
+
+test("the generated schema binds writes to the parent owner and keys retries per owner and path", () => {
+  const policy = LISTINGS_SCHEMA_SQL.split("create policy listing_media_owner_write on listing_media")[1]?.split(";")[0] ?? "";
+  const [before, after] = policy.split("with check");
+  for (const clause of [before, after]) {
+    assert.match(clause ?? "", /auth\.uid\(\) = owner/);
+    assert.match(clause ?? "", /listings\.id = listing_media\.listing_id and listings\.owner = auth\.uid\(\)/);
+  }
+  assert.match(LISTINGS_SCHEMA_SQL, /create unique index .* on listings \(owner, submission_id\)/);
+  assert.match(LISTINGS_SCHEMA_SQL, /create unique index .* on listing_media \(listing_id, path\)/);
+});
 
 test("fake backend covers sign-in, listing ownership, and upload limits", () => {
   const backend = new FakeAccountsBackend(true);
@@ -28,6 +39,7 @@ test("fake backend covers sign-in, listing ownership, and upload limits", () => 
   backend.signUp("luis@example.test", "two-secret");
   assert.throws(() => backend.editListing(listing.id, { title: "Taken" }), /own listing/);
   assert.throws(() => backend.removeListing(listing.id), /own listing/);
+  assert.throws(() => backend.addMedia(listing.id, { name: "crop.jpg", type: "image/jpeg", size: 40 }), /own listing/);
   backend.signOut();
   const open = backend.browse("Turrialba");
   assert.equal(open.length, 1);
