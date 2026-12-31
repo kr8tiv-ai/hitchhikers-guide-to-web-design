@@ -16,6 +16,7 @@
  */
 
 import path from "node:path";
+import { assertAccountsReady } from "@hitchhiker/engine";
 import { deployCloudflare } from "./cloudflare.ts";
 import { listDeployFiles } from "./cli-run.ts";
 import { deployHostinger, type HostingerClient } from "./hostinger.ts";
@@ -269,6 +270,7 @@ export async function deploy(host: DeployHost, dir: string, deps: DispatchDeps):
   const decision = await readSiteShape(dir);
   const maxPolls = deps.maxPolls ?? DEFAULT_MAX_POLLS;
   if (host === "preview") return runPreview(dir, decision, deps);
+  await assertAccountsReady(dir);
   if (host === "hostinger") {
     const client = deps.clients.hostinger;
     if (client === undefined) throw new Error(notConnected("hostinger"));

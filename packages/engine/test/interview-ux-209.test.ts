@@ -127,26 +127,28 @@ test("interview calls plan grok-4.7-build-fast and do not pass a leading-dash pr
       const argv = buildGrokArgv({ task, input: prompt, effort: "medium" }, cfg, FLAGS);
       const modelAt = argv.indexOf("-m");
       assert.equal(argv[modelAt + 1], "grok-4.7-build-fast", task);
-      assert.equal(argv.includes("--tools"), false, task);
+      assert.equal(argv[argv.indexOf("--tools") + 1], "read_file", task);
+      assert.equal(argv[argv.indexOf("--disallowed-tools") + 1], "read_file,search_tool,use_tool", task);
+      assert.equal(argv[argv.indexOf("--max-turns") + 1], "3", task);
       assert.equal(argv.includes("-p"), false, task);
       assert.ok(argv.includes("--prompt-file") || argv.some((arg) => arg.startsWith("-p=")), task);
       const effortAt = argv.indexOf("--effort");
       assert.ok(effortAt >= 0, task);
-      assert.ok(["medium", "high", "xhigh"].includes(argv[effortAt + 1] ?? ""), task);
+      assert.equal(argv[effortAt + 1], "medium", task);
     }
   }
   const fresh = buildGrokArgv({ task: "pushback-judge", input: prompt }, defaultConfig(), FLAGS);
-  assert.equal(fresh[fresh.indexOf("--effort") + 1], "xhigh");
+  assert.equal(fresh[fresh.indexOf("--effort") + 1], "medium");
   const high = parseConfig({ ai: { model: "grok-4.7", effort: { default: "high" } } });
   const saved = buildGrokArgv({ task: "suggest", input: prompt, effort: "medium" }, high, FLAGS);
-  assert.equal(saved[saved.indexOf("--effort") + 1], "high");
+  assert.equal(saved[saved.indexOf("--effort") + 1], "medium");
   assert.equal(saved[saved.indexOf("-m") + 1], "grok-4.7-build-fast");
   for (const level of ["medium", "high", "xhigh"] as const) {
     const chosen = parseConfig({ ai: { effort: { default: level, picked: "yes" } } });
     for (const task of tasks) {
       const asked = level === "medium" ? "xhigh" : "medium";
       const argv = buildGrokArgv({ task, input: prompt, effort: asked }, chosen, FLAGS);
-      assert.equal(argv[argv.indexOf("--effort") + 1], level, `${task} stays ${level}`);
+      assert.equal(argv[argv.indexOf("--effort") + 1], "medium", `${task} stays medium`);
       assert.equal(argv[argv.indexOf("-m") + 1], "grok-4.7-build-fast", task);
     }
   }

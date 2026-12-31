@@ -18,7 +18,6 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  background: var(--color-surface);
 }
 
 .hh-top,
@@ -303,16 +302,25 @@ body {
   letter-spacing: -0.02em;
 }
 
-.hh-turn--you {
+.hh-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hh-turn--you,
+.hh-turn--note {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  max-width: 860px;
-  margin: 0 auto 12px;
+  max-width: min(78%, 600px);
+  margin: 0 0 0 auto;
 }
 
-.hh-turn--you [data-answer-text] {
+.hh-turn--you [data-answer-text],
+.hh-turn--note [data-answer-text] {
   background: #ececea;
   border-radius: 20px 20px 6px 20px;
   padding: 12px 18px;
@@ -322,9 +330,9 @@ body {
   font-style: normal;
 }
 
-.hh-log .hh-turn:not(.hh-turn--you) {
-  max-width: 860px;
-  margin: 0 auto 12px;
+.hh-log .hh-turn:not(.hh-turn--you):not(.hh-turn--note) {
+  max-width: min(78%, 720px);
+  margin: 0 auto 0 0;
   display: flex;
   gap: 12px;
   align-items: flex-start;
@@ -332,7 +340,7 @@ body {
   line-height: 1.5;
 }
 
-.hh-log .hh-turn:not(.hh-turn--you)::before {
+.hh-log .hh-turn:not(.hh-turn--you):not(.hh-turn--note)::before {
   content: "H";
   flex: none;
   width: 34px;
@@ -474,7 +482,7 @@ body {
 }
 .hh-summary-row__value { flex: 1; font-size: 16px; line-height: 1.45; }
 .hh-summary-row__edit {
-  color: #1d7a43;
+  color: var(--color-success);
   font-weight: 600;
   font-size: 13.5px;
   background: none;
@@ -550,7 +558,6 @@ body {
 
 /* Override the old desk measure, spine, and padding so the chat fills the window. */
 [data-chat-shell] {
-  background: var(--color-surface);
   box-shadow: none;
 }
 
@@ -666,6 +673,41 @@ body {
   z-index: 2;
 }
 
+[data-chat-shell] .hh-qcard__drop,
+[data-chat-shell] .hh-qcard__title,
+[data-chat-shell] .hh-qcard__why {
+  position: relative;
+  z-index: 1;
+}
+
+[data-chat-shell] .hh-attach__live:empty {
+  display: none;
+}
+
+[data-chat-shell] .hh-summary-fold {
+  width: min(860px, 100%);
+  margin: 0 auto 16px;
+}
+
+[data-chat-shell] .hh-summary-fold > summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+
+[data-chat-shell] .hh-qcard__assumed {
+  margin: 0 0 12px auto;
+  max-width: min(78%, 600px);
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 20px 20px 6px 20px;
+  background: #ececea;
+  color: #111418;
+}
+
 .hh-side__more {
   margin: 8px 4px 0;
 }
@@ -719,6 +761,14 @@ body {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+[data-chat-shell] .hh-qcard__reading {
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  writing-mode: horizontal-tb;
 }
 
 [data-chat-shell] .hh-btn--primary {
@@ -848,6 +898,11 @@ body {
   max-width: 860px;
   margin: 28px auto 40px;
   padding: 0;
+}
+
+[data-chat-shell] main.hh-read--board {
+  width: min(1120px, calc(100% - 32px));
+  max-width: 1120px;
 }
 
 [data-chat-shell] main.hh-read:not(.hh-chat) .hh-qcard {
@@ -1031,9 +1086,10 @@ body {
     z-index: 3;
   }
   #hh-card-ask,
+  [data-chat-shell] .hh-qcard__title,
   [data-chat-shell] .hh-log .hh-turn {
-    scroll-margin-top: 168px;
-    scroll-margin-bottom: 330px;
+    scroll-margin-top: 188px;
+    scroll-margin-bottom: 24px;
   }
   .hh-side { display: none; }
   .hh-ansbar {
@@ -1089,6 +1145,15 @@ body {
     border: 1px solid #e6e6e2;
     border-radius: 16px;
   }
+  [data-chat-shell] [data-region="question"] {
+    padding-bottom: 24px;
+  }
+  [data-chat-shell] .hh-qcard__title,
+  [data-chat-shell] .hh-qcard__why,
+  [data-chat-shell] .hh-qcard__drop {
+    position: relative;
+    z-index: 1;
+  }
   [data-chat-shell] .hh-qcard__input {
     min-height: 44px;
   }
@@ -1097,6 +1162,13 @@ body {
   }
   [data-chat-shell] .hh-interview {
     padding-bottom: 320px;
+  }
+  [data-chat-shell] .hh-qcard__drop,
+  [data-chat-shell] .hh-qcard__title,
+  [data-chat-shell] .hh-qcard__why,
+  [data-chat-shell] .hh-qcard__actions {
+    scroll-margin-bottom: 24px;
+    scroll-margin-top: 188px;
   }
   [data-chat-shell] .hh-steps {
     justify-content: flex-start;
@@ -1108,4 +1180,56 @@ body {
   [data-chat-shell] .hh-choice {
     scroll-margin-bottom: 280px;
   }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]),
+  :root:not([data-theme="light"]) body,
+  :root:not([data-theme="light"]) .hh-app,
+  :root:not([data-theme="light"]) .hh-top,
+  :root:not([data-theme="light"]) .hh-steps,
+  :root:not([data-theme="light"]) .hh-iconbtn,
+  :root:not([data-theme="light"]) .hh-settings-menu > summary,
+  :root:not([data-theme="light"]) .hh-settings-menu__panel,
+  :root:not([data-theme="light"]) .hh-ansbar,
+  :root:not([data-theme="light"]) [data-chat-shell] [data-answers-root],
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-qcard__composer,
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-qcard__composer[data-chat-composer] {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    border-color: var(--color-line);
+  }
+  :root:not([data-theme="light"]) .hh-kicker,
+  :root:not([data-theme="light"]) #brand-title {
+    color: var(--color-accent);
+  }
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-restart-quiet,
+  :root:not([data-theme="light"]) [data-chat-shell] .hh-project-fold > summary {
+    color: var(--color-muted);
+  }
+}
+
+:root[data-theme="dark"],
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] .hh-app,
+:root[data-theme="dark"] .hh-top,
+:root[data-theme="dark"] .hh-steps,
+:root[data-theme="dark"] .hh-iconbtn,
+:root[data-theme="dark"] .hh-settings-menu > summary,
+:root[data-theme="dark"] .hh-settings-menu__panel,
+:root[data-theme="dark"] .hh-ansbar,
+:root[data-theme="dark"] [data-chat-shell] [data-answers-root],
+:root[data-theme="dark"] [data-chat-shell] .hh-qcard__composer,
+:root[data-theme="dark"] [data-chat-shell] .hh-qcard__composer[data-chat-composer] {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-color: var(--color-line);
+}
+:root[data-theme="dark"] .hh-kicker,
+:root[data-theme="dark"] #brand-title {
+  color: var(--color-accent);
+}
+:root[data-theme="dark"] [data-chat-shell] .hh-restart-quiet,
+:root[data-theme="dark"] [data-chat-shell] .hh-project-fold > summary {
+  color: var(--color-muted);
 }

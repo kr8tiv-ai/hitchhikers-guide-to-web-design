@@ -12,7 +12,7 @@ import { briefAsksForWebglHero, phonePerformanceBudget } from "./spec/phone-budg
 
 export interface AnswerRecord {
   id: string;
-  status: "ANSWERED" | "SUGGESTED" | "SKIPPED" | "SOFT" | "IMPORTED";
+  status: "ANSWERED" | "SUGGESTED" | "SKIPPED" | "SOFT" | "IMPORTED" | "NOT_APPLICABLE";
   value: string;
 }
 
@@ -37,7 +37,7 @@ const BRIEF_SECTIONS: ReadonlyArray<{ heading: string; id: string }> = [
   { heading: "Hosting", id: "DP-9.2" },
 ];
 
-const STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED"] as const;
+const STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED", "NOT_APPLICABLE"] as const;
 
 type AnswerStatus = (typeof STATUSES)[number];
 
@@ -93,9 +93,12 @@ function coverageLine(answers: readonly AnswerRecord[]): string {
     SKIPPED: 0,
     SOFT: 0,
     IMPORTED: 0,
+    NOT_APPLICABLE: 0,
   };
   for (const answer of answers) {
-    if (isStatus(answer.status)) counts[answer.status] += 1;
+    if (!isStatus(answer.status)) continue;
+    if (answer.status === "NOT_APPLICABLE") counts.SKIPPED += 1;
+    else counts[answer.status] += 1;
   }
   return `Coverage: ${counts.ANSWERED} answered, ${counts.SUGGESTED} suggested, ${counts.SKIPPED} skipped, ${counts.SOFT} soft, ${counts.IMPORTED} imported.`;
 }

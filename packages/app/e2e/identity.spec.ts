@@ -137,15 +137,15 @@ test.describe("desk identity", () => {
   test("theme-color and the favicon follow the color scheme", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    expect(await activeTheme(page)).toBe("#1d7a43");
+    expect(await activeTheme(page)).toBe("#111418");
     await page.goto(new URL("/favicon.svg", url).href, { waitUntil: "domcontentloaded" });
-    expect(await paperFill(page)).toBe("rgb(246, 246, 244)");
+    expect(await paperFill(page)).toBe("rgb(255, 255, 255)");
 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    expect(await activeTheme(page)).toBe("#7dcea0");
+    expect(await activeTheme(page)).toBe("#d5d8dc");
     await page.goto(new URL("/favicon.svg", url).href, { waitUntil: "domcontentloaded" });
-    expect(await paperFill(page)).toBe("rgb(23, 25, 28)");
+    expect(await paperFill(page)).toBe("rgb(255, 255, 255)");
   });
 
   test("desk and dashboard keep the chat header and the question on screen", async ({ browser }) => {

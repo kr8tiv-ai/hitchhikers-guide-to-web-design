@@ -334,7 +334,7 @@ test("the desk page shows one ask, Deep, the open count, and a full mast", async
     // The card shows the ask once. The clipped live region repeats it for assistive tech.
     assert.equal(occurrences(region(html, "question"), ask), 1);
     assert.equal(occurrences(region(html, "transcript"), ask), 0);
-    assert.match(html, /Answers land here after you send one\./);
+    assert.equal(html.includes("Answers land here after you send one."), false);
     const phase = escapeHtml("Don't Panic");
     assert.match(html, new RegExp(`data-card-kicker>Q-01 · 1 of ${questions.length} · ${phase}<`));
     assert.match(html, new RegExp(`data-open-required>${open} required still open<`));
@@ -405,7 +405,8 @@ test("skip marks the assumption on the next card and shrinks the mast", async ()
     const ask = "In one or two sentences, what is it, and who is it for?";
     const previous = "What should we call this project or brand?";
     assert.equal(occurrences(region(html, "question"), ask), 1);
-    assert.equal(occurrences(region(html, "transcript"), ask), 0);
+    assert.equal(html.includes("The Guide is quiet for a moment"), false);
+    assert.equal(occurrences(region(html, "transcript"), ask) >= 1, true);
     assert.equal(occurrences(region(html, "transcript"), previous), 1);
     assert.match(html, /data-assumed="skipped">Assumed: Name not given yet\.</);
     const phase = escapeHtml("Don't Panic");

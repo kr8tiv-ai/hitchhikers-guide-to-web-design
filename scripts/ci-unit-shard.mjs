@@ -18,7 +18,9 @@ const PACKAGES = [
   { dir: "packages/crawler", roots: ["test"] },
   { dir: "packages/deploy", roots: ["test"] },
   { dir: "packages/design-system", roots: ["test"] },
-  { dir: "packages/engine", roots: ["test"] },
+  // Measure the process watchdog and HTML scan deadlines without concurrent
+  // site builds competing for the same runner's CPU and disk.
+  { dir: "packages/engine", roots: ["test"], serialNames: new Set(["desk-run11-243s.test.ts", "desk-run11-244j.test.ts"]) },
   { dir: "packages/grok-plugin", roots: ["test"] },
   { dir: "packages/knowledge", roots: ["test"] },
   { dir: "packages/orchestrator", roots: ["test"] },
@@ -67,7 +69,7 @@ function allEntries() {
   for (const pkg of PACKAGES) {
     const files = collectPackageFiles(pkg);
     for (const abs of files.parallel) {
-      entries.push({ pkg, abs, serial: false });
+      entries.push({ pkg, abs, serial: pkg.serialNames?.has(path.basename(abs)) ?? false });
     }
     for (const abs of files.serial) {
       entries.push({ pkg, abs, serial: true });

@@ -1,8 +1,11 @@
-<!-- Accent #1d7a43 matches --color-accent-light. Surface #f6f6f4 matches --color-surface-light. Ink #17191c matches --color-ink-light. -->
+<!-- Black mark on gallery white. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" fill="#f6f6f4"/>
-  <rect width="4" height="32" fill="#1d7a43"/>
-  <rect x="10" y="9" width="16" height="3" fill="#1d7a43"/>
-  <rect x="10" y="16" width="11" height="2" fill="#17191c"/>
-  <rect x="10" y="21" width="8" height="2" fill="#17191c"/>
+  <style>
+    .paper { fill: #ffffff; }
+    .ink { fill: #111418; }
+  </style>
+  <rect class="paper" width="32" height="32"/>
+  <rect class="ink" x="8" y="7" width="4" height="18"/>
+  <rect class="ink" x="20" y="7" width="4" height="18"/>
+  <rect class="ink" x="8" y="14" width="16" height="4"/>
 </svg>

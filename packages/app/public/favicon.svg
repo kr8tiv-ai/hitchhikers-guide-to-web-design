@@ -1,22 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">
-  <title>Guide desk mark</title>
-  <desc>An open book on a desk edge. The colours follow the system theme.</desc>
+<!-- Black mark on gallery white. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <style>
-    .paper { fill: #f6f6f4; }
-    .ink { fill: #17191c; }
-    .rust { fill: #1d7a43; }
-    @media (prefers-color-scheme: dark) {
-      .paper { fill: #17191c; }
-      .ink { fill: #f6f6f4; }
-      .rust { fill: #7dcea0; }
-    }
+    .paper { fill: #ffffff; }
+    .ink { fill: #111418; }
   </style>
-  <rect class="paper" width="64" height="64"/>
-  <rect class="ink" x="12" y="8" width="16" height="28"/>
-  <rect class="ink" x="32" y="8" width="16" height="28"/>
-  <rect class="paper" x="16" y="12" width="8" height="20"/>
-  <rect class="paper" x="36" y="12" width="8" height="20"/>
-  <rect class="rust" x="36" y="12" width="8" height="8"/>
-  <rect class="rust" x="8" y="40" width="48" height="4"/>
-  <rect class="ink" x="8" y="44" width="48" height="8"/>
+  <rect class="paper" width="32" height="32"/>
+  <rect class="ink" x="8" y="7" width="4" height="18"/>
+  <rect class="ink" x="20" y="7" width="4" height="18"/>
+  <rect class="ink" x="8" y="14" width="16" height="4"/>
 </svg>

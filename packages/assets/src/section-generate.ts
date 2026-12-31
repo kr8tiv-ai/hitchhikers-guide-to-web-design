@@ -20,6 +20,7 @@ import {
   createImagineClient,
   fetchBytes,
   projectImageDataUri,
+  projectVideoRequest,
   type EditRequest,
   type GeneratedImage,
   type ImagineClient,
@@ -220,31 +221,32 @@ export function grokCliProvider(projectDir: string, run: SpawnLike, env: NodeJS.
       return { images: [{ b64: Buffer.from(bytes).toString("base64") }] };
     },
     async startVideo(req) {
-      if (req.image !== undefined && req.referenceImages !== undefined) {
-        throw new Error("A video cannot take a first-frame image and reference images together.");
-      }
-      if (req.lastFrame !== undefined) {
-        throw new Error("Grok CLI cannot pin a last frame. The approved still stays.");
-      }
       if (req.model === "grok-imagine-video-1.5-lite" && req.referenceImages !== undefined) {
         throw new Error("Grok CLI Lite cannot take reference images. The approved still stays.");
       }
       const dest = destFor(".mp4");
       const audio = req.generateAudio === true ? "true" : "false";
+      const seconds = req.seconds === 10 ? 10 : 6;
+      const refs = [
+        ...(req.referenceImages ?? []),
+        ...(req.image === undefined ? [] : [req.image]),
+        ...(req.lastFrame === undefined ? [] : [req.lastFrame]),
+      ].map((source) => absoluteReference(projectDir, source));
+      const unique = [...new Set(refs)];
+      const tool = unique.length >= 2 ? "reference_to_video" : "image_to_video";
       const lines = [
-        "Use features.video_gen on the existing Grok login and save the video to the path below.",
+        `Use ${tool} on the existing Grok login and save the video to the path below.`,
         "No API key is attached.",
         `generate_audio: ${audio}`,
         `Model: ${req.model}`,
-        `Seconds: ${req.seconds}`,
+        `Seconds: ${seconds}`,
         `Resolution: ${req.resolution}`,
       ];
-      if (req.image !== undefined) {
-        lines.push(`Use this first-frame image: ${absoluteReference(projectDir, req.image)}`);
+      if (tool === "image_to_video" && unique[0] !== undefined) {
+        lines.push(`Use this first-frame image: ${unique[0]}`);
       }
-      if (req.referenceImages !== undefined && req.referenceImages.length > 0) {
-        const refs = req.referenceImages.map((source) => absoluteReference(projectDir, source));
-        lines.push(`Use these reference images as video inputs: ${refs.join(", ")}`);
+      if (tool === "reference_to_video") {
+        lines.push(`Use these reference images as video inputs: ${unique.join(", ")}`);
       }
       lines.push(`Save the video bytes to ${dest}`, "Prompt:", req.prompt);
       await runCli(projectDir, run, safeEnv, dest, lines, "video");
@@ -272,16 +274,40 @@ export function browserHandsBackProvider(projectDir = "", driver?: ImaginePageDr
   return browserImagineProvider(projectDir, driver);
 }
 
+// Chromium's persistent profile belongs to a project, even when callers
+// resolve a fresh provider for each photograph. Queue stills and clips together.
+const browserProfiles = new Map<string, { tail: Promise<void>; nextAt: number }>();
+
+async function withBrowserProfile<T>(projectDir: string, work: () => Promise<T>): Promise<T> {
+  const key = path.resolve(projectDir);
+  const profile = browserProfiles.get(key) ?? { tail: Promise.resolve(), nextAt: 0 };
+  browserProfiles.set(key, profile);
+  const result = profile.tail.then(async () => {
+    const wait = profile.nextAt - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    profile.nextAt = Date.now() + 3000;
+    return work();
+  });
+  // A failed task still releases the profile for later requests.
+  const tail = result.then(() => undefined, () => undefined);
+  profile.tail = tail;
+  try {
+    return await result;
+  } finally {
+    if (profile.tail === tail) {
+      const forget = (): void => {
+        if (profile.tail === tail) browserProfiles.delete(key);
+      };
+      const remaining = profile.nextAt - Date.now();
+      if (remaining > 0) setTimeout(forget, remaining).unref();
+      else forget();
+    }
+  }
+}
+
 export function browserImagineProvider(projectDir: string, driver: ImaginePageDriver): MediaProvider {
-  let lastAt = 0;
-  const pace = async (): Promise<void> => {
-    const wait = 3000 - (Date.now() - lastAt);
-    if (lastAt !== 0 && wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    lastAt = Date.now();
-  };
   return {
-    async generateImage(req) {
-      await pace();
+    generateImage: (req) => withBrowserProfile(projectDir, async () => {
       if (driver.openImagine !== undefined) await driver.openImagine(projectDir);
       const result = await driver.submitStill(req.prompt);
       if ("handsBack" in result) throw new ImagineHandsBack(result.handsBack);
@@ -289,9 +315,8 @@ export function browserImagineProvider(projectDir: string, driver: ImaginePageDr
       await mkdir(path.dirname(dest), { recursive: true });
       await writeFile(dest, result.bytes);
       return [{ b64: Buffer.from(result.bytes).toString("base64") }];
-    },
-    async startVideo(req) {
-      await pace();
+    }),
+    startVideo: (req) => withBrowserProfile(projectDir, async () => {
       if (driver.submitVideo === undefined) throw new ImagineHandsBack("Video is not available in this browser session.");
       const result = await driver.submitVideo(req.prompt);
       if ("handsBack" in result) throw new ImagineHandsBack(result.handsBack);
@@ -299,7 +324,7 @@ export function browserImagineProvider(projectDir: string, driver: ImaginePageDr
       await mkdir(path.dirname(dest), { recursive: true });
       await writeFile(dest, result.bytes);
       return { id: dest };
-    },
+    }),
     async pollVideo(id) {
       return { bytes: await readFile(id) };
     },
@@ -343,22 +368,8 @@ export function apiMediaProvider(deps: {
       return { images };
     },
     async startVideo(req) {
-      return paidMedia(deps.projectDir, bill, quoteVideoRequest(req), () =>
-        client.startVideo(
-          {
-            model: req.model,
-            prompt: req.prompt,
-            seconds: req.seconds,
-            resolution: req.resolution,
-            ...(req.aspect === undefined ? {} : { aspect: req.aspect }),
-            ...(req.image === undefined ? {} : { image: req.image }),
-            ...(req.lastFrame === undefined ? {} : { lastFrame: req.lastFrame }),
-            ...(req.referenceImages === undefined ? {} : { referenceImages: req.referenceImages }),
-            ...(req.generateAudio === undefined ? {} : { generateAudio: req.generateAudio }),
-          },
-          http,
-        ),
-      );
+      const video = await projectVideoRequest(deps.projectDir, req);
+      return paidMedia(deps.projectDir, bill, quoteVideoRequest(req), () => client.startVideo(video, http));
     },
     async pollVideo(id) {
       return client.pollVideo(id, { ...http, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
@@ -684,7 +695,7 @@ async function runCli(
       "-m",
       BUILD_MODEL,
       "--effort",
-      BUILD_EFFORT,
+      kind === "image" ? "low" : BUILD_EFFORT,
       "--cwd",
       projectDir,
     ],
@@ -696,12 +707,23 @@ async function runCli(
   if (result.timedOut) {
     throw new Error(`Grok CLI media generation timed out after ${timeoutMs}ms.${detail}`);
   }
+  const heard = `${result.stderr}\n${result.stdout}`;
+  if (privacyBlocksVideo(heard)) {
+    throw new Error(PRIVACY_VIDEO_MESSAGE);
+  }
   if (result.status !== 0) {
     throw new Error(`Grok CLI media generation exited with code ${String(result.status)}.${detail}`);
   }
   if (!existsSync(dest) || statSync(dest).size === 0) {
     throw new Error(`Grok CLI media generation wrote no output file.${detail}`);
   }
+}
+
+export const PRIVACY_VIDEO_MESSAGE =
+  "Video is unavailable while Grok privacy mode or zero data retention is on. Turn off privacy mode in Grok, or set up the storage bucket Grok describes.";
+
+function privacyBlocksVideo(text: string): boolean {
+  return /zero data retention|\/privacy|privacy mode/i.test(text) && /video|unavailable|retention/i.test(text);
 }
 
 function cliFailureDetail(stderr: string): string {

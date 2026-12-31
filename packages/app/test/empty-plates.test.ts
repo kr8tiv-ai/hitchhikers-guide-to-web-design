@@ -63,20 +63,22 @@ function isLocked(tag: string): boolean {
   return /\sdisabled(?:\s|>)/.test(tag) && /aria-disabled="true"/.test(tag);
 }
 
-test("each empty plate has one primary action and the brand plate keeps its question link", async () => {
+test("each empty plate has one primary action and the brand plate uses plain copy", async () => {
   await withDesk(async (handle) => {
     const brand = await (await fetch(new URL("/brand", handle.url))).text();
     const approve = await (await fetch(new URL("/approve", handle.url))).text();
     const drive = await (await fetch(new URL("/hh-dashboard", handle.url))).text();
 
-    assert.deepEqual(primaryHrefs(brand), ["/?question=Q-01"]);
-    assert.match(brand, /<h1 class="hh-specimen__display">No kit on the desk<\/h1>/);
-    assert.match(brand, /Approve the brief to print the kit/);
+    assert.deepEqual(primaryHrefs(brand), ["/"]);
+    assert.match(brand, /<h1 class="hh-specimen__display">No brand kit yet<\/h1>/);
+    assert.match(brand, /Back to the chat/);
+    assert.equal(brand.includes("Open question"), false);
+    assert.equal(brand.includes("Q-01"), false);
     assert.equal(brand.includes("The kit is not printed yet"), false);
 
     assert.deepEqual(primaryHrefs(approve), ["/?question=Q-01"]);
     assert.match(approve, /Answer the open question/);
-    assert.match(approve, /Nothing is waiting for a yes/);
+    assert.match(approve, /Nothing needs your approval right now/);
     assert.equal(approve.includes(">Approve<"), false);
     assert.equal(approve.includes(">Redo<"), false);
 

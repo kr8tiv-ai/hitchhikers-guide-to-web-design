@@ -4,12 +4,14 @@
  */
 import { readReviewProtocol, readSiteBuildView, siteOutputReady } from "@hitchhiker/engine";
 import { escapeHtml } from "../card.ts";
+import { isGuidedSampleProject } from "../guided-sample.ts";
 
 export const PREVIEW_INSPECTOR_MARK = "data-hh-preview-inspector";
 export const PREVIEW_INSPECTOR_SRC = "/client/preview-inspector.js";
 
 export function renderLivePreviewPanel(projectDir: string): string {
   if (!siteOutputReady(projectDir)) return "";
+  const preview = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
   const view = readSiteBuildView(projectDir);
   const older = view.olderRevision
     ? `<p data-older-revision>${escapeHtml(view.previewLabel === "" ? "Showing an older revision until the new build finishes." : view.previewLabel)}</p>`
@@ -20,10 +22,10 @@ export function renderLivePreviewPanel(projectDir: string): string {
       ${older}
       <div class="hh-live-preview__toolbar" data-preview-toolbar>
         <button type="button" class="hh-btn hh-btn--secondary" data-preview-select aria-pressed="false">Select element</button>
-        <a class="hh-btn hh-btn--primary" href="/site-preview/" target="_blank" rel="noopener">Open live preview</a>
+        <a class="hh-btn hh-btn--primary" href="${preview}" target="_blank" rel="noopener">Open live preview</a>
       </div>
       <div class="hh-live-preview__stage">
-        <iframe class="hh-live-preview__frame" data-live-preview title="Live website preview" src="/site-preview/"></iframe>
+        <iframe class="hh-live-preview__frame" data-live-preview title="Live website preview" src="${preview}"></iframe>
         <aside class="hh-live-preview__panel" data-preview-edit-panel hidden>
           <p data-preview-edit-state>Select an element in the preview.</p>
           <p><strong data-preview-target-label></strong></p>

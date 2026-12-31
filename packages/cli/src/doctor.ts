@@ -7,6 +7,7 @@ import {
   installHints,
   loadConfig,
   managersOnPath,
+  chromiumBinaryRelatives,
   playwrightBrowsersCache,
   probePathTools as engineProbePathTools,
   saveConfig,
@@ -309,14 +310,7 @@ function isToolLine(warning: string): boolean {
   );
 }
 
-const CHROMIUM_FILES = [
-  "chrome-win64/chrome.exe",
-  "chrome-win/chrome.exe",
-  "chrome-linux64/chrome",
-  "chrome-linux/chrome",
-  "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
-  "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
-];
+const CHROMIUM_FILES = chromiumBinaryRelatives();
 
 const WEBKIT_FILES = [
   "Playwright.exe",

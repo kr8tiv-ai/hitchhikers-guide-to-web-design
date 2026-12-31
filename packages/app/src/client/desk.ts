@@ -386,7 +386,7 @@ function languageToggle(): string {
 }
 
 function logoDropZone(logoNote?: string, logo?: LogoSlotView | null): string {
-  const status = logoNote === undefined || logoNote === "" ? LOGO_HINT : logoNote;
+  const status = logoNote === undefined || logoNote === "" || logoNote === LOGO_HINT ? "" : logoNote;
   const choose = logo === undefined || logo === null ? "Choose logo" : "Replace";
   return `<div class="hh-qcard__drop hh-attach" data-logo-drop role="group" aria-labelledby="hh-logo-label" aria-describedby="hh-logo-status">
     <p class="hh-attach__label" id="hh-logo-label">Logo file</p>
@@ -628,6 +628,7 @@ export interface SessionView {
   summaryLines?: Array<{ id: string; label: string; value: string }>;
   interviewNext?: string;
   reviewNote?: string;
+  flowHtml?: string;
 }
 
 interface SavedFileView {
@@ -765,6 +766,7 @@ interface DeskParent {
 }
 
 interface DeskWindow {
+  confirm?(message: string): boolean;
   addEventListener(type: string, listener: (event?: DeskEvent) => void): void;
   removeEventListener(type: string, listener: (event?: DeskEvent) => void): void;
   /** Absent on harness windows that only stub storage. */
@@ -817,7 +819,11 @@ interface TurnInput {
   text?: string;
   assumed?: boolean;
   attachments?: AnswerAttachment[];
+  confirmOwnerReplace?: true;
+  baseRevision?: string;
 }
+
+type TurnResult = { ok: true; session: SessionView } | { ok: false; error: string; ownerReplaceRevision?: string };
 
 interface HeldChip {
   id: string;
@@ -884,6 +890,7 @@ export function parseSession(value: unknown): SessionView | null {
     summaryLines: parseSummaryLines(value.summaryLines),
     interviewNext: typeof value.interviewNext === "string" ? value.interviewNext : "",
     reviewNote: typeof value.reviewNote === "string" ? value.reviewNote : "",
+    flowHtml: typeof value.flowHtml === "string" ? value.flowHtml : "",
     ...(fontSamples === undefined ? {} : { fontSamples }),
   };
 }
@@ -948,20 +955,28 @@ function parseLogoFile(value: unknown): SessionView["logoFile"] {
   return { originalName: value.originalName, safeName: value.safeName, bytes };
 }
 
+function turnFailure(payload: unknown, status: number): TurnResult {
+  const error = isRecord(payload) && typeof payload.error === "string" && payload.error.trim() !== "" ? payload.error : DRAFT_KEPT;
+  const revision = isRecord(payload) ? payload.ownerReplaceRevision : undefined;
+  if (status === 409 && typeof revision === "string" && revision.trim() !== "") {
+    return { ok: false, error, ownerReplaceRevision: revision };
+  }
+  return { ok: false, error };
+}
+
 export async function postTurn(
   action: "answer" | "suggest" | "skip",
   token: string,
   input: TurnInput,
   fetcher: typeof fetch = fetch,
-): Promise<{ ok: true; session: SessionView } | { ok: false; error: string }> {
-  const body: {
-    questionId: string;
-    text?: string;
-    assumed?: true;
-    attachments?: AnswerAttachment[];
-  } = { questionId: input.questionId };
+): Promise<TurnResult> {
+  const body: TurnInput = { questionId: input.questionId };
   if (input.text !== undefined) body.text = input.text;
   if (input.assumed === true) body.assumed = true;
+  if (action === "answer" && input.confirmOwnerReplace === true && input.baseRevision) {
+    body.confirmOwnerReplace = true;
+    body.baseRevision = input.baseRevision;
+  }
   if (input.attachments !== undefined && input.attachments.length > 0) body.attachments = input.attachments;
   let response: Response;
   try {
@@ -984,10 +999,7 @@ export async function postTurn(
   } catch {
     payload = null;
   }
-  if (!response.ok) {
-    const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : DRAFT_KEPT;
-    return { ok: false, error: message };
-  }
+  if (!response.ok) return turnFailure(payload, response.status);
   if (!isRecord(payload)) return { ok: false, error: DRAFT_KEPT };
   const direct = parseSession(payload.session);
   if (direct !== null) return { ok: true, session: direct };
@@ -1002,7 +1014,7 @@ const GUIDE_JOB_WAIT_MS = 20 * 60 * 1000;
 async function pollGuideJob(
   jobId: string,
   fetcher: typeof fetch,
-): Promise<{ ok: true; session: SessionView } | { ok: false; error: string }> {
+): Promise<TurnResult> {
   const deadline = Date.now() + GUIDE_JOB_WAIT_MS;
   while (Date.now() < deadline) {
     let response: Response;
@@ -1023,8 +1035,7 @@ async function pollGuideJob(
       continue;
     }
     if (payload.status === "failed" || (typeof payload.httpStatus === "number" && payload.httpStatus >= 400)) {
-      const message = typeof payload.error === "string" && payload.error.trim() !== "" ? payload.error : DRAFT_KEPT;
-      return { ok: false, error: message };
+      return turnFailure(payload, typeof payload.httpStatus === "number" ? payload.httpStatus : response.status);
     }
     const session = parseSession(payload.session);
     if (session === null) return { ok: false, error: DRAFT_KEPT };
@@ -1272,6 +1283,14 @@ export function mountDesk(env: DeskEnv): () => void {
       applyFontSample(fontSample);
       return;
     }
+    const videoChoice = readMarked(event.target, "data-video-choice");
+    if (videoChoice !== null) {
+      const upload = region()?.querySelector(".hh-upload");
+      const list = region()?.querySelector("[data-added-list]");
+      const show = videoChoice === "I will upload my own videos";
+      if (upload instanceof HTMLElement) upload.hidden = !show;
+      if (list instanceof HTMLElement) list.hidden = !show;
+    }
     const treeButton = readMarked(event.target, "data-tree-button");
     if (treeButton !== null) {
       event.preventDefault();
@@ -1515,6 +1534,12 @@ export function mountDesk(env: DeskEnv): () => void {
       const picked = filesFrom(target.files);
       if (typeof target.value === "string") target.value = "";
       if (picked.length > 0) void addIncomingFiles(picked);
+      return;
+    }
+    if (target.getAttribute("data-motion-upload") !== null) {
+      const file = firstFile(target.files);
+      if (file === null) return;
+      void uploadMotionFile(file, target);
       return;
     }
     if (target.getAttribute("data-logo-file") === null) return;
@@ -3849,6 +3874,31 @@ export function mountDesk(env: DeskEnv): () => void {
     return epoch === logoEpoch && view?.question?.id === questionId;
   }
 
+  async function uploadMotionFile(file: File, input: DeskElement): Promise<void> {
+    const question = view?.question ?? null;
+    if (question === null || question.id !== "Q-22" || token === null) return;
+    const body = new FormData();
+    body.append("file", file, file.name);
+    try {
+      const response = await env.fetch("/api/attach/Q-22", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "x-hh-csrf": token, "x-hh-project": readProjectSession(env.document) },
+        body,
+      });
+      const payload = (await response.json()) as { files?: Array<{ ok?: boolean; originalName?: string }> };
+      const saved = (payload.files ?? []).find((row) => row.ok === true);
+      const list = region()?.querySelector("[data-added-list]");
+      if (response.ok && saved !== undefined && list !== null && list !== undefined && typeof list.insertAdjacentHTML === "function") {
+        const name = saved.originalName && saved.originalName !== "" ? saved.originalName : file.name;
+        list.insertAdjacentHTML("beforeend", `<li><span>${escapeHtml(name)}</span> <strong>Added</strong></li>`);
+      }
+    } catch {
+      // The interview answer still records the video choice.
+    }
+    if (typeof input.value === "string") input.value = "";
+  }
+
   async function uploadLogo(file: File): Promise<void> {
     const question = view?.question ?? null;
     if (question === null || !isLogoQuestion(question) || token === null) return;
@@ -4616,6 +4666,7 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(view.lead !== "" ? { lead: view.lead } : {}),
         ...(view.help !== "" ? { help: view.help } : {}),
         ...(!builtSite &&
+        (view.flowHtml === undefined || view.flowHtml === "") &&
         (view.briefStatus === "idle" ||
           view.briefStatus === "drafting" ||
           view.briefStatus === "pending" ||
@@ -4626,7 +4677,11 @@ export function mountDesk(env: DeskEnv): () => void {
         ...(view.fontSamples !== undefined ? { fontSamples: view.fontSamples } : {}),
         ...(view.summary !== undefined && view.summary !== "" ? { summary: view.summary } : {}),
         ...(view.summaryLines !== undefined && view.summaryLines.length > 0 ? { summaryLines: view.summaryLines } : {}),
-        ...(!builtSite && view.interviewNext !== undefined && view.interviewNext !== "" ? { nextAction: view.interviewNext } : {}),
+        ...(!builtSite && view.flowHtml !== undefined && view.flowHtml !== ""
+          ? {}
+          : !builtSite && view.interviewNext !== undefined && view.interviewNext !== ""
+            ? { nextAction: view.interviewNext }
+            : {}),
         ...(view.reviewNote !== undefined && view.reviewNote !== "" ? { reviewNote: view.reviewNote } : {}),
       };
       const engine = activeEngine();
@@ -4641,14 +4696,25 @@ export function mountDesk(env: DeskEnv): () => void {
       const saved =
         logoSaved !== null && view.question?.id === logoSaved.id ? logoSaved.text : fromSlot;
       const logo = slot === null || logoBlob === null ? slot : { ...slot, previewUrl: logoBlob };
-      const html = withInterviewExtras(card, view.question, saved, logo);
-      if (!refillSameCard(question, html)) question.innerHTML = html;
+      const flow = view.flowHtml === undefined || view.flowHtml === ""
+        ? ""
+        : view.flowHtml.replaceAll("{{csrf}}", token ?? "").replaceAll("{{from}}", "/");
+      const painted = withInterviewExtras(card, view.question, saved, logo);
+      const folded =
+        flow !== "" && painted.includes('data-done="true"') && !painted.includes("data-summary-fold")
+          ? `<details class="hh-summary-fold" data-summary-fold>\n    <summary>Project summary</summary>\n    ${painted}\n  </details>`
+          : painted;
+      const html = `${folded}${flow}`;
+      const parkedNotes = parkFlowNotes(question);
+      if (!keepFlowUpload(question, html) && !refillSameCard(question, html)) question.innerHTML = html;
+      restoreFlowNotes(question, parkedNotes);
     } else if (question !== null && error !== null) {
       question.innerHTML = publicCardError(error);
     }
     const map = env.document.querySelector('[data-region="map"]');
     if (map !== null && view !== null) replaceMap(map, view.mapHtml);
     const transcript = env.document.querySelector('[data-region="transcript"]');
+    const parkedEdits = parkEditFields();
     if (transcript !== null && view !== null) transcript.innerHTML = view.transcriptHtml;
     const status = env.document.querySelector('[data-region="status"]');
     if (status !== null && (view !== null || connection !== null)) {
@@ -4680,6 +4746,7 @@ export function mountDesk(env: DeskEnv): () => void {
     paintSaveStatus(view?.saveStatus ?? null);
     settleFontSamples();
     applyEdits();
+    restoreEditFields(parkedEdits);
     ensureMotion(env.document, view?.question?.id);
     syncGuideLive();
     alignDraftField();
@@ -5122,8 +5189,35 @@ export function mountDesk(env: DeskEnv): () => void {
     for (const id of editing) {
       const form = editNode(id, "data-edit-form");
       if (form === null) continue;
+      const opening = form.getAttribute("hidden") !== null;
       form.removeAttribute("hidden");
-      revealEdit(form);
+      if (opening) revealEdit(form);
+      else markTranscriptEditing(form);
+    }
+  }
+
+  function parkEditFields(): Map<string, string> {
+    const parked = new Map<string, string>();
+    for (const id of editing) {
+      const field = editNode(id, "data-edit-field");
+      if (field !== null && typeof field.value === "string") parked.set(id, field.value);
+    }
+    return parked;
+  }
+
+  function restoreEditFields(parked: Map<string, string>): void {
+    for (const [id, value] of parked) {
+      const field = editNode(id, "data-edit-field");
+      if (field !== null && typeof field.value === "string") field.value = value;
+    }
+  }
+
+  function markTranscriptEditing(form: DeskElement): void {
+    let node: DeskElement | null = form;
+    while (node !== null) {
+      if (node.tagName === "DETAILS") node.open = true;
+      if (node.getAttribute("data-region") === "transcript") node.setAttribute("data-editing", "true");
+      node = node.parentElement;
     }
   }
 
@@ -5141,7 +5235,17 @@ export function mountDesk(env: DeskEnv): () => void {
     error = null;
     notice = null;
     try {
-      const result = await postTurn("answer", token, { questionId: id, text }, env.fetch);
+      let result = await postTurn("answer", token, { questionId: id, text }, env.fetch);
+      if (!result.ok && result.ownerReplaceRevision !== undefined) {
+        if (!editing.has(id) || editNode(id, "data-edit-field")?.value !== text) return;
+        const replace = deskWindow?.confirm?.(
+          "Saving this answer will replace your direct edit in the Site Brief. Replace that edit? Cancel keeps your draft here.",
+        );
+        if (replace !== true) return;
+        result = await postTurn("answer", token, {
+          questionId: id, text, confirmOwnerReplace: true, baseRevision: result.ownerReplaceRevision,
+        }, env.fetch);
+      }
       if (!result.ok) {
         error = result.error;
         return;
@@ -5419,6 +5523,53 @@ function tourControl(start: DeskElement | null): boolean {
     node = node.parentElement;
   }
   return false;
+}
+
+interface ParkedFlowNote {
+  action: string;
+  value: string;
+  text: string;
+}
+
+/** Keep words the owner typed into a flow form when the desk repaints. */
+function parkFlowNotes(region: DeskElement): ParkedFlowNote[] {
+  const host = region as DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> };
+  const inputs = host.querySelectorAll?.('form input[name="note"]') ?? [];
+  const parked: ParkedFlowNote[] = [];
+  for (const input of Array.from(inputs)) {
+    const text = typeof input.value === "string" ? input.value : "";
+    if (text.trim() === "") continue;
+    const form = input.parentElement?.parentElement ?? input.parentElement;
+    const action = form?.querySelector('input[name="action"]')?.getAttribute("value") ?? "";
+    const value = form?.querySelector('input[name="value"]')?.getAttribute("value") ?? "";
+    parked.push({ action, value, text });
+  }
+  return parked;
+}
+
+function restoreFlowNotes(region: DeskElement, parked: readonly ParkedFlowNote[]): void {
+  if (parked.length === 0) return;
+  const host = region as DeskElement & { querySelectorAll?: (selector: string) => ArrayLike<DeskElement> };
+  const inputs = host.querySelectorAll?.('form input[name="note"]') ?? [];
+  for (const input of Array.from(inputs)) {
+    const form = input.parentElement?.parentElement ?? input.parentElement;
+    const action = form?.querySelector('input[name="action"]')?.getAttribute("value") ?? "";
+    const value = form?.querySelector('input[name="value"]')?.getAttribute("value") ?? "";
+    const match = parked.find((note) => note.action === action && note.value === value);
+    if (match !== undefined && typeof input.value === "string" && input.value.trim() === "") input.value = match.text;
+  }
+}
+
+/** Keep the native input attached while the file picker is open, too.
+ * During that interval files is still empty and a repaint loses the choice. */
+function keepFlowUpload(region: DeskElement, html: string): boolean {
+  if (!html.includes('id="hh-logo"')) return false;
+  const current = region.querySelector("#hh-logo");
+  if (current === null) return false;
+  const phase = current.getAttribute("data-phase");
+  if (phase === null || !html.includes(`data-phase="${phase}"`)) return false;
+  const input = current.querySelector('input[type="file"][name="logo"]');
+  return input !== null && (phase === "upload" || (input.files?.length ?? 0) > 0);
 }
 
 /** Keep the article node when the question id did not change. */
@@ -5855,4 +6006,10 @@ const detected = browserEnv();
 if (detected !== null) {
   mountDesk(detected);
   detected.document.querySelector("html")?.setAttribute("data-desk-ready", "");
+  // Running chat builds have their own progress poller and reload on completion.
+  if (detected.document.querySelector("[data-job]") !== null && detected.document.querySelector('[data-build="running"]') === null) {
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 1000);
+  }
 }

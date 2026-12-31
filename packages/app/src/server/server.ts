@@ -14,11 +14,13 @@ import {
   setPageRenderRunner,
   setReferenceCaptureRunner,
   setSectionStillRunner,
+  setOpeningFilmGenerator,
   type BuildSpawn,
 } from "@hitchhiker/engine";
 import { bindGuidedSampleBuild, isGuidedSampleProject } from "../guided-sample.ts";
 import { attachReferenceWork } from "./reference-capture-hook.ts";
 import { attachSectionStills } from "./section-stills-hook.ts";
+import { generateOpeningFilm } from "./opening-film.ts";
 import { openBrowser, type BrowserSpawn } from "./open-browser.ts";
 import type { DeskPreflight } from "./card.ts";
 import { createDeskApp, type GuideThink, type TurnHandler } from "./routes.ts";
@@ -114,6 +116,7 @@ export async function startServer(opts: StartServerOptions): Promise<ServerHandl
   };
   if (!holding) {
     bindRunner(projectDir);
+    setOpeningFilmGenerator(generateOpeningFilm);
     await holdInterruptedQueue(projectDir);
     void recoverSiteBuild(projectDir);
   }

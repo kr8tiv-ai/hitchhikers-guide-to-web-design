@@ -431,26 +431,23 @@ describe("desk identity", { concurrency: false }, () => {
       const size = pngSize(readFileSync(repoFile(rel)));
       assert.deepEqual(size, expected, rel);
     }
-    const cream = "243,235,221,255";
-    const ink = "28,22,18,255";
-    const rust = "142,47,26,255";
+    const paper = "255,255,255,255";
+    const ink = "17,20,24,255";
     assert.equal(
       sha256(path.join(publicDir, "social-card.png")),
       sha256(path.join(docsAssets, "social-card.png")),
       "public and docs social cards",
     );
     const socialCard = decodePng(readFileSync(path.join(publicDir, "social-card.png")));
-    assert.equal(pixelAt(socialCard, 0, 0), cream, "social card corner");
-    assert.equal(pixelAt(socialCard, 1199, 629), cream, "social card far corner");
-    assert.equal(countRgb(socialCard, 500, 360, 628, 368, rust), 128 * 8, "social card rust bar");
+    assert.equal(pixelAt(socialCard, 0, 0), paper, "social card corner");
+    assert.equal(pixelAt(socialCard, 1199, 629), paper, "social card far corner");
+    assert.equal(countRgb(socialCard, 500, 360, 628, 368, ink), 128 * 8, "social card ink bar");
     assert.equal(countRgb(socialCard, 490, 395, 1180, 445, ink), 4892, "social card Literata line");
     assert.equal(countRgb(socialCard, 500, 180, 1100, 340, ink), 19267, "social card wordmark");
-    assert.equal(countRgb(socialCard, 88, 135, 450, 500, ink), 29338, "social card book ink");
-    assert.equal(countRgb(socialCard, 88, 135, 450, 500, rust), 7606, "social card book rust");
+    assert.equal(countRgb(socialCard, 88, 135, 450, 500, ink), 21780, "social card mark ink");
     const lockupPng = decodePng(readFileSync(path.join(docsAssets, "logo-lockup.png")));
-    assert.equal(pixelAt(lockupPng, 0, 0), cream, "lockup corner");
-    assert.equal(countRgb(lockupPng, 24, 24, 152, 152, ink), 3840, "lockup mark ink");
-    assert.equal(countRgb(lockupPng, 24, 24, 152, 152, rust), 1024, "lockup mark rust");
+    assert.equal(pixelAt(lockupPng, 0, 0), paper, "lockup corner");
+    assert.equal(countRgb(lockupPng, 24, 24, 152, 152, ink), 2816, "lockup mark ink");
     assert.equal(countRgb(lockupPng, 180, 40, 860, 140, ink), 31261, "lockup wordmark");
     const lockupSvg = readFileSync(path.join(publicDir, "brand", "logo-lockup.svg"), "utf8");
     const lockupWidth = Number(/width="(\d+)"/.exec(lockupSvg)?.[1]);
@@ -496,10 +493,10 @@ describe("desk identity", { concurrency: false }, () => {
     }
 
     const pairs: ReadonlyArray<readonly [string, string, string, number]> = [
-      ["ink on cream", color.ink.light, color.surface.light, 4.5],
-      ["rust on cream", color.accent.light, color.surface.light, 4.5],
+      ["ink on gallery white", color.ink.light, color.surface.light, 4.5],
+      ["mark on gallery white", color.accent.light, color.surface.light, 4.5],
       ["dark ink on dark paper", color.ink.dark, color.surface.dark, 4.5],
-      ["brass on dark paper", color.accent.dark, color.surface.dark, 4.5],
+      ["light mark on dark paper", color.accent.dark, color.surface.dark, 4.5],
       ["theme on light page", THEME_LIGHT, color.surface.light, 3],
       ["theme on dark page", THEME_DARK, color.surface.dark, 3],
     ];

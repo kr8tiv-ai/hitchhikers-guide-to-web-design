@@ -142,13 +142,13 @@ function renderEmpty(): string {
   return [
     `<article class="hh-approval-card hh-approval-card--empty" style="${CARD_STYLE}">`,
     '<p class="hh-kicker">Babel Fish</p>',
-    '<p class="hh-dek">Nothing is waiting for a yes. When a line is drafted, it lands on this desk.</p>',
+    '<p class="hh-dek">Nothing needs your approval right now. When a line is drafted, it appears on this page.</p>',
     "</article>",
   ].join("");
 }
 
 function renderPickEmpty(): string {
-  return renderPickNote("Nothing is waiting for a yes. When a pick has a before shot and an after shot, it lands here.");
+  return renderPickNote("Nothing needs your approval right now. When a pick has a before shot and an after shot, it appears here.");
 }
 
 function renderPickNote(note: string): string {

@@ -23,12 +23,12 @@ const docsAssets = path.resolve(appRoot, "..", "..", "docs", "assets");
 const wordmarkPath = path.join(appRoot, "src", "design", "wordmark.svg");
 const fontPath = path.join(publicDir, "fonts", "Literata-opsz16-wght600.woff2");
 
-const PAPER = "#f3ebdd";
-const INK = "#1c1612";
-const RUST = "#8e2f1a";
-const PAPER_RGB: Rgb = { r: 0xf3, g: 0xeb, b: 0xdd };
-const INK_RGB: Rgb = { r: 0x1c, g: 0x16, b: 0x12 };
-const RUST_RGB: Rgb = { r: 0x8e, g: 0x2f, b: 0x1a };
+const PAPER = "#ffffff";
+const INK = "#111418";
+const RUST = "#111418";
+const PAPER_RGB: Rgb = { r: 0xff, g: 0xff, b: 0xff };
+const INK_RGB: Rgb = { r: 0x11, g: 0x14, b: 0x18 };
+const RUST_RGB: Rgb = { r: 0x11, g: 0x14, b: 0x18 };
 const SOCIAL_LINE = "The Hitchhiker's Guide to Web Design";
 
 const KEEP_CHUNK = new Set(["IHDR", "PLTE", "IDAT", "IEND", "sRGB", "gAMA", "cHRM", "pHYs", "tRNS", "bKGD"]);
@@ -146,7 +146,7 @@ function writeLockup(shapes: string, word: { transform: string; d: string }): {
   };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">
   <title>Don't Panic lockup</title>
-  <desc>The desk mark beside the Don't Panic wordmark, on editorial cream.</desc>
+  <desc>The black H mark beside the Don't Panic wordmark, on gallery white.</desc>
   <rect width="${width}" height="${height}" fill="${PAPER}"/>
   <g transform="translate(${placed.markX} ${placed.markY}) scale(${placed.markScale})">
       ${shapes}
@@ -203,7 +203,7 @@ function writeSocial(
   };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">
   <title>Don't Panic</title>
-  <desc>Social card. An open book on a cream desk, the Don't Panic wordmark, and the Guide name.</desc>
+  <desc>Social card. The black H mark, the Don't Panic wordmark, and the Guide name.</desc>
   <style>
     @font-face {
       font-family: Literata;
@@ -347,8 +347,8 @@ try {
   const apple = await square(180);
   const icon192 = await square(192);
   const icon512 = await square(512);
-  const mask192 = await shoot(page, maskFrame(markSvg, 192, RUST), 192, 192);
-  const mask512 = await shoot(page, maskFrame(markSvg, 512, RUST), 512, 512);
+  const mask192 = await shoot(page, maskFrame(markSvg, 192, PAPER), 192, 192);
+  const mask512 = await shoot(page, maskFrame(markSvg, 512, PAPER), 512, 512);
   const socialPaints: Paint[] = [
     ...scaledRects(shapes, social.markX, social.markY, social.markScale),
     { kind: "path", d: word.d, color: INK_RGB, map: wordmarkMap(social.wordX, social.wordY, social.wordScale, word.transform) },

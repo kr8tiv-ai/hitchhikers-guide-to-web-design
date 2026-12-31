@@ -819,7 +819,7 @@ test("approve cards give every item its own approve and reject", () => {
       "if (!html.includes('&lt;script&gt;')) throw new Error('script was not escaped');",
       "if (html.includes('<script')) throw new Error('raw script tag');",
       "if (!html.includes('Pending') || !html.includes('Approved') || !html.includes('Rejected')) throw new Error('status labels');",
-      "if (!empty.includes('Nothing is waiting for a yes. When a line is drafted, it lands on this desk.')) throw new Error('empty copy');",
+      "if (!empty.includes('Nothing needs your approval right now. When a line is drafted, it appears on this page.')) throw new Error('empty copy');",
       "if (html.includes('!') || empty.includes('!')) throw new Error('exclamation');",
       "const decisions = [];",
       "const notes = new Map([['tagline:plain-and-true:1', 'too loud']]);",

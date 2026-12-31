@@ -281,6 +281,7 @@ export function seedGuidedSampleWorkspace(target = guidedSampleDir()): string {
   );
   writeFileSync(path.join(dir, ".hitchhiker", "assets", "media.json"), `${JSON.stringify({ api: false, browser: false })}\n`, "utf8");
   writeFileSync(path.join(dir, ".hitchhiker", "project.json"), `${JSON.stringify({ name: "Mostly Towels" }, null, 2)}\n`, "utf8");
+  writeMostlyTowelsInterview(dir);
   const refs = path.join(dir, "reference", "refs");
   mkdirSync(refs, { recursive: true });
   for (let index = 0; index < 6; index += 1) {
@@ -1131,4 +1132,29 @@ function readdirSafe(dir: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** Halfway interview so the chat can restore Mostly Towels without a Grok login. */
+function writeMostlyTowelsInterview(dir: string): void {
+  const answers = [
+    ["Q-01", "Mostly Towels"],
+    ["Q-02", "A towel shop for hitchhikers who want to stay dry."],
+    ["Q-03", "A first site for this shop."],
+    ["Q-04", "I am starting from nothing"],
+    ["Q-04a", "No, use a wordmark for now"],
+    ["Q-05", "Hitchhikers and home cooks"],
+    ["Q-05a", "One shared path"],
+    ["Q-06", "Buy a towel"],
+    ["Q-07", "A visitor picks a towel and stays dry"],
+    ["Q-08", "A calm shop visit."],
+    ["Q-09", "Home, Shop, Visit"],
+    ["Q-10", "A catalog of towels. No accounts."],
+    ["Q-11", "No"],
+    ["Q-12", "English"],
+  ].map(([id, value]) => ({ id, status: "ANSWERED", value }));
+  writeFileSync(
+    path.join(dir, ".hitchhiker", "interview.json"),
+    `${JSON.stringify({ version: 1, answers, cursor: answers.length, pushedIds: [] }, null, 2)}\n`,
+    "utf8",
+  );
 }

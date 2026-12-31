@@ -108,7 +108,7 @@ test("a numbered review names its file and does not link the desk at it", () => 
 
 test("an empty queue keeps Pause and disables it", () => {
   const html = renderDashboard({ items: [] });
-  assert.match(html, /There is no build queue yet\. The plan appears here after a yes\./);
+  assert.match(html, /There is no build queue yet\. The plan appears here after you approve it\./);
   assert.equal(html.includes("No drive queued."), false);
   assert.equal(html.includes("Not xAI"), false);
   assert.equal(html.includes("xAI's agent dashboard"), false);

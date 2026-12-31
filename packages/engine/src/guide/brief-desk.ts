@@ -2,14 +2,14 @@
  * One path from a finished interview to the Site Brief and the build.
  * The desk and `hh brief` both call this. The model work stays inside briefLoop.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GrokMissingError } from "../ai/grok-cli.ts";
 import { BILLING_TOP_UP, isBillingFailure } from "../ai/grok-failure.ts";
 import type { think } from "../ai/think.ts";
 import { loadDecisions, syncAnswer } from "../context/index.ts";
 import { writeRevisitId } from "../interview.ts";
-import { interviewTreeFile } from "../packaged-dir.ts";
+import { interviewTreeFile, packagedPackage } from "../packaged-dir.ts";
 import { loadState, saveState, type GuideState } from "../state.ts";
 import { loadTree } from "../tree.ts";
 import {
@@ -20,6 +20,7 @@ import {
   deterministicBrief,
   isApproval,
   recordedField,
+  readSiteBrief,
   renderSiteBrief,
   type BriefStep,
 } from "./brief-loop.ts";
@@ -27,14 +28,22 @@ import { BRIEF_KEYS, BRIEF_OPTIONAL_KEYS, type BriefKey, type SiteBrief } from "
 import { loadFacts } from "./suggest.ts";
 import { dropInternalCopy, repoGuidanceLines } from "./guidance.ts";
 import { advanceDesignStages, designReadyForBuild } from "../spec/design-stages.ts";
+import { approveComp, compsWaiting } from "../spec/comps.ts";
 import { PlanCoverageError } from "../spec/plan-coverage.ts";
+import { markChatSiteBuild, syncChatFonts, writeChatDesignTokens } from "./chat-site-build.ts";
+import { writeDesignLock } from "../spec/design-lock.ts";
+import { readFlowBuildJob, writeApprovedBuildInputs, writeFlowBuildJob } from "./approved-build-inputs.ts";
+import { readSectionFlow } from "../spec/section-design-flow.ts";
+import { readDirectionDeal } from "../brand/directions.ts";
 import {
   assertSiteBuildReady,
   BuildRunnerMissingError,
   draftBriefPlan,
   launchSiteBuild,
   prepareSiteBuild,
+  readBuildRun,
   recordStackDecision,
+  retrySiteBuild,
   setSiteBuildFailureSink,
 } from "./site-build.ts";
 import type { GuideSession } from "./live-turn.ts";
@@ -176,11 +185,14 @@ function reconcileDraft(projectDir: string, draft: SiteBrief): SiteBrief {
     if (superseded.length === 0) continue;
     const live = recordedField(key, facts).text.trim();
     const field = next[key];
-    const stale = superseded.some((row) => {
-      const old = row.text.trim();
-      return old !== "" && field.includes(old) && (live === "" || !field.includes(live));
-    });
+    const sourceIds = recordedField(key, facts).sourceIds;
+    const stale = superseded.some((row) => sourceIds.includes(row.questionId) || ids.has(row.questionId));
     if (!stale || live === "") continue;
+    if (field === live) continue;
+    // A brief correction already replaced the old answer. Put the live answer back only
+    // while the draft still holds the superseded wording.
+    const holdsSuperseded = superseded.some((row) => row.text.trim() !== "" && field.includes(row.text.trim()));
+    if (!holdsSuperseded) continue;
     next[key] = live;
     changed = true;
   }
@@ -395,6 +407,9 @@ function buildHasStarted(projectDir: string, nextAction: string): boolean {
   const hitch = path.join(projectDir, ".hitchhiker");
   if (existsSync(path.join(hitch, "queue.json"))) return true;
   if (existsSync(path.join(hitch, "build-run.json"))) return true;
+  if (existsSync(path.join(hitch, "chat-site-build.json")) && nextAction.trim() === "The build is started.") {
+    return false;
+  }
   return nextAction.trim() === "The build is started.";
 }
 
@@ -512,7 +527,13 @@ async function runStartBuild(projectDir: string): Promise<BriefDeskView> {
   const current = readBriefDesk(projectDir);
   const { isBlueprintProject } = await import("../spec/build-revision.ts");
   const blueprint = isBlueprintProject(projectDir);
-  if (current.buildStarted && !blueprint) return current;
+  if (current.buildStarted && !blueprint) {
+    const run = readBuildRun(projectDir);
+    const chatStuck =
+      existsSync(path.join(projectDir, ".hitchhiker", "chat-site-build.json")) &&
+      (run === null || run.status === "failed" || run.status === "interrupted");
+    if (!chatStuck) return current;
+  }
   const file = readPending(projectDir);
   if (file.draft === null || file.planApproved !== true) {
     throw new Error("Approve the plan before the build.");
@@ -551,6 +572,190 @@ async function runStartBuild(projectDir: string): Promise<BriefDeskView> {
     fallback: file.fallback === true,
   });
   return readBriefDesk(projectDir);
+}
+
+/**
+ * Chat Build. Persist a brief from the interview when none is on the desk,
+ * approve the plan, then start the real site build.
+ */
+export function ensureChatBrief(projectDir: string): void {
+  const current = readBriefDesk(projectDir);
+  if (current.draft === null) {
+    const draft = deterministicBrief(loadFacts(projectDir), "en");
+    writePending(projectDir, {
+      status: "approved",
+      draft,
+      buildStarted: false,
+      planApproved: false,
+      error: "",
+      fallback: true,
+    });
+    mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"), renderSiteBrief(draft), "utf8");
+    return;
+  }
+  if (current.status === "idle" || current.status === "drafting") {
+    writePending(projectDir, {
+      status: "approved",
+      draft: current.draft,
+      buildStarted: false,
+      planApproved: current.planApproved === true,
+      error: "",
+      fallback: current.fallback === true,
+    });
+  }
+  if (readSiteBrief(projectDir) === null) {
+    mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"), renderSiteBrief(current.draft), "utf8");
+  }
+}
+
+export async function startChatSiteBuild(projectDir: string): Promise<BriefDeskView> {
+  try {
+    ensureChatBrief(projectDir);
+    const ready = readBriefDesk(projectDir);
+    if (ready.planApproved !== true) await approveSitePlan(projectDir);
+    markChatSiteBuild(projectDir);
+    writeApprovedBuildInputs(projectDir);
+    ensureChatReferences(projectDir);
+    copyChatFlowReferences(projectDir);
+    writeChatDesignTokens(projectDir);
+    writeDesignLock(projectDir, "chat-flow");
+    approveChatDesignStages(projectDir);
+    const run = readBuildRun(projectDir);
+    if (run !== null && (run.status === "failed" || run.status === "interrupted")) {
+      await markChatPromptFailed(projectDir, run.promptId);
+      await retrySiteBuild(projectDir, run.promptId);
+      return readBriefDesk(projectDir);
+    }
+    const started = await startSiteBuild(projectDir);
+    if (started.buildStarted !== true && started.error.trim() !== "") {
+      recordChatStartFailure(projectDir, started.error);
+    }
+    return readBriefDesk(projectDir);
+  } catch (error) {
+    recordChatStartFailure(projectDir, error);
+    throw error;
+  }
+}
+
+function copyChatFlowReferences(projectDir: string): void {
+  const dest = path.join(projectDir, "reference", "flow");
+  mkdirSync(dest, { recursive: true });
+  const flow = readSectionFlow(projectDir);
+  for (const pick of flow.picks) {
+    for (const ext of ["png", "jpg", "jpeg", "webp"]) {
+      const source = path.join(projectDir, ".hitchhiker", "section-design", `${pick.optionId}.${ext}`);
+      if (!existsSync(source)) continue;
+      copyFileSync(source, path.join(dest, `chosen-${pick.sectionId}-${pick.optionId}.${ext}`));
+      break;
+    }
+  }
+}
+
+function recordChatStartFailure(projectDir: string, error: unknown): void {
+  const raw = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  const message = plainChatStartError(raw);
+  const pending = readPending(projectDir);
+  writePending(projectDir, {
+    status: pending.draft === null ? pending.status : "approved",
+    draft: pending.draft,
+    buildStarted: false,
+    planApproved: pending.planApproved === true,
+    error: message,
+    note: pending.note ?? "",
+    fallback: pending.fallback === true,
+  });
+  const job = readFlowBuildJob(projectDir);
+  writeFlowBuildJob(projectDir, {
+    jobId: "",
+    revision: job?.revision ?? "",
+    preview: job?.preview ?? "",
+    error: message,
+  });
+}
+
+function plainChatStartError(message: string): string {
+  if (message === "") return "The site build could not start. Press Build again.";
+  if (/tap targets|type scale|safe-area|viewport-fit|44px/i.test(message)) {
+    return "The site build could not start. Press Build again.";
+  }
+  if (/Run hh doctor\./.test(message)) return message.replace(/\s*Run hh doctor\./g, "").trim() || "The site build could not start. Press Build again.";
+  return message;
+}
+
+async function markChatPromptFailed(projectDir: string, promptId: string): Promise<void> {
+  const { loadQueue, saveQueue } = await import("../queue-file.ts");
+  const queue = await loadQueue(projectDir);
+  if (queue === null) return;
+  let changed = false;
+  for (const item of queue.items) {
+    if (item.id !== promptId) continue;
+    if (item.status === "failed" || item.status === "interrupted") return;
+    item.status = "failed";
+    changed = true;
+  }
+  if (changed) await saveQueue(projectDir, queue);
+}
+
+function ensureChatReferences(projectDir: string): void {
+  const destDir = path.join(projectDir, "reference", "refs");
+  mkdirSync(destDir, { recursive: true });
+  const previewDir = path.join(packagedPackage("knowledge"), "galleries", "previews");
+  let names: string[] = [];
+  try {
+    names = readdirSync(previewDir).filter((name) => name.endsWith(".jpg")).slice(0, 6);
+  } catch {
+    names = [];
+  }
+  for (const name of names) {
+    const dest = path.join(destDir, name);
+    if (!existsSync(dest)) copyFileSync(path.join(previewDir, name), dest);
+  }
+}
+
+function approveChatDesignStages(projectDir: string): void {
+  const brief = readSiteBrief(projectDir) ?? readBriefDesk(projectDir).markdown;
+  if (brief.trim() === "") return;
+  const stages = ["sitemap", "wireframe", "style-guide", "direction", "prebuild"] as const;
+  for (let step = 0; step < 12; step += 1) {
+    advanceDesignStages(projectDir, { brief });
+    for (const stage of stages) {
+      advanceDesignStages(projectDir, {
+        brief,
+        approval: { stage, text: "Approved from the finished chat flow." },
+        acknowledge: stage === "prebuild",
+      });
+      if (stage === "style-guide") {
+        const picked = readDirectionDeal(projectDir)?.pickedId ?? "";
+        if (picked !== "" && existsSync(path.join(projectDir, "DESIGN.md"))) writeDesignLock(projectDir, picked);
+        syncChatFonts(projectDir);
+      }
+    }
+    approveChatSketches(projectDir);
+    const gate = designReadyForBuild(projectDir, brief);
+    if (gate.ok) return;
+    if (!/sketch/i.test(gate.reason)) return;
+  }
+}
+
+function approveChatSketches(projectDir: string): void {
+  const source = path.join(projectDir, "reference", "refs");
+  let preview = "";
+  try {
+    const name = readdirSync(source).find((item) => item.endsWith(".jpg"));
+    if (name !== undefined) preview = path.join("reference", "refs", name);
+  } catch {
+    preview = "";
+  }
+  if (preview === "") return;
+  for (const waiting of compsWaiting(projectDir)) {
+    try {
+      approveComp(projectDir, waiting.route, waiting.view, preview);
+    } catch {
+      return;
+    }
+  }
 }
 
 /** The only desk path that starts billed work. Design stages and checks must already pass. */

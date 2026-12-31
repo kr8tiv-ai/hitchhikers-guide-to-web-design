@@ -30,11 +30,13 @@ test("the CLI provider names image_gen and video_gen and strips API keys", async
       const text = readFileSync(prompt, "utf8");
       const dest = text.split("\n").find((line) => line.startsWith("Save the")) ?? "";
       const file = dest.replace(/^Save the (image|video) bytes to /, "");
-      if (text.includes("features.video_gen")) {
+      if (text.includes("image_to_video") || text.includes("reference_to_video")) {
         assert.match(text, /generate_audio: false/);
+        assert.equal(text.includes("features.video_gen"), false);
         writeFileSync(file, Buffer.from("video"));
       } else {
         assert.match(text, /features\.image_gen/);
+        assert.equal(request.args[request.args.indexOf("--effort") + 1], "low");
         writeFileSync(file, PNG);
       }
       return { status: 0, stdout: "", stderr: "", timedOut: false, errorCode: null };
@@ -48,6 +50,8 @@ test("the CLI provider names image_gen and video_gen and strips API keys", async
       seconds: 8,
       resolution: "720p",
       generateAudio: false,
+      image: "opening.png",
+      lastFrame: "menu.png",
     });
     assert.ok(started);
     assert.equal(existsSync(started.id), true);

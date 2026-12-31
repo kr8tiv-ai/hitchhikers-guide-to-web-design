@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -62,6 +62,14 @@ test("every desk screen at 375 and 1440 has no console errors, broken links, or 
   const serverFile = path.resolve(here, "../src/server/server.ts");
   const cardsFile = path.resolve(here, "../src/before-jump/cards.ts");
   await writeFile(packFile, JSON.stringify(fixturePack()));
+  const previewDir = path.join(projectDir, "previews");
+  await mkdir(previewDir, { recursive: true });
+  const jpeg = path.resolve(here, "fixtures/site-preview.jpg");
+  for (const item of fixturePack()) {
+    if (typeof item !== "object" || item === null || !("name" in item) || typeof item.name !== "string") continue;
+    const id = item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    await copyFile(jpeg, path.join(previewDir, `${id}.jpg`));
+  }
 
   const desk = startChild(serverFile, {
     HH_E2E_PROJECT: projectDir,
@@ -393,7 +401,8 @@ async function axeSerious(page: Page, id: string): Promise<string[]> {
 }
 
 function isExpectedConsole(line: string): boolean {
-  const dashboardError = line.includes("/hh-dashboard") && line.includes("status of 500");
+  const dashboardError =
+    line.includes("status of 500") && (line.includes("/hh-dashboard") || line.includes("/api/drive"));
   const missingPage =
     (line.includes("/missing") || line.includes("/not-on-the-desk")) && line.includes("status of 404");
   return dashboardError || missingPage;

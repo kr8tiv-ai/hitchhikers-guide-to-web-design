@@ -275,8 +275,11 @@ async function settle(): Promise<void> {
   }
 }
 
-test("the Edit control posts the revised text to /api/answer", async () => {
+test("Edit posts the revised text and replaces direct brief edits only after explicit confirmation", async () => {
   const posts: Array<{ url: string; body: string }> = [];
+  const prompts: string[] = [];
+  let accept = false;
+  let protectedEdit = false;
   const meta = element({ content: "csrf-token" });
   const draft = element({ id: "hh-card-draft" });
   draft.value = "";
@@ -316,6 +319,14 @@ test("the Edit control posts the revised text to /api/answer", async () => {
   };
   const env: DeskEnv = {
     document: {
+      defaultView: {
+        addEventListener() {},
+        removeEventListener() {},
+        confirm(message) {
+          prompts.push(message);
+          return accept;
+        },
+      },
       querySelector(selector: string) {
         if (selector === 'meta[name="hh-csrf"]') return meta;
         if (selector === '[data-region="question"]') return question;
@@ -341,7 +352,13 @@ test("the Edit control posts the revised text to /api/answer", async () => {
     fetch: async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url === "/api/session") return Response.json(session);
+      if (url === "/api/guide-job/owner-edit") {
+        return Response.json({ status: "failed", httpStatus: 409, ownerReplaceRevision: "7", error: "Confirm to continue." });
+      }
       if (init?.method === "POST") posts.push({ url, body: String(init.body ?? "") });
+      if (protectedEdit && url === "/api/answer" && !String(init?.body).includes('"confirmOwnerReplace":true')) {
+        return Response.json({ jobId: "owner-edit" });
+      }
       return Response.json({ session });
     },
   };
@@ -366,6 +383,26 @@ test("the Edit control posts the revised text to /api/answer", async () => {
     assert.equal(posts[0]?.url, "/api/answer");
     assert.match(posts[0]?.body ?? "", /"questionId":"DP-0\.1"/);
     assert.match(posts[0]?.body ?? "", /For a client\./);
+    assert.equal(prompts.length, 0);
+
+    protectedEdit = true;
+    fire(element({ "data-edit": "DP-0.1" }));
+    field.value = "For a studio.";
+    fire(element({ "data-edit-save": "DP-0.1" }));
+    await settle();
+    assert.match(prompts[0] ?? "", /Site Brief/);
+    assert.equal(posts.length, 2);
+    assert.equal(field.value, "For a studio.");
+    assert.equal(form.getAttribute("hidden"), null);
+
+    accept = true;
+    fire(element({ "data-edit-save": "DP-0.1" }));
+    await settle();
+    const edit = { questionId: "DP-0.1", text: "For a studio." };
+    assert.equal(prompts.length, 2);
+    assert.deepEqual(posts.slice(1).map((post) => JSON.parse(post.body)), [
+      edit, edit, { ...edit, confirmOwnerReplace: true, baseRevision: "7" },
+    ]);
   } finally {
     stop();
   }

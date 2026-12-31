@@ -108,8 +108,10 @@ test("settings reads the voice rate card and does not retype it", async () => {
   for (const source of [settings, routes]) {
     assert.equal(source.includes(rates.rest.priceText), false);
     assert.equal(source.includes(rates.streaming.priceText), false);
-    assert.equal(source.includes(String(rates.rest.ratePerHour)), false);
-    assert.equal(source.includes(String(rates.streaming.ratePerHour)), false);
+    const restRate = String(rates.rest.ratePerHour).replaceAll(".", "\\.");
+    const streamingRate = String(rates.streaming.ratePerHour).replaceAll(".", "\\.");
+    assert.equal(new RegExp(`(^|[^0-9.])${restRate}([^0-9]|$)`).test(source), false);
+    assert.equal(new RegExp(`(^|[^0-9.])${streamingRate}([^0-9]|$)`).test(source), false);
   }
 });
 

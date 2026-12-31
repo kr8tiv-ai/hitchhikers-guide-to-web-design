@@ -120,7 +120,7 @@ test("an empty project shows the waiting plate and writes nothing", async ({ pag
     await page.setViewportSize({ width: 375, height: 700 });
     await page.goto(new URL("/approve/picks", url).href, { waitUntil: "domcontentloaded" });
     await expect(
-      page.getByText("Nothing is waiting for a yes. When a pick has a before shot and an after shot, it lands here."),
+      page.getByText("Nothing needs your approval right now. When a pick has a before shot and an after shot, it appears here."),
     ).toBeVisible();
     expect(existsSync(path.join(projectDir, ".hitchhiker", "elevate", "decisions.json"))).toBe(false);
     const text = await page.locator("body").innerText();

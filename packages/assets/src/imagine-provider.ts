@@ -19,6 +19,7 @@ import {
   pollImage,
   pollVideo,
   projectImageDataUri,
+  projectVideoRequest,
   startEdit,
   startImage,
   startVideo,
@@ -336,10 +337,10 @@ function apiImagineProvider(
       return startEdit({ ...request, sources }, http);
     },
     async startVideoJob(request) {
-      return startVideo(await encodeVideo(projectDir, request), http);
+      return startVideo(await projectVideoRequest(projectDir, request), http);
     },
     async generateVideo(request) {
-      const started = await startVideo(await encodeVideo(projectDir, request), http);
+      const started = await startVideo(await projectVideoRequest(projectDir, request), http);
       const done = await pollVideo(started.id, poll);
       const downloaded = await fetchBytes(done.url, http);
       return { id: started.id, url: done.url, bytes: downloaded.bytes };
@@ -356,13 +357,6 @@ function apiImagineProvider(
       return { id, kind: "video", status: "done", video: { id, url: done.url, bytes: downloaded.bytes } };
     },
   };
-}
-
-async function encodeVideo(projectDir: string, request: VideoRequest): Promise<VideoRequest> {
-  const next: VideoRequest = { ...request };
-  if (request.image !== undefined) next.image = await projectImageDataUri(projectDir, request.image);
-  if (request.lastFrame !== undefined) next.lastFrame = await projectImageDataUri(projectDir, request.lastFrame);
-  return next;
 }
 
 function videoFromPoll(id: string, polled: { url?: string; bytes?: Uint8Array }): VideoJob {

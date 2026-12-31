@@ -12,7 +12,7 @@ const NOT_ASKED_3D = "Not asked: 3D is none, so the custom budget is not needed"
 
 export function transcriptKind(status: AnswerRecord["status"], value: string): TranscriptKind {
   const trimmed = value.trim();
-  if (status === "SKIPPED" && isNotApplicable(trimmed)) return "not-asked";
+  if (status === "NOT_APPLICABLE" || (status === "SKIPPED" && isNotApplicable(trimmed))) return "not-asked";
   if (status === "SUGGESTED" || (status === "SKIPPED" && isAssumed(trimmed))) return "assumed";
   if (status === "SKIPPED") return "skip";
   return "you";
@@ -21,7 +21,7 @@ export function transcriptKind(status: AnswerRecord["status"], value: string): T
 export function transcriptCopy(kind: TranscriptKind, value: string): string {
   const trimmed = value.trim();
   if (kind === "skip") return "Skipped";
-  if (kind === "not-asked") return notAskedCopy(trimmed);
+  if (kind === "not-asked") return trimmed === "" ? "Not asked" : notAskedCopy(trimmed);
   if (kind === "assumed") return `Assumed: ${stripAssumed(trimmed)}`;
   return value;
 }

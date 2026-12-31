@@ -8,6 +8,7 @@ export function renderShell(): string {
     <link rel="stylesheet" href="src/design/tokens.css" />
     <link rel="stylesheet" href="src/design/type.css" />
     <link rel="stylesheet" href="src/design/components.css" />
+    <link rel="stylesheet" href="src/design/gallery.css" />
     <link rel="stylesheet" href="src/shell.css" />
     <link rel="stylesheet" href="src/chat.css" />
   </head>

@@ -161,9 +161,12 @@ test("pinnedTimeline and batchReveal change transforms only", { timeout: 20_000 
       window.ScrollTrigger.update();
       window.scrollTo(0, 2400);
       window.ScrollTrigger.update();
-      await new Promise((resolve) => {
-        requestAnimationFrame(() => resolve(undefined));
-      });
+      // ScrollTrigger.batch defers onEnter to a later GSAP tick. The first
+      // browser frame can run before that tick on a busy runner.
+      const deadline = performance.now() + 3_000;
+      while (read(card).transform === before.card.transform && performance.now() < deadline) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
       const after = { headline: read(headline), card: read(card) };
       const triggers = window.ScrollTrigger.getAll().length;
       pinned.kill();

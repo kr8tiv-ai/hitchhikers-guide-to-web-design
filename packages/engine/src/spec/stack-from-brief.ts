@@ -3,8 +3,9 @@
  * An existing `.hitchhiker/research/STACK-DECISION.md` wins and is not rewritten.
  *
  * Vite or a React SPA wins when both kinds of phrase are present, because a
- * named SPA is the narrower choice. Otherwise Next.js, a React app, a server,
- * or accounts selects next. Anything else stays astro.
+ * named SPA is the narrower choice. Otherwise Next.js, a React app, or a server
+ * selects next. Accounts and listings stay on the static site and use a
+ * connected backend. Anything else stays astro.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,7 +21,7 @@ const FEATURE_IDS = new Set(["DP-3.7", "Q-10", "features"]);
 const SKIPPED = new Set(["SKIPPED", "NOT_APPLICABLE", "UNANSWERED"]);
 
 const VITE_SIGNAL = /\bvite\b|react\s+spa/i;
-const NEXT_SIGNAL = /next\.?\s*js|react\s+app|\bserver\b|\baccounts\b/i;
+const NEXT_SIGNAL = /next\.?\s*js|react\s+app|\bserver\b/i;
 
 const VERSIONS =
   "Framework and library versions are not pinned in this record. When the site is created, re-resolve at install from the registry.";
@@ -62,7 +63,7 @@ function blurb(pick: StackPick): string {
     case "astro":
       return "Astro. Default when Hosting and Features do not name a stack.";
     case "next":
-      return "Next.js. A React app, a server, or accounts.";
+      return "Next.js. A React app or a server.";
     case "vite-react":
       return "Vite plus React. A Vite build or a React SPA.";
     case "sveltekit":
@@ -86,7 +87,7 @@ function alternatives(pick: StackPick): string {
 function whyFor(pick: StackPick): string {
   switch (pick) {
     case "next":
-      return "Hosting or Features names Next.js, a React app, a server, or accounts. The pick is next.";
+      return "Hosting or Features names Next.js, a React app, or a server. The pick is next.";
     case "vite-react":
       return "Hosting or Features names Vite or a React SPA. The pick is vite-react.";
     case "sveltekit":
@@ -118,7 +119,7 @@ function render(pick: StackPick): string {
     "",
     "## What would change this",
     "",
-    "A Vite or React SPA answer selects vite-react. A Next.js, React app, server, or accounts answer selects next. When neither is present, the pick stays astro. An existing record is kept.",
+    "A Vite or React SPA answer selects vite-react. A Next.js, React app, or server answer selects next. Accounts and listings stay on the static site with a connected backend. When neither is present, the pick stays astro. An existing record is kept.",
     "",
     "## Versions",
     "",

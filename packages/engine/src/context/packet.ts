@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { redact } from "../ai/redact.ts";
 import { appendAiOutcome, type think, type ThinkRequest } from "../ai/think.ts";
-import { INTERVIEW_EFFORT_DEFAULT, INTERVIEW_MODEL } from "../guide/interview-call.ts";
+import { INTERVIEW_CALL_EFFORT, INTERVIEW_MODEL } from "../guide/interview-call.ts";
 import type { Facts } from "../guide/schemas.ts";
 import {
   assetsFileExists,
@@ -490,7 +490,7 @@ async function logSummaryFailure(projectDir: string, error: unknown): Promise<vo
       outcome: "error",
       error: message,
       model: INTERVIEW_MODEL,
-      effort: INTERVIEW_EFFORT_DEFAULT,
+      effort: INTERVIEW_CALL_EFFORT,
     });
   } catch {
     // A log problem must not lose the answer.

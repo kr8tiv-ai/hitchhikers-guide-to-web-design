@@ -33,9 +33,7 @@ import {
   syncAnswer,
   interviewSummary,
   suggestedButtons,
-  markDependentsForReview,
   readAnswerReview,
-  deterministicBrief,
   renderSiteBrief,
   loadSessionState,
   applyGalleryWalk,
@@ -52,6 +50,7 @@ import {
   loadTree,
   loveCount,
   openInterview,
+  scheduleGalleryMatch,
   readRevisitId,
   readSaveNoticeSync,
   writeRevisitId,
@@ -80,12 +79,25 @@ import {
   startSiteBuild,
   sitePreviewFile,
   siteBuildSettled,
+  siteBuildInFlight,
   draftSiteBrief,
   planDraftInFlight,
   readBriefDesk,
   reviseSiteBrief,
   applyContextCorrection,
   siteOutputReady,
+  readFlowBuildJob,
+  writeApprovedBuildInputs,
+  finishBuiltSiteWithFilm,
+  markSiteNeedsRebuild,
+  siteNeedsRebuild,
+  accountsNeeded,
+  assertAccountsReady,
+  backendConnected,
+  readBackendConnection,
+  writeBackendConnection,
+  readBuildRun,
+  readChatBuildProgress,
   PlanCoverageError,
   checkPlanCoverage,
   planCoverageMessage,
@@ -222,6 +234,22 @@ import { applyIdentityHead } from "./head.ts";
 import { IDENTITY_CACHE, identityClaim, loadIdentity } from "./identity-files.ts";
 import { renderMotionPage } from "../motion-previews/index.ts";
 import { galleryStatus, renderGalleryBody, type GalleryCardModel, type GalleryLoveModel, type GalleryView } from "../gallery/walk.ts";
+import {
+  chatFlowPanel,
+  handleFlowPost,
+  openLogo,
+  openSections,
+  openTailoredGallery,
+  openTaste,
+  sendApprovedPreview,
+  sendSavedBrandLogo,
+  sendPreview,
+  sendSectionImage,
+  sendLogoIdea,
+  awaitFlowImagine,
+  flowBuildPending,
+  flowImaginePending,
+} from "../flow/flow-desk.ts";
 import { renderGuideMap, renderMap } from "../map.ts";
 import { gateStatusLine, readGateReport, renderGateCards, sanitizeGateId } from "../gate-card.ts";
 import { renderShell } from "../shell.ts";
@@ -242,6 +270,7 @@ import { renderReplayControl, renderTour } from "../tour.ts";
 import { renderElevatePickCards, type ElevatePickModel } from "../brand/approve-cards.ts";
 import { renderLaunchCard } from "../approval.ts";
 import { attemptConfirmedPublish } from "./publish-site.ts";
+import { renderBackendConnectForm } from "../accounts/connect-form.ts";
 import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } from "./brand-desk.ts";
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
 import { approveMain, brandBriefMain, dashboardBriefNote, type ApproveStage } from "./brief-page.ts";
@@ -347,6 +376,8 @@ export type TurnHandler = (input: {
   text?: string;
   /** Pick on the spot. The stored status stays SUGGESTED. */
   assumed?: boolean;
+  baseRevision?: string;
+  confirmOwnerReplace?: boolean;
 }) => Promise<{ next: unknown; events: unknown[]; live?: LiveOverlay }>;
 
 export interface DeskProgress {
@@ -418,6 +449,8 @@ export interface DeskSession {
   summaryLines?: Array<{ id: string; label: string; value: string }>;
   interviewNext?: string;
   reviewNote?: string;
+  /** Taste, gallery, logo, or sections, shown in the chat after the interview. */
+  flowHtml?: string;
 }
 
 export interface DeskApp {
@@ -949,7 +982,11 @@ function createLiveTurn(
       if (current === null || current.id !== input.questionId) {
         // A previous answer posts to the same /api/answer path. Same text stays
         // "already saved". A different text replaces that record in place.
-        if (await editStoredAnswer(projectDir, input)) {
+        const edited = await editStoredAnswer(projectDir, input);
+        if (edited === "conflict") {
+          throw new InterviewError("command", "This project changed in another tab. Reload and try again.");
+        }
+        if (edited === true) {
           await reload();
           const next = getInterview().next();
           return {
@@ -1223,6 +1260,10 @@ async function handlePost(
       return;
     }
   }
+  if (pathname === "/flow/taste" || pathname === "/flow/gallery" || pathname === "/flow/logo" || pathname === "/flow/sections") {
+    await handleFlowPost(req, res, liveProjectDir(req, projectDir), token, pathname.slice("/flow/".length), tokensMatch);
+    return;
+  }
   if (pathname === "/settings") {
     await handleSettingsPost(req, res, token, projectDir, enqueue, notice);
     return;
@@ -1406,6 +1447,20 @@ async function deskDrawCall(
   };
 }
 
+function listingMediaSource(projectDir: string): string {
+  const backend = readBackendConnection(projectDir);
+  if (!backend) return "'self'";
+  try {
+    const url = new URL(backend.url);
+    if (url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
+      return `'self' ${url.origin}`;
+    }
+  } catch {
+    // A malformed connection must not break the local preview.
+  }
+  return "'self'";
+}
+
 function sendSitePreview(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1419,15 +1474,19 @@ function sendSitePreview(
     return;
   }
   const rel = pathname === "/site-preview" ? "index.html" : pathname.slice("/site-preview/".length);
+  // Builds, edits and backend changes finalize the output. Serving even a CSS
+  // request used to rewrite index.html while a preview or export was reading it.
   const file = sitePreviewFile(projectDir, rel);
   if (file === null) {
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
     return;
   }
   const html = file.type.startsWith("text/html") ? Buffer.from(injectPreviewInspector(file.body.toString("utf8")), "utf8") : file.body;
+  const listings = rel === "listings.html" || rel === "listings-runtime.js";
   sendBytes(req, res, 200, file.type, html, {
-    "content-security-policy":
-      "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+    "content-security-policy": listings
+      ? `default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* https:; media-src ${listingMediaSource(projectDir)}; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'`
+      : "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
 }
 
@@ -1450,7 +1509,9 @@ function sendGuidedSamplePreview(
     sendBytes(req, res, 404, "text/plain; charset=utf-8", Buffer.from("That preview file is not ready.\n"));
     return;
   }
-  sendBytes(req, res, 200, file.type, file.body, {
+  const body =
+    file.type.startsWith("text/html") ? Buffer.from(injectPreviewInspector(file.body.toString("utf8")), "utf8") : file.body;
+  sendBytes(req, res, 200, file.type, body, {
     "content-security-policy":
       "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
   });
@@ -1839,6 +1900,15 @@ async function handleUndo(
   }
 }
 
+class OwnerReplaceRequired extends InterviewError {
+  readonly revision: string;
+
+  constructor(message: string, revision: string) {
+    super("command", message);
+    this.revision = revision;
+  }
+}
+
 async function runDeskTurn(
   turn: TurnHandler,
   view: () => DeskSession,
@@ -1848,6 +1918,8 @@ async function runDeskTurn(
   questionId: string,
   text: string | undefined,
   assumed: boolean,
+  baseRevision?: string,
+  confirmOwnerReplace?: boolean,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
   // A draft save holds the same lock for a file write. Wait it out, then answer.
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -1858,6 +1930,8 @@ async function runDeskTurn(
           questionId,
           ...(text === undefined ? {} : { text }),
           ...(assumed ? { assumed: true } : {}),
+          ...(baseRevision === undefined ? {} : { baseRevision }),
+          ...(confirmOwnerReplace === true ? { confirmOwnerReplace: true } : {}),
         }),
       );
       const after = view().question;
@@ -1881,6 +1955,9 @@ async function runDeskTurn(
       if (error instanceof LockHeld && attempt < 7) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         continue;
+      }
+      if (error instanceof OwnerReplaceRequired) {
+        return { httpStatus: 409, body: { error: error.message, ownerReplaceRevision: error.revision } };
       }
       const mapped = turnError(error);
       if (mapped.status >= 500 || error instanceof LockHeld) logDeskError(error);
@@ -1932,9 +2009,20 @@ async function handleTurn(
       }
     }
   }
-  const key = `${kind}\u0000${parsed.questionId}\u0000${text ?? ""}\u0000${parsed.assumed === true ? "1" : "0"}`;
+  const key = JSON.stringify([kind, parsed.questionId, text, parsed.assumed === true, parsed.baseRevision, parsed.confirmOwnerReplace === true]);
   const job = guideJobsFor(projectDir).start(key, () =>
-    runDeskTurn(turn, view, hub, projectDir, kind, parsed.questionId, text, parsed.assumed === true),
+    runDeskTurn(
+      turn,
+      view,
+      hub,
+      projectDir,
+      kind,
+      parsed.questionId,
+      text,
+      parsed.assumed === true,
+      parsed.baseRevision,
+      parsed.confirmOwnerReplace === true,
+    ),
   );
   sendJson(req, res, 200, { jobId: job.id, status: "running" });
 }
@@ -2496,6 +2584,8 @@ async function handleApproveForm(
   let correction = "";
   let confirmFallback = false;
   let confirmHost = "";
+  let backendUrl = "";
+  let backendKey = "";
   let renderRoute = "";
   let compView = "";
   let candidate = "";
@@ -2567,6 +2657,8 @@ async function handleApproveForm(
         paidConfirm = body.paidConfirm === true || body.paidConfirm === "yes";
         confirmFallback = body.confirmFallback === true || body.confirmFallback === "yes";
         if (typeof body.confirmHost === "string") confirmHost = body.confirmHost;
+        if (typeof body.url === "string") backendUrl = body.url;
+        if (typeof body.anonKey === "string") backendKey = body.anonKey;
         momentIds = momentList(body.moment);
       }
     } catch {
@@ -2610,6 +2702,8 @@ async function handleApproveForm(
     paidConfirm = params.get("paidConfirm") === "yes";
     confirmFallback = params.get("confirmFallback") === "yes";
     confirmHost = params.get("confirmHost") ?? "";
+    backendUrl = params.get("url") ?? "";
+    backendKey = params.get("anonKey") ?? "";
     momentIds = params.getAll("moment");
   }
   try {
@@ -2617,6 +2711,17 @@ async function handleApproveForm(
       // Publish starts with a host confirmation. Nothing is sent on this step.
       res.writeHead(303, { location: "/approve?publish=confirm" });
       res.end();
+      return;
+    }
+    if (action === "connect-backend") {
+      try {
+        writeBackendConnection(projectDir, backendUrl, backendKey);
+        if (siteOutputReady(projectDir)) await finishBuiltSiteWithFilm(projectDir);
+        await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "The database and sign-in service are connected."), projectDir, token, false);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message.trim() : "The service did not connect.";
+        await deliverHtml(req, res, 400, renderPublishPage(token, projectDir, message, message), projectDir, token, false);
+      }
       return;
     }
     if (action === "publish") {
@@ -3128,7 +3233,7 @@ async function handleApproveForm(
       res.end();
       return;
     }
-    sendJson(req, res, 400, { error: "That action is not on this plate." });
+    sendJson(req, res, 400, { error: "That action is not on this page." });
   } catch (error: unknown) {
     if (error instanceof PlanCoverageError) {
       if (mime === "application/json") {
@@ -3380,6 +3485,7 @@ async function handleGet(
     !pathname.startsWith("/src/") &&
     !pathname.startsWith("/public/") &&
     !pathname.startsWith("/client/") &&
+    !pathname.startsWith("/gallery-preview/") &&
     !pathname.startsWith("/vendor")
   ) {
     if (pathname.startsWith("/api/")) {
@@ -3465,14 +3571,65 @@ async function handleGet(
     );
     return;
   }
+  if (pathname.startsWith("/gallery-preview/")) {
+    sendPreview(res, pathname.slice("/gallery-preview/".length), projectDir);
+    return;
+  }
+  if (pathname.startsWith("/section-design/")) {
+    sendSectionImage(res, pathname.slice("/section-design/".length), projectDir);
+    return;
+  }
+  if (pathname.startsWith("/logo-idea/")) {
+    sendLogoIdea(res, pathname.slice("/logo-idea/".length), projectDir);
+    return;
+  }
+  if (pathname === "/api/flow-imagine") {
+    if (!flowBuildPending(projectDir)) await awaitFlowImagine(projectDir);
+    const brief = readBriefDesk(projectDir);
+    const building = flowBuildPending(projectDir);
+    sendJson(req, res, 200, {
+      pending: flowImaginePending(projectDir),
+      building,
+      buildLine: readChatBuildProgress(projectDir)?.line ?? "",
+      siteReady: !building && siteOutputReady(projectDir),
+      build: readBuildRun(projectDir)?.status ?? "",
+      buildError: readFlowBuildJob(projectDir)?.error || brief.error,
+    });
+    return;
+  }
+  if (pathname === "/approved-preview" || pathname === "/approved-preview/") {
+    sendApprovedPreview(res, projectDir);
+    return;
+  }
+  if (pathname === "/saved-logo") {
+    sendSavedBrandLogo(res, projectDir);
+    return;
+  }
+  if (pathname === "/taste") {
+    const change = rawUrl.includes("change=1");
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Taste", openTaste(projectDir, change), notice, undefined, "/taste", projectDir), projectDir, token, false);
+    return;
+  }
+  if (pathname === "/logo-ideas") {
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Logo ideas", openLogo(projectDir), notice, undefined, "/logo-ideas", projectDir), projectDir, token, false);
+    return;
+  }
+  if (pathname === "/sections") {
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Sections", openSections(projectDir), notice, undefined, "/sections", projectDir), projectDir, token, false);
+    return;
+  }
   if (pathname === "/gallery") {
-    const opened = await enqueue(() => openGallery(projectDir, rawUrl));
-    await deliverHtml(req, res, 200, renderGallery(token, opened.view, notice), projectDir, token, false);
+    await deliverHtml(req, res, 200, renderFlowPage(token, "Gallery", openTailoredGallery(projectDir), notice, "/client/gallery-match.js", "/gallery", projectDir), projectDir, token, false);
     return;
   }
   if (pathname === "/api/gallery") {
     const opened = await enqueue(() => openGallery(projectDir, rawUrl));
     sendJson(req, res, 200, galleryJson(opened));
+    return;
+  }
+  if (pathname === "/api/gallery-match") {
+    const { galleryMatchStatus } = await import("@hitchhiker/engine");
+    sendJson(req, res, 200, galleryMatchStatus(projectDir));
     return;
   }
 
@@ -3729,6 +3886,36 @@ async function handleGet(
   }
   if (pathname === "/client/save-status.js") {
     sendBytes(req, res, 200, "text/javascript; charset=utf-8", Buffer.from(browserModule(SAVE_SOURCE)));
+    return;
+  }
+  if (pathname === "/client/motion-video.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "motion-video.ts"))),
+    );
+    return;
+  }
+  if (pathname === "/client/flow-imagine.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "flow-imagine.ts"))),
+    );
+    return;
+  }
+  if (pathname === "/client/gallery-match.js") {
+    sendBytes(
+      req,
+      res,
+      200,
+      "text/javascript; charset=utf-8",
+      Buffer.from(browserModule(path.resolve(SRC_ROOT, "client", "gallery-match.ts"))),
+    );
     return;
   }
   if (pathname === "/client/voice-engine.js") {
@@ -4136,14 +4323,16 @@ function buildSession(
     ...(savedFiles.length > 0 ? { attach: chipsFromSaved(savedFiles) } : {}),
     ...(lead !== "" ? { lead } : {}),
     ...(help !== "" ? { help } : {}),
-    ...(briefDesk !== null
+    ...(briefDesk !== null && !(done && questions.some((item) => item.id === "Q-01") && projectDir !== "" && !chatSiteBuilt(projectDir))
       ? { brief: { status: briefDesk.status, buildStarted: briefDesk.buildStarted, planApproved: briefDesk.planApproved } }
       : {}),
     ...(done && questions.some((item) => item.id === "Q-01")
       ? {
           summary: interviewSummary(answers).text,
           summaryLines: interviewSummary(answers).lines,
-          nextAction: interviewSummary(answers).nextAction,
+          ...(projectDir !== "" && !siteOutputReady(projectDir)
+            ? {}
+            : { nextAction: interviewSummary(answers).nextAction }),
         }
       : {}),
     ...(projectDir !== "" && readAnswerReview(projectDir) !== null
@@ -4183,7 +4372,11 @@ function buildSession(
     preflight !== null &&
     (firstRun || preflight.probes.some((probe) => probe.ok === false) || preflight.grokAuth === "signed-out");
   const preflightHtml = showPreflight && preflight !== null ? `${renderPreflight(preflight)}\n` : "";
-  const transcript = `${preflightHtml === "" ? "" : `<details class="hh-internal" data-tools-check open><summary>Tools on this computer</summary>${preflightHtml}</details>`}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
+  const toolsMissing =
+    preflight !== null &&
+    (preflight.probes.some((probe) => probe.ok === false) || preflight.grokAuth === "signed-out");
+  const toolsOpen = toolsMissing ? " open" : "";
+  const transcript = `${preflightHtml === "" ? "" : `<details class="hh-internal" data-tools-check${toolsOpen}><summary>Tools on this computer</summary>${preflightHtml}</details>`}${renderTranscript(questions, answers, question, hidden)}${renderLiveExtras(overlay, done, hidden)}`;
   const chatAnswers: ChatAnswer[] = answers
     .filter((answer) => answer.value.trim() !== "")
     .map((answer) => ({
@@ -4192,11 +4385,21 @@ function buildSession(
       value: dropInternalCopy(answer.value, hidden),
     }));
   const projectName = chatAnswers.find((answer) => answer.id === "Q-01")?.value ?? "";
-  const siteReady = projectDir !== "" && siteOutputReady(projectDir);
-  if (siteReady) {
+  const siteReady = chatSiteBuilt(projectDir);
+  const rebuildNeeded = projectDir !== "" && siteNeedsRebuild(projectDir).needed;
+  const flowPanel =
+    done &&
+    (!siteReady || rebuildNeeded) &&
+    projectDir !== "" &&
+    questions.some((item) => item.id === "Q-01")
+      ? chatFlowPanel(projectDir)
+      : null;
+  if (siteReady || flowPanel !== null) {
     delete card.brief;
     delete card.nextAction;
   }
+  const flowFooter = flowPanel === null ? "" : flowFooterLine(flowPanel);
+  if (flowFooter !== "") state.nextAction = flowFooter;
   const renderedCard = renderCard(card);
   const cardHtml = renderedCard.includes("No question yet.")
     ? renderEmptyInterview(questions[0]?.id ?? null)
@@ -4223,7 +4426,7 @@ function buildSession(
     mapHtml,
     guideHtml: renderGuideMap(answers, [...questions]),
     transcriptHtml: transcript,
-    statusHtml: statusSpans(footerText, notice, overlay.calm),
+    statusHtml: statusSpans(flowFooter !== "" ? flowFooter : footerText, notice, overlay.calm),
     routerLine: projectDir.trim() === "" ? "" : formatStatusLine(projectDir),
     cardHtml,
     // The held card can still be the question that was just suggested, after the
@@ -4241,20 +4444,27 @@ function buildSession(
     briefStatus,
     saveStatus,
     answersHtml: renderAnswersList(chatAnswers),
-    stepsHtml: renderStepBar(currentChatStep({ questionId: question?.id ?? null, done, siteReady })),
+    stepsHtml: renderStepBar(
+      flowPanel === null
+        ? currentChatStep({ questionId: question?.id ?? null, done, siteReady })
+        : flowPanel.step,
+    ),
     partHtml: siteReady
       ? renderPartDivider("Part 6 of 6. Your built site")
-      : done
-        ? renderPartDivider("Your project summary")
-        : question?.part === undefined
-          ? ""
-          : renderPartDivider(question.part),
+      : flowPanel !== null
+        ? renderPartDivider(flowPanel.part)
+        : done
+          ? renderPartDivider("Your project summary")
+          : question?.part === undefined
+            ? ""
+            : renderPartDivider(question.part),
     projectName,
+    ...(flowPanel === null ? {} : { flowHtml: flowPanel.html }),
     ...(done && questions.some((item) => item.id === "Q-01")
       ? {
           summary: interviewSummary(answers).text,
           summaryLines: interviewSummary(answers).lines,
-          interviewNext: interviewSummary(answers).nextAction,
+          interviewNext: flowPanel === null ? interviewSummary(answers).nextAction : "",
         }
       : {}),
     ...(projectDir !== "" && readAnswerReview(projectDir) !== null
@@ -4399,7 +4609,7 @@ function renderTranscript(
   }));
   // The card title is the current question. Repeating it here printed the ask twice.
   if (turns.length === 0) {
-    return turnLine("Guide", "Answers land here after you send one.", false);
+    return "";
   }
   const splitAt = Math.max(0, turns.length - VISIBLE_TURNS);
   const parts: string[] = [];
@@ -4518,6 +4728,33 @@ function renderDeskMap(mapHtml: string, phase: string, compactLabel: string): st
           </details>`;
 }
 
+/** One plain next step while taste, gallery, logo, or sections are open. */
+function flowFooterLine(panel: { part: string; html: string }): string {
+  if (panel.html.includes("Open the built site")) return "Open the built site";
+  if (panel.html.includes("data-build-progress")) {
+    const line = /data-build-progress>([^<]+)/.exec(panel.html)?.[1]?.trim() ?? "";
+    return line === "" ? "Building the site" : line;
+  }
+  if (panel.html.includes('data-phase="motion"')) return "Choose how the site moves";
+  if (panel.html.includes('data-phase="video"') || panel.html.includes('data-phase="opening"')) return "Choose where video comes from";
+  if (panel.html.includes('data-phase="ready"')) return "Build the site";
+  if (panel.part.includes("taste")) return "Pick the look you like";
+  if (panel.part.includes("Four sites")) return "Look at the four sites";
+  if (panel.part.includes("Brand")) return "Choose a logo";
+  return "Choose the sections of your site";
+}
+
+/** The chat shows the built site only after the flow build job has finished cleanly. */
+function chatSiteBuilt(projectDir: string): boolean {
+  if (projectDir.trim() === "" || !siteOutputReady(projectDir)) return false;
+  const job = readFlowBuildJob(projectDir);
+  if (job !== null && job.error.trim() !== "") return false;
+  if (job !== null && job.jobId.trim() !== "") return false;
+  const run = readBuildRun(projectDir);
+  if (run !== null && run.status !== "passed") return false;
+  return !siteBuildInFlight(projectDir);
+}
+
 function renderDesk(
   token: string,
   session: DeskSession,
@@ -4532,16 +4769,21 @@ function renderDesk(
   const chrome = voiceChromeFor(engine);
   const guideLive = escapeHtml(guideTurnText(session.question?.ask ?? null, session.done));
   const logo = logoOnPage(projectDir);
-  const directionPicker = projectDir.trim() === "" ? "" : renderDirectionPicker(projectDir);
+  const flowHtml = session.flowHtml ?? "";
+  const directionPicker = projectDir.trim() === "" || flowHtml !== "" ? "" : renderDirectionPicker(projectDir);
   const card = withInterviewExtras(
     reshapeDeskCard(session.cardHtml, engine === "web-speech", chrome),
     session.question,
     logoStatusNote(projectDir),
     logo,
   );
-  const siteReady = projectDir.trim() !== "" && siteOutputReady(projectDir);
+  const siteReady = chatSiteBuilt(projectDir);
   const previewHref = isGuidedSampleProject(projectDir) ? "/guided-sample/preview/" : "/site-preview/";
-  const built = siteReady ? renderBuiltSiteActions(previewHref) : "";
+  const rebuild = siteReady && siteNeedsRebuild(projectDir).needed
+    ? `<p data-site-rebuild>${escapeHtml(siteNeedsRebuild(projectDir).reason || "An earlier answer changed. Rebuild the site.")}</p>`
+    : "";
+  const built = siteReady ? `${rebuild}${withLivePreviewPanel(renderBuiltSiteActions(previewHref), projectDir)}` : "";
+  const flowPanel = flowHtml === "" ? null : { html: flowHtml, gallery: flowHtml.includes('id="hh-gallery"'), imagine: flowHtml.includes('data-imagine="pending"') || flowHtml.includes('data-build="running"'), step: 0, part: "" };
   const projectName = session.projectName?.trim() ?? "";
   const motion =
     session.question?.id.startsWith("DP-6.") === true
@@ -4566,6 +4808,9 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     <link rel="stylesheet" href="/src/shell.css" />
     <link rel="stylesheet" href="/src/card.css" />
     <link rel="stylesheet" href="/src/chat.css" />
+    <link rel="stylesheet" href="/src/flow/flow.css" />
+    <link rel="stylesheet" href="/src/design/gallery.css" />
+    <link rel="stylesheet" href="/src/motion-video/choices.css" />
     <link rel="stylesheet" href="/src/motion-previews/motion.css" />
     <link rel="stylesheet" href="/src/grok-connection.css" />
     <style>${MAP_FOLD_CSS}</style>
@@ -4601,7 +4846,7 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
             <div data-project-slot></div>
           </details>
             <section class="hh-rise hh-rise--3" data-region="question" data-tour-spot="question" data-hh-ready data-xai-setting="${voiceFlags.xaiSetting ? "true" : "false"}" data-rate-accepted="${voiceFlags.rateAccepted ? "true" : "false"}" data-local-whisper="${voiceFlags.localWhisper ? "true" : "false"}" aria-label="Question">
-            ${card}
+            ${flowPanel === null ? card : `${collapseMovedOnSummary(card)}${flowPanel.html.replaceAll("{{csrf}}", escapeHtml(token)).replaceAll("{{from}}", "/")}`}
           </section>
           <p class="hh-guide-live" data-guide-live aria-live="polite">${guideLive}</p>
           ${projectDir === "" ? `<div data-guide-notes></div>` : renderGuideNotes(readGuideNotes(projectDir))}
@@ -4620,8 +4865,9 @@ ${documentHeadExtras("One question at a time. The work saves on this machine.")}
     </div>
     <script type="module" src="/client/tooltip.js"></script>
     <script type="module" src="/client/desk.js"></script>
+    <script type="module" src="/client/motion-video.js"></script>
     <script type="module" src="/client/grok-connection.js"></script>
-${motion}${directionScript}  </body>
+${flowPanel?.gallery === true ? `    <script type="module" src="/client/gallery-match.js"></script>\n` : ""}${flowPanel?.imagine === true ? `    <script type="module" src="/client/flow-imagine.js"></script>\n` : ""}${motion}${directionScript}  </body>
 </html>`;
 }
 
@@ -4797,10 +5043,10 @@ function renderBrand(
     notice,
     token,
     title: "Brand kit",
-    description: "Palette, letters, and voice land on this plate after the brief is approved.",
+    description: "Your brand kit appears here after the brand step.",
     current: "/brand",
     kicker: "Brand kit",
-    status: "The kit waits on the brief.",
+    status: "Your brand kit appears here after the brand step.",
     main: renderEmptyBrand(questionId, intake),
     ...(extraCss === undefined ? {} : { extraCss }),
   });
@@ -4810,9 +5056,9 @@ function approveStatusLine(desk: BriefDeskView): string {
   if (desk.buildStarted) return "The build is started.";
   if (desk.status === "drafting") return "Drafting the Site Brief";
   if (desk.status === "revising") return "Revising the Site Brief";
-  if (desk.planApproved) return "The design is waiting for a yes.";
+  if (desk.planApproved) return "The design needs your approval.";
   if (desk.status === "approved") return "The plan is drafted.";
-  return "The Site Brief is ready for a yes.";
+  return "The Site Brief is ready for your approval.";
 }
 
 function renderBrandBrief(token: string, notice: string | null, desk: BriefDeskView): string {
@@ -5001,7 +5247,7 @@ function loadPickModels(projectDir: string): { items: ElevatePickModel[]; note: 
 function renderPickDesk(token: string, notice: string | null, projectDir: string): string {
   const loaded = loadPickModels(projectDir);
   const cards = loaded.note === "" ? renderElevatePickCards(loaded.items) : renderElevatePickCards([], loaded.note);
-  const waiting = loaded.items.length === 0 ? "Nothing is waiting for a yes." : "A pick stays here until you approve it.";
+  const waiting = loaded.items.length === 0 ? "Nothing needs your approval right now." : "A pick stays here until you approve it.";
   return renderPanel({
     notice,
     token,
@@ -5166,7 +5412,7 @@ function publishHostLines(projectDir: string): { hostLine: string; costLine: str
   };
 }
 
-function renderPublishPage(token: string, projectDir: string, notice: string | null): string {
+function renderPublishPage(token: string, projectDir: string, notice: string | null, backendError = ""): string {
   const lines = publishHostLines(projectDir);
   const note = notice === null || notice === "" ? "" : `<p role="status">${escapeHtml(notice)}</p>`;
   return renderPanel({
@@ -5177,12 +5423,28 @@ function renderPublishPage(token: string, projectDir: string, notice: string | n
     current: "/approve",
     kicker: "Publish",
     status: "Nothing is sent until you confirm the host.",
-    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref })}`,
+    main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref, backendHtml: publishBackendHtml(projectDir, token, backendError) })}`,
   });
+}
+
+function publishBackendHtml(projectDir: string, token: string, error = ""): string {
+  try {
+    const answers = loadFacts(projectDir).answers.map((answer) => ({ id: answer.id, value: answer.value }));
+    if (!accountsNeeded(answers, readSiteBrief(projectDir) ?? "")) return "";
+    return renderBackendConnectForm(backendConnected(projectDir), token, error);
+  } catch {
+    return "";
+  }
 }
 
 async function publishConfirmedSite(projectDir: string): Promise<string> {
   if (!siteOutputReady(projectDir)) return "The site is not built yet. Nothing was sent.";
+  try {
+    await assertAccountsReady(projectDir);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message.trim() : "";
+    return message === "" ? "Sign-in is not live yet. Connect the database and sign-in service before publish." : message;
+  }
   const named = namedHostFromBrief(briefHostingText(projectDir));
   const file = path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json");
   await mkdir(path.dirname(file), { recursive: true });
@@ -5217,13 +5479,13 @@ function renderApprove(
     notice,
     token,
     title: "Approvals",
-    description: "Nothing is waiting for a yes. Publish waits until a site exists and you confirm the host.",
+    description: "Nothing needs your approval right now. Publish waits until a site exists and you confirm the host.",
     current: "/approve",
     kicker: "Approvals",
-    status: "Nothing is waiting for a yes.",
+    status: "Nothing needs your approval right now.",
     main: `<div class="hh-empty hh-rise hh-rise--2">
-        <h1 class="hh-empty__title">Nothing is waiting for a yes</h1>
-        <p>A plate shows up here when a brief or a prompt is ready for a decision.</p>
+        <h1 class="hh-empty__title">Nothing needs your approval right now</h1>
+        <p>A brief or a prompt appears here when it is ready for a decision.</p>
         <p class="hh-empty__next"><a class="hh-btn hh-btn--primary" href="${href}" data-tip="Opens the question that is still waiting.">${APPROVE_EMPTY_ACTION}</a></p>
       </div>
       ${projectDir === "" ? "" : launchCard(token, projectDir)}`,
@@ -5241,7 +5503,7 @@ function renderTools(
   const main =
     preflight === null
       ? `<div class="hh-empty hh-rise hh-rise--2"><h1 class="hh-empty__title">Install tools</h1><p>No tool report is on this desk yet.</p>${back}</div>`
-      : `<div class="hh-rise hh-rise--2"><h1 class="hh-title">Install tools</h1><p>These checks match the doctor. An install stays on this machine and waits for a yes.</p>${renderPreflight(preflight)}${back}</div>`;
+      : `<div class="hh-rise hh-rise--2"><h1 class="hh-title">Install tools</h1><p>These checks match the doctor. An install stays on this machine and waits for your approval.</p>${renderPreflight(preflight)}${back}</div>`;
   return renderPanel({
     notice,
     token,
@@ -5633,7 +5895,7 @@ function routeNav(current: RouteName | null): string {
     { href: "/", label: "Desk", icon: "desk", tip: "The interview. One question, then the next." },
     { href: "/context", label: "Context", icon: "context", tip: "What the Guide knows. Decisions, assets, and the running summary." },
     { href: "/brand", label: "Brand", icon: "brand", tip: "The brand kit. Palette, letters, and voice after the brief is approved." },
-    { href: "/approve", label: "Approvals", icon: "approve", tip: "Decisions waiting for a yes. The queue does not start without one." },
+    { href: "/approve", label: "Approvals", icon: "approve", tip: "Decisions that need your approval. The queue does not start without one." },
     { href: "/hh-dashboard", label: "Drive", icon: "drive", tip: "The local queue. Pause, cost, and what the build is doing." },
     { href: "/settings", label: "Settings", icon: "settings", tip: "Voice, model, and effort for this project." },
     { href: "/tools", label: "Install tools", icon: "tools", tip: "Which tools are on this machine, and how to install a missing one." },
@@ -5996,7 +6258,8 @@ function isAnswer(value: unknown): value is AnswerRecord {
       status === "SUGGESTED" ||
       status === "SKIPPED" ||
       status === "SOFT" ||
-      status === "IMPORTED")
+      status === "IMPORTED" ||
+      status === "NOT_APPLICABLE")
   );
 }
 
@@ -6232,7 +6495,88 @@ function galleryJson(opened: OpenedGallery): Record<string, unknown> {
   };
 }
 
-function renderGallery(token: string, view: GalleryView, notice: string | null = null): string {
+function collapseMovedOnSummary(card: string): string {
+  if (!card.includes('data-done="true"')) return card;
+  return `<details class="hh-summary-fold" data-summary-fold>
+    <summary>Project summary</summary>
+    ${card}
+  </details>`;
+}
+
+function flowPageStep(projectDir: string, from: string, main: string): number {
+  if (chatSiteBuilt(projectDir)) return 6;
+  if (main.includes('data-build="running"') || main.includes("data-build-progress")) return 6;
+  if (from === "/logo-ideas") return 4;
+  if (from === "/sections") return 5;
+  if (from === "/taste" || from === "/gallery") return 3;
+  return currentChatStep({ questionId: null, done: true, siteReady: false });
+}
+
+function renderFlowPage(
+  token: string,
+  title: string,
+  main: string,
+  notice: string | null = null,
+  script?: string,
+  from = "/",
+  projectDir = "",
+): string {
+  const answers = projectDir === "" ? [] : loadFacts(projectDir).answers;
+  const projectName = answers.find((answer) => answer.id === "Q-01")?.value.trim() ?? "";
+  const body = main.replaceAll("{{csrf}}", token).replaceAll("{{from}}", from);
+  const pageScript =
+    script === undefined ? "" : `    <script type="module" src="${escapeHtml(script)}"></script>\n`;
+  const imagine = body.includes('data-imagine="pending"') || body.includes('data-build="running"')
+    ? `    <script type="module" src="/client/flow-imagine.js"></script>\n`
+    : "";
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="hh-csrf" content="${escapeHtml(token)}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+${documentHeadExtras(title)}
+    <title>${escapeHtml(title)}</title>
+    <link rel="stylesheet" href="/src/design/tokens.css" />
+    <link rel="stylesheet" href="/src/design/type.css" />
+    <link rel="stylesheet" href="/src/design/components.css" />
+    <link rel="stylesheet" href="/src/shell.css" />
+    <link rel="stylesheet" href="/src/card.css" />
+    <link rel="stylesheet" href="/src/chat.css" />
+    <link rel="stylesheet" href="/src/flow/flow.css" />
+    <link rel="stylesheet" href="/src/grok-connection.css" />
+  </head>
+  <body class="hh-app" data-chat-shell>
+    <a class="hh-skip" href="#main">Skip to the panel</a>
+    <div class="hh-shell">
+      <header class="hh-top">
+        <div class="hh-brand">
+          <span class="hh-mark" aria-hidden="true">H</span>
+          <h1>Hitchhiker's Guide to Web Design</h1>
+          ${projectName === "" ? "" : `<span class="hh-project-name">${escapeHtml(projectName)}</span>`}
+        </div>
+        <div class="hh-topr">
+          ${renderSettingsMenu(token)}
+        </div>
+        ${deskMenu(token)}
+        ${routeNav(from === "/gallery" ? "/gallery" : null)}
+      </header>
+      ${renderStepBar(flowPageStep(projectDir, from, body))}
+      <main id="main" class="hh-read hh-read--board" data-hh-ready>
+        ${notice === null || notice === "" ? "" : `<p class="hh-error">${escapeHtml(notice)}</p>`}
+        ${body}
+      </main>
+      <details class="hh-project-fold" data-project-fold>
+        <summary>Project</summary>
+        <div data-project-slot></div>
+      </details>
+    </div>
+    <script type="module" src="/client/tooltip.js"></script>
+${pageScript}${imagine}  </body>
+</html>`;
+}
+
+function _renderGallery(token: string, view: GalleryView, notice: string | null = null): string {
   return renderPanel({
     notice,
     token,
@@ -6491,7 +6835,14 @@ function normalizePath(url: string): string | null {
 function parseTurnBody(
   raw: string,
   kind: "answer" | "suggest" | "skip",
-): { questionId: string; text?: string; assumed?: boolean; attachments?: unknown[] } | { error: string } {
+): {
+  questionId: string;
+  text?: string;
+  assumed?: boolean;
+  attachments?: unknown[];
+  baseRevision?: string;
+  confirmOwnerReplace?: boolean;
+} | { error: string } {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -6516,12 +6867,21 @@ function parseTurnBody(
   if (kind === "answer" && typeof text !== "string" && !Array.isArray(attachments)) {
     return { error: "Write an answer or skip." };
   }
-  const body: { questionId: string; text?: string; assumed?: boolean; attachments?: unknown[] } = {
+  const body: {
+    questionId: string;
+    text?: string;
+    assumed?: boolean;
+    attachments?: unknown[];
+    baseRevision?: string;
+    confirmOwnerReplace?: boolean;
+  } = {
     questionId,
   };
   if (typeof text === "string") body.text = text;
   if (Array.isArray(attachments)) body.attachments = attachments;
   if (kind === "answer" && value.assumed === true) body.assumed = true;
+  if (typeof value.baseRevision === "string") body.baseRevision = value.baseRevision;
+  if (value.confirmOwnerReplace === true) body.confirmOwnerReplace = true;
   return body;
 }
 
@@ -6635,8 +6995,15 @@ function latestStoredValue(projectDir: string, questionId: string): string | nul
  */
 async function editStoredAnswer(
   projectDir: string,
-  input: { kind: "answer" | "suggest" | "skip"; questionId: string; text?: string; assumed?: boolean },
-): Promise<boolean> {
+  input: {
+    kind: "answer" | "suggest" | "skip";
+    questionId: string;
+    text?: string;
+    assumed?: boolean;
+    baseRevision?: string;
+    confirmOwnerReplace?: boolean;
+  },
+): Promise<boolean | "conflict"> {
   if (input.kind !== "answer" || typeof input.text !== "string") return false;
   const latest = latestStoredValue(projectDir, input.questionId);
   if (latest === null || latest === input.text) return false;
@@ -6646,6 +7013,14 @@ async function editStoredAnswer(
       "An empty answer is not stored. Skip to keep the assumption.",
     );
   }
+  const { applyAnswerCorrection, inspectAnswerCorrection } = await import("@hitchhiker/engine");
+  const preview = inspectAnswerCorrection(projectDir, {
+    questionId: input.questionId,
+    ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
+    ...(input.confirmOwnerReplace === true ? { confirmOwnerReplace: true } : {}),
+  });
+  if (preview.conflict) return "conflict";
+  if (preview.needsConfirm) throw new OwnerReplaceRequired(preview.message, preview.revision);
   await reviseStoredAnswer(projectDir, input.questionId, input.text, input.assumed === true);
   await syncAnswer(projectDir, {
     questionId: input.questionId,
@@ -6654,11 +7029,18 @@ async function editStoredAnswer(
     moveCursor: false,
     summarize: false,
   });
-  markDependentsForReview(projectDir, input.questionId, input.text);
-  const briefFile = path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md");
-  if (existsSync(briefFile)) {
-    const brief = deterministicBrief(loadFacts(projectDir), "en");
-    await writeFile(briefFile, renderSiteBrief(brief), "utf8");
+  const saved = applyAnswerCorrection(projectDir, {
+    questionId: input.questionId,
+    text: input.text,
+    confirmOwnerReplace: true,
+  });
+  if (!saved.ok) return false;
+  scheduleGalleryMatch(projectDir, "correction");
+  if (existsSync(path.join(projectDir, ".hitchhiker", "approved-build-inputs.json"))) {
+    writeApprovedBuildInputs(projectDir);
+    if (siteOutputReady(projectDir) && !isGuidedSampleProject(projectDir)) {
+      markSiteNeedsRebuild(projectDir);
+    }
   }
   return true;
 }

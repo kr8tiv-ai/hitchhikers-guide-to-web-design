@@ -9,18 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { isMainThread, Worker } from "node:worker_threads";
-import {
-  clearProjectBuildRunner,
-  ensureSiteBuild,
-  readBuildRun,
-  resetSiteBuildWatch,
-  saveQueue,
-  setProjectBuildRunner,
-  setSiteBuildGate,
-  siteBuildSettled,
-  type BuildSpawn,
-  type BuildSpawnResult,
-} from "../src/index.ts";
+import type { BuildSpawn, BuildSpawnResult } from "../src/index.ts";
 import {
   conceptSourceFiles,
   duplicateSourceCounts,
@@ -115,6 +104,7 @@ function doc(title: string, description: string, body: string): string {
 }
 
 async function runBuild(dir: string, id: string, prompt: string, html: Record<string, string>, extra: Record<string, string>): Promise<{ reason: string; status: string }> {
+  const { setProjectBuildRunner, saveQueue, ensureSiteBuild, readBuildRun } = await import("../src/index.ts");
   nameProject(dir, "Example Site");
   writeText(dir, {
     ...extra,
@@ -128,6 +118,8 @@ async function runBuild(dir: string, id: string, prompt: string, html: Record<st
 }
 
 async function closeCheck(dir: string): Promise<{ reason: string; status: string }> {
+  // The structure-only workers don't need the full build runner.
+  const { siteBuildSettled, resetSiteBuildWatch, clearProjectBuildRunner, setSiteBuildGate } = await import("../src/index.ts");
   const source = [
     "---",
     "interface Row<T> { value: T }",

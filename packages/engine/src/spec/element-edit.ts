@@ -35,6 +35,7 @@ import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import { lessonsForRepair, onAcceptedCorrection } from "./lessons.ts";
 import { applyDesignGateResilience, readReviewProtocol } from "./review-protocol.ts";
 import { rerunSceneReviewAfterEdit } from "./comp-gate.ts";
+import { finishBuiltSite } from "./built-site.ts";
 
 export const ELEMENT_EDITS_REL = ".hitchhiker/qa/element-edits.json";
 export const ELEMENT_EDIT_SNAPSHOT_DIR = ".hitchhiker/qa/element-edit-snapshots";
@@ -172,6 +173,14 @@ export function readPendingElementEdit(projectDir: string): ElementEditRecord | 
   return null;
 }
 
+/** Desk and preview must not rewrite the built site while an edit is running or waiting for review. */
+export function elementEditHoldsSite(projectDir: string): boolean {
+  if (editJobs.has(path.resolve(projectDir))) return true;
+  const latest = readElementEditHistory(projectDir).at(-1) ?? null;
+  if (latest === null) return false;
+  return latest.status === "requested" || latest.status === "running" || latest.status === "applied" || latest.status === "failed";
+}
+
 export function updateElementEdit(
   projectDir: string,
   id: string,
@@ -231,10 +240,17 @@ export async function acceptElementEdit(projectDir: string, editId: string): Pro
   } catch {
     // The accepted bytes stay. A later compare reports any scene-review miss.
   }
-  writeAfterManifest(projectDir, current.id);
   const accepted = updateElementEdit(projectDir, current.id, { status: "accepted", reason: "" });
   await rerunDesignGatesForEdit(projectDir, accepted);
   applyDesignGateResilience(projectDir);
+  finishBuiltSite(projectDir);
+  const finished = readBuildRevision(projectDir);
+  writeBuildRevision(projectDir, {
+    ...finished,
+    outputDigest: safeDigest(projectDir),
+    outputDir: siteOutputReady(projectDir) ? resolveSiteOutputDir(projectDir).rel : finished.outputDir,
+  });
+  writeAfterManifest(projectDir, current.id);
   return accepted;
 }
 
@@ -266,6 +282,7 @@ export async function revertElementEdit(projectDir: string, editId: string): Pro
     throw new Error("Revert an edit after it has run.");
   }
   restoreSnapshot(projectDir, current, true);
+  finishBuiltSite(projectDir);
   const record = readBuildRevision(projectDir);
   writeBuildRevision(projectDir, {
     ...record,
@@ -321,6 +338,7 @@ async function runElementEditJob(projectDir: string, editId: string): Promise<El
         note: current.instruction,
       });
     }
+    finishBuiltSite(projectDir);
     writeAfterManifest(projectDir, current.id);
     return updateElementEdit(projectDir, current.id, {
       status: "applied",

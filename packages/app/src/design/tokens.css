@@ -2,23 +2,23 @@
 
 :root {
   --color-surface-light: #f6f6f4;
-  --color-surface-dark: #17191c;
+  --color-surface-dark: #121417;
   --color-ink-light: #17191c;
-  --color-ink-dark: #f6f6f4;
-  --color-muted-light: #4a5058;
-  --color-muted-dark: #b7bcc3;
-  --color-accent-light: #1d7a43;
-  --color-accent-dark: #7dcea0;
+  --color-ink-dark: #f4f5f6;
+  --color-muted-light: #5f646b;
+  --color-muted-dark: #b4b8be;
+  --color-accent-light: #111418;
+  --color-accent-dark: #d5d8dc;
   --color-accent-ink-light: #ffffff;
-  --color-accent-ink-dark: #102016;
-  --color-success-light: #1b5c3a;
-  --color-success-dark: #9dceb6;
+  --color-accent-ink-dark: #111418;
+  --color-success-light: #1d7a43;
+  --color-success-dark: #8fd4a8;
   --color-warning-light: #7a4208;
   --color-warning-dark: #f0c98a;
   --color-danger-light: #8e2430;
   --color-danger-dark: #f0b0a6;
   --color-focus-light: #17191c;
-  --color-focus-dark: #f6f6f4;
+  --color-focus-dark: #f4f5f6;
 
   --space-0: 0px;
   --space-1: 4px;
@@ -58,8 +58,8 @@
   --type-small: clamp(0.875rem, 0.84rem + 0.15vw, 1rem);
   --type-micro: 0.6875rem;
 
-  --font-display: Inter, "Segoe UI", system-ui, sans-serif;
-  --font-text: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Inter", "Segoe UI", sans-serif;
+  --font-text: "Inter", "Segoe UI", sans-serif;
 
   --measure: 40rem;
   --rail: 17.5rem;

@@ -60,7 +60,7 @@ test("an answer runs the judge and a skip does not, on grok-4.7-build-fast at th
     const planned = planInterview(req, defaultConfig());
     assert.equal(planned.model, INTERVIEW_MODEL);
     assert.equal(planned.model, "grok-4.7-build-fast");
-    assert.equal(planned.effort, "xhigh");
+    assert.equal(planned.effort, "medium");
     assert.equal(planned.interview, true);
     if (req.task === "pushback-judge") return hit({ vague: false, quote: "", sharperChoice: "" });
     if (req.task === "guide-message") {
@@ -81,7 +81,7 @@ test("an answer runs the judge and a skip does not, on grok-4.7-build-fast at th
     for (const task of ["pushback-judge", "guide-message"] as const) {
       const planned = planInterview({ task, effort: "medium" }, picked);
       assert.equal(planned.model, "grok-4.7-build-fast");
-      assert.equal(planned.effort, "high");
+      assert.equal(planned.effort, "medium");
     }
   } finally {
     removeTempDir(projectDir);

@@ -2,7 +2,7 @@
  * Spec 027. One-click live preview, /site-preview/, MIME types, and Origin checks.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,6 +13,7 @@ import {
   chooseHandoverFallback,
   recordSceneCandidates,
   sceneCandidateRel,
+  writeBackendConnection,
   writeDesignLock,
   writeSectionLineup,
 } from "@hitchhiker/engine";
@@ -133,6 +134,35 @@ test("GET /site-preview/ serves the built site, assets, and rejects path travers
     const rebuilt = await request(handle.port, "GET", "/site-preview/");
     assert.equal(rebuilt.status, 200);
     assert.match(rebuilt.body.toString("utf8"), /Revision B/);
+  } finally {
+    await handle?.close();
+    removeTempDir(dir);
+  }
+});
+
+test("preview requests never rewrite a finished homepage, including when its assets load", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-027-readonly-"));
+  let handle: ServerHandle | undefined;
+  try {
+    seedLocked(dir);
+    writeOutput(dir, "dist", "Accepted edit");
+    writeFileSync(path.join(dir, "dist", "listings.html"), "<main>Listings</main>");
+    writeBackendConnection(dir, "https://media.example.test", "anon-public");
+    handle = await startServer({ projectDir: dir, open: false });
+    const home = path.join(dir, "dist", "index.html");
+    const original = readFileSync(home);
+    utimesSync(home, 1_700_000_000, 1_700_000_000);
+    const before = statSync(home).mtimeMs;
+    const { port } = handle;
+    const listings = await request(port, "GET", "/site-preview/listings.html");
+    const pages = await Promise.all(["", "site.css", "clip.mp4", "index.html"].map(
+      (rel) => request(port, "GET", "/site-preview/" + rel),
+    ));
+    assert.ok(pages.every((page) => page.status === 200));
+    assert.deepEqual(readFileSync(home), original);
+    assert.equal(statSync(home).mtimeMs, before);
+    assert.match(String(listings.headers["content-security-policy"]), /media-src 'self' https:\/\/media\.example\.test;/);
+    assert.match(String(pages[0]?.headers["content-security-policy"]), /media-src 'self';/);
   } finally {
     await handle?.close();
     removeTempDir(dir);

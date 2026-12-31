@@ -9,7 +9,7 @@ export const PROJECT_FILE_SCHEMA_VERSION = 1;
 
 export const APP_NAME = "The Hitchhiker's Guide to Web Design";
 
-export const ANSWER_STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED"] as const;
+export const ANSWER_STATUSES = ["ANSWERED", "SUGGESTED", "SKIPPED", "SOFT", "IMPORTED", "NOT_APPLICABLE"] as const;
 
 export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
 
@@ -114,5 +114,5 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function assumptionFor(status: AnswerStatus): boolean {
-  return status === "SUGGESTED" || status === "SKIPPED";
+  return status === "SUGGESTED" || status === "SKIPPED" || status === "NOT_APPLICABLE";
 }

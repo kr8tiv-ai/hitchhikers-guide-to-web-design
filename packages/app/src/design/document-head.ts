@@ -7,7 +7,10 @@
 import { DEFAULT_DESCRIPTION, identityHead } from "../server/head.ts";
 import { escapeHtml } from "../card.ts";
 
-const FONT_PRELOADS: readonly string[] = [];
+const FONT_PRELOADS = [
+  "/public/fonts/Inter-Regular.woff2",
+  "/public/fonts/Inter-SemiBold.woff2",
+] as const;
 
 export function documentHeadExtras(description: string): string {
   const safe = description.trim().length === 0 ? DEFAULT_DESCRIPTION : description;

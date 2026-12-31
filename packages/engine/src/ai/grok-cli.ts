@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { GuideConfig } from "../config.ts";
-import { planInterview } from "../guide/interview-call.ts";
+import { INTERVIEW_MAX_TURNS, isInterviewTask, planInterview } from "../guide/interview-call.ts";
 import { hiddenChildOptions } from "../hidden-child.ts";
 import { findNamedFile, listDirCached } from "../path-names.ts";
 import { launchProcess } from "../process-launch.ts";
@@ -15,6 +15,16 @@ import type { ThinkRequest } from "./think.ts";
  * Plan mode is added beside it when `--permission-mode` is in the help set.
  */
 export const READ_ONLY_TOOLS = "read_file,grep,list_dir";
+
+/** Gallery search tools. Grok CLI 1.0.77 accepts these names even when help omits them. */
+export const GALLERY_MATCH_TOOLS = "read_file,grep,list_dir,web_search,web_fetch";
+
+/**
+ * Interview helpers are text-only. CLI 1.0.77 treats an empty `--tools` as
+ * "flag omitted", so the call lists `read_file` and then disallows it.
+ */
+export const INTERVIEW_TOOLS = "read_file";
+export const INTERVIEW_DISALLOWED_TOOLS = "read_file,search_tool,use_tool";
 
 /** Prompts over this size move from `-p` to `--prompt-file`. */
 export const PROMPT_FILE_BYTES = 24 * 1024;
@@ -234,7 +244,15 @@ export function planGrokCall(
   push(argv, flags, "--no-auto-update");
   push(argv, flags, "--no-alt-screen");
   push(argv, flags, "--permission-mode", "plan");
-  if (!planned.interview) push(argv, flags, "--tools", READ_ONLY_TOOLS);
+  if (req.task === "gallery-match") {
+    argv.push("--tools", req.webSearch === false ? READ_ONLY_TOOLS : GALLERY_MATCH_TOOLS);
+  } else if (planned.interview) {
+    // Help may omit these flags. CLI 1.0.77 still needs both to keep tools off.
+    argv.push("--tools", INTERVIEW_TOOLS);
+    argv.push("--disallowed-tools", INTERVIEW_DISALLOWED_TOOLS);
+  } else {
+    push(argv, flags, "--tools", READ_ONLY_TOOLS);
+  }
   push(argv, flags, "--max-turns", String(turns));
   push(argv, flags, "--output-format", "json");
   if (req.schema !== undefined) {
@@ -332,7 +350,11 @@ export function resolveEffort(req: ThinkRequest<unknown>, cfg: GuideConfig): "me
 }
 
 function resolveTurns(req: ThinkRequest<unknown>): number {
-  if (req.maxTurns === undefined) return 1;
+  if (req.maxTurns === undefined) {
+    if (req.task === "gallery-match") return 8;
+    if (isInterviewTask(req.task)) return INTERVIEW_MAX_TURNS;
+    return 1;
+  }
   if (!Number.isInteger(req.maxTurns) || req.maxTurns < 1 || req.maxTurns > 100) {
     throw new ThinkInputError("maxTurns must be an integer from 1 to 100.");
   }

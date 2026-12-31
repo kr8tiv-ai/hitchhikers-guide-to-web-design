@@ -20,7 +20,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { recordApprovalYes, type SpawnLike } from "@hitchhiker/engine";
+import { assertAccountsReady, recordApprovalYes, type SpawnLike } from "@hitchhiker/engine";
 import { deployCloudflare } from "./cloudflare.ts";
 import { judgeLaunchChecklist, prepareLaunchChecklist } from "./post-deploy-live.ts";
 import {
@@ -368,6 +368,7 @@ export async function deploy(
   }
 
   const decision = await readSiteShape(projectDir);
+  await assertAccountsReady(projectDir);
   if (target === "hostinger") {
     return finishDeploy(projectDir, await deployToHostinger(projectDir, decision, deps));
   }

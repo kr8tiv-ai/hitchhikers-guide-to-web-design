@@ -58,6 +58,9 @@ export {
   GrokUnavailableError,
   PROMPT_FILE_BYTES,
   READ_ONLY_TOOLS,
+  INTERVIEW_TOOLS,
+  INTERVIEW_DISALLOWED_TOOLS,
+  GALLERY_MATCH_TOOLS,
   ThinkInputError,
   BILLING_TOP_UP,
   GrokBillingError,
@@ -169,11 +172,154 @@ export type { AnswerRecord } from "./required.ts";
 export { InterviewError, emitDesignStages, openInterview, readRevisitId, writeRevisitId } from "./interview.ts";
 export { BASE_QUESTION_IDS, canonicalQuestionId, idsFor, latestRecord, latestText } from "./guide/answer-ids.ts";
 export { BUILDER_INPUTS } from "./guide/builder-inputs.ts";
-export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers } from "./guide/accounts-scope.ts";
+export { ACCOUNTS_SCOPE_LINE, accountsScopeFromAnswers, featuresWithAccounts } from "./guide/accounts-scope.ts";
+export {
+  CHOICE_DESTINATIONS,
+  MOTION_COPY,
+  MOTION_STYLES,
+  VIDEO_CHOICES,
+  assumedLine,
+  filmWanted,
+  findOwnerVideo,
+  mediaPlanFromAnswers,
+  mediaPlanFromBrief,
+  motionStyleFromText,
+  resolveMedia,
+  resolveProjectMedia,
+  videoChoiceFromText,
+} from "./spec/media-plan.ts";
+export type { MediaPlan, MotionStyle, ResolvedMedia, VideoChoice, VideoSource } from "./spec/media-plan.ts";
+export { clearScrollFilm, homepagePath, scrollFilmFrame, scrollFilmMarkup, seamJoin, writeScrollFilm } from "./spec/scroll-film.ts";
+export {
+  clearSiteRebuildMark,
+  finishBuiltSite,
+  finishBuiltSiteWithFilm,
+  markSiteNeedsRebuild,
+  setOpeningFilmGenerator,
+  siteNeedsRebuild,
+} from "./spec/built-site.ts";
+export { FakeAccountsBackend, NOT_LIVE_LINE, AccountsError } from "./accounts/backend.ts";
+export { checkListingUpload, VIDEO_LIMIT_LINE, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES } from "./accounts/limits.ts";
+export { LISTINGS_SCHEMA_SQL, ownerMayEdit } from "./accounts/schema.ts";
+export {
+  backendConnected,
+  parseBackendConnection,
+  readBackendConnection,
+  writeBackendConnection,
+} from "./accounts/connect.ts";
+export { accountsNeeded, assertAccountsReady, checkAccountsPublish } from "./accounts/publish-check.ts";
+export { writeAccountsSite } from "./accounts/site.ts";
+export {
+  TASTE_REL,
+  TASTE_ROUNDS,
+  applyTasteChoice,
+  currentTasteRound,
+  emptyTaste,
+  readTaste,
+  tasteRounds,
+  tasteSummary,
+  writeTaste,
+} from "./guide/taste-finding.ts";
+export type { TasteChoice, TastePick, TasteRound, TasteSide, TasteState } from "./guide/taste-finding.ts";
+export {
+  TAILORED_REL,
+  TAILORED_SIZE,
+  continueTailored,
+  rejectedTailored,
+  dealTailored,
+  emptyTailored,
+  galleryPreviewRel,
+  pickTailoredFour,
+  readTailored,
+  recordTailoredReaction,
+  skipTailored,
+  tailoredCards,
+  writeTailored,
+} from "./guide/tailored-gallery.ts";
+export type { TailoredAnswer, TailoredCard, TailoredReaction, TailoredReactionRow, TailoredState } from "./guide/tailored-gallery.ts";
+export {
+  answersFromProject,
+  awaitGalleryMatch,
+  ensureGalleryMatchReady,
+  galleryMatchPending,
+  galleryMatchStatus,
+  galleryPackForMatch,
+  liveGalleryMatchAllowed,
+  matchGalleryWithGrok,
+  prepareTailoredGallery,
+  refreshGalleryMatch,
+  scheduleGalleryMatch,
+  setGalleryMatchThink,
+  showGalleryMatchNow,
+  sourceGalleryPool,
+} from "./guide/gallery-match.ts";
+export {
+  FLOW_BUILD_REL,
+  applyFlowChoice,
+  flowValuesForBuild,
+  writeBriefHeading,
+  writeFlowBuild,
+} from "./guide/flow-brief.ts";
+export {
+  APPROVED_INPUTS_REL,
+  APPROVED_PREVIEW_REL,
+  APPROVED_SUMMARY_REL,
+  approvedInputsDigest,
+  approvedRendererBlock,
+  compileApprovedBuildInputs,
+  routesFromPagesAnswer,
+  readApprovedPreview,
+  readFlowBuildJob,
+  renderApprovedMarkdown,
+  renderApprovedPreview,
+  stableApprovedSerialize,
+  startApprovedFlowBuild,
+  writeApprovedBuildInputs,
+  writeApprovedSiteOutput,
+  writeFlowBuildJob,
+} from "./guide/approved-build-inputs.ts";
+export type {
+  AccountsSlot,
+  ApprovedBuildInputs,
+  ApprovedLogoInput,
+  ApprovedSectionInput,
+  FlowBuildJob,
+  MediaPlanSlot,
+} from "./guide/approved-build-inputs.ts";
+export { audienceRoutingFromAnswers, audienceRoutingSentence } from "./guide/audience-routing.ts";
+export type { AudienceEntry, AudienceRouting } from "./guide/audience-routing.ts";
+export {
+  applyAnswerCorrection,
+  inspectAnswerCorrection,
+  bumpProjectRevision,
+  finishPendingJob,
+  readPendingJobs,
+  readProjectRevision,
+  recordPendingJob,
+  rememberOwnerEdit,
+} from "./guide/answer-correction.ts";
+export type { CorrectionResult, PendingJob, ProjectRevision } from "./guide/answer-correction.ts";
+export type { FlowBuildInputs } from "./guide/flow-brief.ts";
+export {
+  FLOW_CHOICES,
+  FLOW_PHASES,
+  FLOW_REL,
+  approvePhase,
+  assumedLabel,
+  canStartPhase,
+  destinationsForInterview,
+  editEarlierPhase,
+  emptyFlow,
+  everyChoiceHasDestination,
+  readFlow,
+  resumeAgrees,
+  writeFlow,
+} from "./guide/flow-state.ts";
+export type { AssumedField, FlowChoice, FlowPhase, FlowState } from "./guide/flow-state.ts";
 export { INTERVIEW_NEXT_ACTION, interviewSummary } from "./guide/interview-summary.ts";
 export { REVIEW_NOTE, markDependentsForReview, readAnswerReview } from "./guide/answer-review.ts";
 export { adaptiveOffer, baseQuestionIds, followUpNeeded, suggestedButtons, tasteRoundStillOpen } from "./guide/interview-adaptive.ts";
-export { advanceDesignStages, designGateReason, designReadyForBuild } from "./spec/design-stages.ts";
+export { advanceDesignStages, chosenFlowSectionIds, designGateReason, designReadyForBuild, writeChosenSitemap } from "./spec/design-stages.ts";
 export { readDesignLock, writeDesignLock } from "./spec/design-lock.ts";
 export type { DesignLockRecord } from "./spec/design-lock.ts";
 export {
@@ -205,6 +351,46 @@ export {
   writeSectionLineup,
 } from "./spec/section-lineup.ts";
 export type { LineupSection } from "./spec/section-lineup.ts";
+export {
+  SECTION_FLOW_REL,
+  SECTION_TRANSITIONS,
+  addSection,
+  askSectionChange,
+  beginSectionDesign,
+  chooseTransition,
+  clickToEditHint,
+  emptySectionFlow,
+  failSectionImagine,
+  failTransitionImagine,
+  clearTransitionError,
+  retrySectionImagine,
+  goBackSection,
+  moreSectionOptions,
+  pickSectionOption,
+  readyForBuild,
+  readSectionFlow,
+  recordSectionImage,
+  rememberTransition,
+  rememberTransitionNote,
+  sectionDesignPending,
+  sectionProgress,
+  seedSectionsFromAnswers,
+  startSectionChoice,
+  toggleSection,
+  transitionClipRel,
+  videoWanted,
+  writeSectionFlow,
+} from "./spec/section-design-flow.ts";
+export type {
+  SeamPick,
+  SectionAnswer,
+  SectionChoice,
+  SectionDesignContext,
+  SectionFlowState,
+  SectionOption,
+  SectionPick,
+  SectionTransitionId,
+} from "./spec/section-design-flow.ts";
 export {
   BLUEPRINTS_REL,
   BlueprintError,
@@ -368,6 +554,7 @@ export {
 } from "./spec/blueprint-export.ts";
 export {
   CHROMIUM_INSTALL,
+  chromiumInstalled,
   approvedRevisionDigest,
   computeTaskInputHash,
   exportFilesHold,
@@ -511,6 +698,8 @@ export {
   approveSiteBrief,
   approveSitePlan,
   draftSiteBrief,
+  ensureChatBrief,
+  startChatSiteBuild,
   startSiteBuild,
   planDraftInFlight,
   inflightBriefDraft,
@@ -521,6 +710,32 @@ export {
 } from "./guide/brief-desk.ts";
 export type { BriefDeskView, BriefSource } from "./guide/brief-desk.ts";
 export { generateBriefPlan, planFromBrief } from "./spec/brief-plan.ts";
+export {
+  CHAT_BUILD_PLAN_REL,
+  CHAT_BUILD_PROGRESS_REL,
+  CHAT_SITE_BUILD_REL,
+  chatBuildStepTitle,
+  chatCloseFindings,
+  chatSiteBuildActive,
+  markChatSiteBuild,
+  planChatSiteBuild,
+  prepareChatSiteBuild,
+  noteChatPhotoProgress,
+  syncChatFonts,
+  readChatBuildPlan,
+  readChatBuildProgress,
+} from "./guide/chat-site-build.ts";
+export type { ChatBuildEffort, ChatBuildPlan, ChatBuildProgress, ChatBuildStep } from "./guide/chat-site-build.ts";
+export { SECTION_MEDIA_REL, readSectionMedia, writeSectionMedia } from "./guide/section-media.ts";
+export type { SectionMediaChoice, SectionMediaMap } from "./guide/section-media.ts";
+export {
+  CHAT_PHOTO_FAIL,
+  prepareChatSectionMedia,
+  setChatImagineDeps,
+  setChatImagineProvider,
+  setChatMediaRunner,
+} from "./guide/chat-section-media.ts";
+export type { ChatImagineDeps, ChatImagineProvider } from "./guide/chat-section-media.ts";
 export {
   PHONE_FRAME_MAX_MS,
   PHONE_LONG_TASK_MAX_MS,
@@ -984,7 +1199,7 @@ export {
 } from "./guide/guidance.ts";
 export { judgePushback, followUpChoices } from "./guide/pushback-judge.ts";
 export { STATIC_ANSWER_ERROR, bannedAnswer } from "./guide/answer-guard.ts";
-export { INTERVIEW_MODEL, planInterview, interviewEffort, callCwd, isInterviewTask } from "./guide/interview-call.ts";
+export { INTERVIEW_MODEL, INTERVIEW_CALL_EFFORT, INTERVIEW_MAX_TURNS, planInterview, interviewEffort, callCwd, isInterviewTask } from "./guide/interview-call.ts";
 export {
   loadSessionState,
   gateQuestion,
@@ -1148,6 +1363,32 @@ export {
   writeBrandKit,
 } from "./brand/kit-from-interview.ts";
 export type { BrandAnswer, BrandPalette } from "./brand/kit-from-interview.ts";
+export {
+  LOGO_IDEAS_REL,
+  LOGO_KIT_REL,
+  emptyLogo,
+  failLogoImagine,
+  logoBriefFromAnswers,
+  logoIdeasFailed,
+  logoIdeasPending,
+  retryLogoImagine,
+  logoImaginePrompts,
+  makeLogoIdeas,
+  ownerHasLogo,
+  paidApiAllowed,
+  recordImagineLogo,
+  pickLogo,
+  readLogoIdeas,
+  refineLogo,
+  savePickedLogo,
+  showMoreLogoIdeas,
+  savedLogoFile,
+  startLogoIdeas,
+  useUploadedLogo,
+  writeLogoIdeas,
+} from "./brand/logo-ideas.ts";
+export type { LogoBrief, LogoOption, LogoState } from "./brand/logo-ideas.ts";
+export { sampleFontPairings } from "./brand/font-pairings.ts";
 export {
   REFERENCE_USER_AGENT,
   ReferenceExtractError,
@@ -1387,6 +1628,7 @@ export {
   offlineMessage,
   parseRegPath,
   planFingerprint,
+  chromiumBinaryRelatives,
   playwrightBrowsersCache,
   policyForHost,
   probePathTools,
@@ -1450,6 +1692,7 @@ export {
   ELEMENT_EDITS_REL,
   ELEMENT_EDIT_SNAPSHOT_DIR,
   acceptElementEdit,
+  elementEditHoldsSite,
   elementEditSettled,
   readElementEdit,
   readElementEditHistory,

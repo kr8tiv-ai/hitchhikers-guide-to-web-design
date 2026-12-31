@@ -8,7 +8,7 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSy
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { hiddenChildOptions } from "../hidden-child.ts";
-import { packagedModule } from "../packaged-dir.ts";
+import { packagedModule, packagedPackage } from "../packaged-dir.ts";
 import { GrokMissingError, resolveGrokCommand } from "../ai/grok-cli.ts";
 import { appendAiOutcome } from "../ai/think.ts";
 import {
@@ -38,6 +38,38 @@ import {
   type QueueStatus,
 } from "../queue-file.ts";
 import { writeBrandKit } from "../brand/kit-from-interview.ts";
+import { approvedRendererBlock } from "./approved-build-inputs.ts";
+import {
+  CHAT_DISALLOWED_TOOLS,
+  CHAT_FILE_SCHEMA,
+  CHAT_LAYOUT_TOOLS,
+  afterChatBuildStep,
+  chatBuildStepTitle,
+  chatCloseFindings,
+  chatContinuationText,
+  chatCorrectionPrompt,
+  chatPlanRequirements,
+  chatPromptEffort,
+  chatPromptImages,
+  chatRepairPromptPath,
+  chatSiteBuildActive,
+  chatTurnCap,
+  downscaleChatImage,
+  finishChatSiteBuild,
+  noteChatBuildProgress,
+  noteChatPhotoProgress,
+  parseChatFiles,
+  planChatSiteBuild,
+  prepareChatSiteBuild,
+  readChatBuildPlan,
+  refreshChatBuildPrompts,
+  runChatAstroBuild,
+  writeChatDesignTokens,
+  writeChatFiles,
+  writeChatRepairPrompt,
+} from "./chat-site-build.ts";
+import { CHAT_PHOTO_FAIL, chatMediaGenerationReady, prepareChatSectionMedia } from "./chat-section-media.ts";
+import { readFlowBuildJob, writeFlowBuildJob } from "./approved-build-inputs.ts";
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
@@ -52,6 +84,7 @@ import {
   approvedRevisionDigest,
   outputDigest,
   readBuildRevision,
+  chromiumInstalled,
   writeBuildRevision,
 } from "../spec/build-revision.ts";
 import { lessonsForRepair, onAcceptedCorrection } from "../spec/lessons.ts";
@@ -68,6 +101,9 @@ import { generateBriefPlan, planFromBrief, type BriefAnswer } from "../spec/brie
 import { decideStack, writeStackDecision } from "../spec/stack-from-brief.ts";
 import { styleWorldFrom } from "../spec/art-direction.ts";
 import { writeSectionStillPlan } from "../spec/section-stills.ts";
+import { writeAccountsSite } from "../accounts/site.ts";
+import { resolveProjectMedia } from "../spec/media-plan.ts";
+import { clearScrollFilm, writeScrollFilm } from "../spec/scroll-film.ts";
 import {
   designLanguageFor,
   knowledgeRoot,
@@ -170,6 +206,7 @@ const SKIP_DIRS = new Set([
   ".svelte-kit",
   ".vercel",
   ".output",
+  ".pnpm-store",
   "dist",
 ]);
 const LINE_CAP = 6;
@@ -244,6 +281,8 @@ export interface BuildRunView {
   outsideAccess: OutsideAccess[];
   /** Turns reported by the stream. Null when the run did not say. */
   turns: number | null;
+  /** Readable chat-flow step title. Empty on the older build path. */
+  stepTitle?: string;
   /** Desk turn cap. Null when the desk set none. */
   turnCap: number | null;
   /** Final stop reason that meant a cap, or empty. */
@@ -295,6 +334,8 @@ interface RunFile {
   /** The next spawn continues this session. Human Retry sets it. */
   resumeNext?: boolean;
   turnLimited?: boolean;
+  /** Readable chat-flow step title. Empty on the older build path. */
+  stepTitle?: string;
   /** Visible-copy counts taken before this prompt's session. A retry replaces it. */
   copyBaseline?: VisibleCopyBaseline;
 }
@@ -549,23 +590,92 @@ export function continueSiteBuild(projectDir: string, promptId?: string): Promis
  * grok --help lists --max-turns with no default, so omitting it leaves the
  * run uncapped. A site build stops on a real blocker, not a turn count.
  */
-export function buildSpawnArgs(cwd: string, promptPath: string, resumeSessionId?: string): string[] {
+export function buildSpawnArgs(
+  cwd: string,
+  promptPath: string,
+  resumeSessionId?: string,
+  options?: { effort?: string; images?: readonly string[]; maxTurns?: number; chat?: boolean },
+): string[] {
   const head = ["--no-auto-update", "--no-alt-screen"];
   if (resumeSessionId !== undefined && resumeSessionId !== "") head.push("--resume", resumeSessionId);
+  const effort = options?.effort !== undefined && options.effort !== "" ? options.effort : BUILD_EFFORT;
+  const images = options?.images ?? [];
+  const promptFile = images.length > 0 ? writeImagePromptFile(cwd, promptPath, images, options?.chat === true) : promptPath;
+  const chat = options?.chat === true;
   return [
     ...head,
     "--prompt-file",
-    promptPath,
+    promptFile,
     "-m",
     BUILD_MODEL,
     "--cwd",
     cwd,
     "--output-format",
-    "streaming-json",
+    chat ? "json" : "streaming-json",
     "--effort",
-    BUILD_EFFORT,
+    effort,
+    ...(options?.maxTurns !== undefined && options.maxTurns > 0 ? ["--max-turns", String(options.maxTurns)] : []),
+    ...(chat
+      ? [
+          "--tools",
+          CHAT_LAYOUT_TOOLS,
+          "--disallowed-tools",
+          CHAT_DISALLOWED_TOOLS,
+          "--json-schema",
+          JSON.stringify(CHAT_FILE_SCHEMA),
+        ]
+      : []),
     ...buildConfinementArgs(cwd),
   ];
+}
+
+/** Same image content blocks grok-cli.ts writes for --prompt-json. */
+function writeImagePromptFile(cwd: string, promptPath: string, images: readonly string[], chat = false): string {
+  const prompt = readOptional(promptPath);
+  const blocks: Array<Record<string, string>> = [{ type: "text", text: prompt }];
+  for (const image of images) {
+    if (!existsSync(image)) continue;
+    const attached = chat ? downscaleChatImage(cwd, image) : image;
+    const bytes = readFileSync(attached);
+    if (bytes.byteLength > 20 * 1024 * 1024) continue;
+    blocks.push({
+      type: "image",
+      mimeType: imageMime(attached),
+      data: bytes.toString("base64"),
+    });
+  }
+  const dir = path.join(cwd, ".hitchhiker", "tmp");
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `prompt-${path.basename(promptPath, path.extname(promptPath))}.json`);
+  writeFileSync(file, JSON.stringify(blocks), "utf8");
+  return file;
+}
+
+function imageMime(filePath: string): string {
+  switch (path.extname(filePath).toLowerCase()) {
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".gif":
+      return "image/gif";
+    case ".webp":
+      return "image/webp";
+    case ".svg":
+      return "image/svg+xml";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function effortForPrompt(projectDir: string, promptId: string): string {
+  const chat = chatPromptEffort(projectDir, promptId);
+  if (chat !== "") return chat;
+  const text = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
+  const match = /^effort:\s*(\S+)\s*$/m.exec(text);
+  const effort = match?.[1]?.trim() ?? "";
+  return effort === "" ? BUILD_EFFORT : effort;
 }
 
 export function installLiveBuildRunner(env: NodeJS.ProcessEnv = process.env): void {
@@ -841,6 +951,38 @@ export function recordStackDecision(projectDir: string, briefMarkdown: string): 
   return chosenStack(projectDir, briefMarkdown, briefAnswers(projectDir));
 }
 
+function writeMediaPlanFile(projectDir: string, answers: readonly BriefAnswer[], brief = ""): void {
+  const { plan, resolved } = resolveProjectMedia(projectDir, answers, brief);
+  const dir = path.join(projectDir, ".hitchhiker");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "media-plan.json"), `${JSON.stringify({ ...plan, resolved }, null, 2)}\n`, "utf8");
+}
+
+function writeHomepageFilm(projectDir: string, answers: readonly BriefAnswer[], brief: string): void {
+  const { resolved } = resolveProjectMedia(projectDir, answers, brief);
+  if (resolved.kind === "still") {
+    clearScrollFilm(projectDir);
+    return;
+  }
+  if (resolved.kind === "awaiting-upload") {
+    writeScrollFilm(projectDir, "", "hero-film.jpg", false);
+    return;
+  }
+  if (resolved.kind === "video") {
+    writeScrollFilm(projectDir, resolved.asset, "hero-film.jpg");
+    return;
+  }
+  writeScrollFilm(projectDir, "hero-film.mp4", "hero-film.jpg");
+}
+
+function refreshBuildInputs(projectDir: string, briefMarkdown: string, answers: readonly BriefAnswer[]): void {
+  const planned = planFromBrief(briefMarkdown, answers);
+  writeSectionStillPlan(projectDir, briefMarkdown, answers, planned.pages);
+  writeMediaPlanFile(projectDir, answers, briefMarkdown);
+  writeAccountsSite(projectDir, answers, briefMarkdown);
+  writeHomepageFilm(projectDir, answers, briefMarkdown);
+}
+
 function briefAnswers(projectDir: string): BriefAnswer[] {
   try {
     return loadFacts(projectDir).answers.map((answer) =>
@@ -896,17 +1038,28 @@ export function projectPlanCoverage(projectDir: string, briefMarkdown: string): 
   const existing = readPromptTasks(projectDir);
   // No prompt files yet: the brief is not a plan, so there is nothing to cover.
   if (existing.length === 0) return { rows: [], ok: false, uncovered: [], message: "" };
-  const rows = planCoverageRows(planned.requirements, existing);
+  const requirements = chatSiteBuildActive(projectDir) ? chatPlanRequirements(planChatSiteBuild(projectDir)) : planned.requirements;
+  const rows = planCoverageRows(requirements, existing);
   const uncovered = rows.filter((row) => !row.covered).map((row) => ({ id: row.id, label: row.label }));
   return { rows, ok: uncovered.length === 0, uncovered, message: planCoverageMessage(uncovered) };
 }
 
 /** Write the prompt queue from the brief. Does not start the build and does not write DESIGN.md. */
 export async function draftBriefPlan(projectDir: string, briefMarkdown: string): Promise<string[]> {
+  if (chatSiteBuildActive(projectDir)) {
+    const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
+    refreshBuildInputs(projectDir, briefMarkdown, briefAnswers(projectDir));
+    writeChatDesignTokens(projectDir);
+    await prepareChatSectionMedia(projectDir);
+    refreshChatBuildPrompts(projectDir, briefMarkdown);
+    writeVisualTruth(projectDir);
+    return ids;
+  }
   const answers = briefAnswers(projectDir);
   const stack = chosenStack(projectDir, briefMarkdown, answers);
   const existing = readPromptTasks(projectDir);
   if (existing.length > 0) {
+    refreshBuildInputs(projectDir, briefMarkdown, answers);
     writeVisualTruth(projectDir);
     return existing
       .map((task) => task.promptId)
@@ -914,7 +1067,7 @@ export async function draftBriefPlan(projectDir: string, briefMarkdown: string):
   }
   const planned = planFromBrief(briefMarkdown, answers);
   const { prompts } = generateBriefPlan(briefMarkdown, stack, answers);
-  writeSectionStillPlan(projectDir, briefMarkdown, answers, planned.pages);
+  refreshBuildInputs(projectDir, briefMarkdown, answers);
   writeBrandKit(projectDir, answers);
   writeMotionModule(
     projectDir,
@@ -952,7 +1105,25 @@ async function mergeBuildQueue(projectDir: string, ids: readonly string[]): Prom
   await saveBuildQueue(projectDir, queue.pause === undefined ? { items: kept } : { items: kept, pause: queue.pause });
 }
 
+async function replaceBuildQueue(projectDir: string, ids: readonly string[]): Promise<void> {
+  const queue = (await loadBuildQueue(projectDir)) ?? { items: [] };
+  const items = ids.map((id) => ({ id, kind: "build" as const, status: "queued" as const }));
+  await saveBuildQueue(projectDir, queue.pause === undefined ? { items } : { items, pause: queue.pause });
+}
+
 export async function prepareSiteBuild(projectDir: string, briefMarkdown: string): Promise<string[]> {
+  if (chatSiteBuildActive(projectDir)) {
+    const answers = briefAnswers(projectDir);
+    chosenStack(projectDir, briefMarkdown, answers);
+    const ids = prepareChatSiteBuild(projectDir, briefMarkdown);
+    refreshBuildInputs(projectDir, briefMarkdown, answers);
+    writeChatDesignTokens(projectDir);
+    await prepareChatSectionMedia(projectDir);
+    refreshChatBuildPrompts(projectDir, briefMarkdown);
+    writeVisualTruth(projectDir);
+    await replaceBuildQueue(projectDir, ids);
+    return ids;
+  }
   const answers = briefAnswers(projectDir);
   const stack = chosenStack(projectDir, briefMarkdown, answers);
   const planned = planFromBrief(briefMarkdown, answers);
@@ -960,6 +1131,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
   if (existing.length > 0) {
     const coverage = checkPlanCoverage(planned.requirements, existing);
     if (!coverage.ok) throw new PlanCoverageError(coverage.uncovered);
+    refreshBuildInputs(projectDir, briefMarkdown, answers);
     writeVisualTruth(projectDir);
     const ids = existing
       .map((task) => task.promptId)
@@ -986,7 +1158,7 @@ export async function prepareSiteBuild(projectDir: string, briefMarkdown: string
     );
   }
   const { prompts } = generateBriefPlan(briefMarkdown, stack, answers);
-  writeSectionStillPlan(projectDir, briefMarkdown, answers, planned.pages);
+  refreshBuildInputs(projectDir, briefMarkdown, answers);
   writeBrandKit(projectDir, answers);
   writeDesignMd(projectDir, briefMarkdown, answers);
   writeVisualTruth(projectDir);
@@ -1134,6 +1306,11 @@ export async function reconcileSiteBuild(projectDir: string): Promise<boolean> {
   const run = readRunFile(projectDir);
   if (run === null || run.status !== "running") return false;
   if (pidAlive(run.pid)) return false;
+  if (chatSiteBuildActive(projectDir)) {
+    settleDeadChatBuild(projectDir);
+    await setStatus(projectDir, run.promptId, "failed");
+    return true;
+  }
   if (runnerFor(projectDir) !== null) {
     await recoverSiteBuild(projectDir);
     return true;
@@ -1216,7 +1393,55 @@ export async function resumePausedQueue(projectDir: string): Promise<void> {
   if (outcome === "rejected") throw new Error("That prompt is not waiting.");
 }
 
+/** A chat build whose process is gone is failed, so the desk can offer Build again. */
+function settleDeadChatBuild(projectDir: string): void {
+  if (!chatSiteBuildActive(projectDir)) return;
+  if (jobs.has(path.resolve(projectDir))) return;
+  const run = readRunFile(projectDir);
+  if (run === null || run.status !== "running") return;
+  if (pidAlive(run.pid)) return;
+  const reason = "The build stopped before it finished.";
+  writeRun(projectDir, {
+    ...run,
+    status: "failed",
+    reason,
+    pid: null,
+    elapsedMs: elapsed(run),
+  });
+  markQueuePromptFailed(projectDir, run.promptId);
+  noteChatBuildStopped(projectDir, reason);
+}
+
+function markQueuePromptFailed(projectDir: string, promptId: string): void {
+  const file = path.join(projectDir, ".hitchhiker", "queue.json");
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { items?: unknown }).items)) return;
+    const queue = parsed as { items: Array<{ id?: unknown; status?: unknown }> };
+    let changed = false;
+    for (const item of queue.items) {
+      if (item.id !== promptId || item.status === "failed") continue;
+      item.status = "failed";
+      changed = true;
+    }
+    if (changed) writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  } catch {
+    // The desk still reads the failed run.
+  }
+}
+
+function noteChatBuildStopped(projectDir: string, reason: string): void {
+  const job = readFlowBuildJob(projectDir);
+  writeFlowBuildJob(projectDir, {
+    jobId: "",
+    revision: job?.revision ?? "",
+    preview: job?.preview ?? "",
+    error: reason.trim() === "" ? "The site build did not finish." : reason,
+  });
+}
+
 export function readBuildRun(projectDir: string): BuildRunView | null {
+  settleDeadChatBuild(projectDir);
   const run = readRunFile(projectDir);
   if (run === null) return null;
   return {
@@ -1229,7 +1454,26 @@ export function readBuildRun(projectDir: string): BuildRunView | null {
     sessionId: run.sessionId ?? "",
     autoRetried: run.autoRetried === true,
     turnLimited: run.turnLimited === true,
+    stepTitle: typeof run.stepTitle === "string" ? run.stepTitle : chatBuildStepTitle(projectDir, run.promptId),
   };
+}
+
+async function prepareChatPhotosForBuild(projectDir: string): Promise<void> {
+  if (!chatSiteBuildActive(projectDir)) return;
+  await prepareChatSectionMedia(projectDir);
+  if (!chatMediaGenerationReady(projectDir)) return;
+  noteChatPhotoProgress(projectDir);
+  await prepareChatSectionMedia(projectDir, { generate: true });
+  const brief = readOptional(path.join(projectDir, ".hitchhiker", "SITE-BRIEF.md"));
+  if (brief !== "") refreshChatBuildPrompts(projectDir, brief);
+}
+
+async function failChatPhotoStart(projectDir: string, reason: string): Promise<void> {
+  const queue = await loadBuildQueue(projectDir);
+  const next = queue?.items.find((item) => item.status === "queued" && PROMPT_ID.test(item.id));
+  const promptId = next?.id ?? "001";
+  await settleItem(projectDir, promptId, "failed", reason, [], []);
+  noteChatBuildStopped(projectDir, reason);
 }
 
 async function runJob(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
@@ -1238,21 +1482,28 @@ async function runJob(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
   const { readBuildRevision } = await import("../spec/build-revision.ts");
   const startedGeneration = readBuildRevision(projectDir).generation;
   try {
+    await prepareChatPhotosForBuild(projectDir);
     await refreshUnpassedPrompts(projectDir);
     await runQueue(projectDir, spawnFn);
   } catch (error: unknown) {
-    const run = readRunFile(projectDir);
-    if (run?.status !== "running") return;
     const reason = error instanceof Error ? publicText(error.message) : "The build did not finish.";
-    await settleItem(
-      projectDir,
-      run.promptId,
-      "failed",
-      reason === "" ? "The build did not finish." : reason,
-      run.lastLines,
-      run.filesWritten,
-      run.startedAt,
-    );
+    const run = readRunFile(projectDir);
+    if (run?.status === "running") {
+      await settleItem(
+        projectDir,
+        run.promptId,
+        "failed",
+        reason === "" ? "The build did not finish." : reason,
+        run.lastLines,
+        run.filesWritten,
+        run.startedAt,
+      );
+      if (chatSiteBuildActive(projectDir)) noteChatBuildStopped(projectDir, reason);
+      return;
+    }
+    if (chatSiteBuildActive(projectDir)) {
+      await failChatPhotoStart(projectDir, reason === "" ? CHAT_PHOTO_FAIL : reason);
+    }
   }
   const { finalizeApprovedBuild } = await import("./approved-build.ts");
   try {
@@ -1307,15 +1558,28 @@ async function spawnPrompt(
   let sealed = false;
   let handle: BuildSpawnHandle;
   pruneProjectTmpDir(projectDir);
-  const sessionPath = writeSessionPrompt(projectDir, promptId, promptPath, priorRecovery);
+  const repairPath = chatRepairPromptPath(projectDir, promptId);
+  const useRepair =
+    chatSiteBuildActive(projectDir) && prior?.promptId === promptId && prior.recoveryRerun === true && existsSync(repairPath);
+  const sessionPath = useRepair ? repairPath : writeSessionPrompt(projectDir, promptId, promptPath, priorRecovery);
+  const effort = effortForPrompt(projectDir, promptId);
+  const images = chatPromptImages(projectDir, promptId);
+  const chat = chatSiteBuildActive(projectDir);
+  noteChatBuildProgress(projectDir, promptId);
+  const stepTitle = chatBuildStepTitle(projectDir, promptId);
   try {
     handle = spawnFn({
       command: "grok",
-      args: buildSpawnArgs(projectDir, sessionPath, resumeSession === "" ? undefined : resumeSession),
+      args: buildSpawnArgs(projectDir, sessionPath, resumeSession === "" ? undefined : resumeSession, {
+        effort,
+        images,
+        chat,
+        ...(chat ? { maxTurns: chatTurnCap(projectDir, promptId) } : {}),
+      }),
       cwd: projectDir,
       promptId,
       model: BUILD_MODEL,
-      effort: BUILD_EFFORT,
+      effort,
       onOutput: (chunk) => {
         if (sealed) return;
         appendBuildLog(projectDir, promptId, chunk);
@@ -1324,7 +1588,7 @@ async function spawnPrompt(
         else buffered.push(chunk);
         pushLines(lines, chunk);
         try {
-          writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid));
+          writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid, effort, stepTitle));
         } catch {
           // A progress write must not skip settlement.
         }
@@ -1367,7 +1631,7 @@ async function spawnPrompt(
   if (pidBox.pid !== null) {
     try {
       await setStatus(projectDir, promptId, "running");
-      writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid));
+      writeRun(projectDir, liveRun(promptId, startedAt, lines, diffSnapshots(before, snapshot(projectDir)), pidBox.pid, effort, stepTitle));
     } catch (error: unknown) {
       control.force({
         code: 1,
@@ -1406,6 +1670,10 @@ async function spawnPrompt(
 }
 
 async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
+  if (chatSiteBuildActive(projectDir)) {
+    await runChatQueue(projectDir, spawnFn);
+    return;
+  }
   const key = path.resolve(projectDir);
   for (;;) {
     if (readRunFile(projectDir)?.paused === true) return;
@@ -1441,7 +1709,7 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
         stderr: attempt.result.stderr,
         log,
         code: attempt.result.code,
-        turnCap: null,
+        turnCap: chatSiteBuildActive(projectDir) ? chatTurnCap(projectDir, next.id) : null,
       });
       const kind = classifyGrokFailure({
         stdout: attempt.result.stdout,
@@ -1495,23 +1763,33 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
           const gate = buildGates.get(key);
           if (gate !== undefined) await gate({ projectDir, promptId: next.id, files: attempt.files });
           enforcePromptClose(projectDir, next.id, attempt.files);
-          const { ensureBuiltOutput } = await import("./approved-build.ts");
-          await ensureBuiltOutput(projectDir, next.id);
-          // 245l's screenshot loop is not in this tree, so the compare gate is its own close step.
-          const comp = await closeWithCompGate(
-            projectDir,
-            next.id,
-            spawnFn,
-            attempt.lines,
-            attempt.files,
-            attempt.startedAt,
-            outside.hits,
-          );
-          if (comp !== "ok") return;
+          if (chatSiteBuildActive(projectDir)) {
+            afterChatBuildStep(projectDir, next.id);
+            const queueNow = await loadBuildQueue(projectDir);
+            const remaining = queueNow?.items.filter((item) => item.id !== next.id && item.status !== "passed") ?? [];
+            if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+          }
+          if (!chatSiteBuildActive(projectDir)) {
+            const { ensureBuiltOutput } = await import("./approved-build.ts");
+            await ensureBuiltOutput(projectDir, next.id);
+            // 245l's screenshot loop is not in this tree, so the compare gate is its own close step.
+            const comp = await closeWithCompGate(
+              projectDir,
+              next.id,
+              spawnFn,
+              attempt.lines,
+              attempt.files,
+              attempt.startedAt,
+              outside.hits,
+            );
+            if (comp !== "ok") return;
+          }
           const reason = outside.readPath !== "" ? outsideWarning(outside.readPath) : "";
           await settleItem(projectDir, next.id, "passed", reason, attempt.lines, attempt.files, attempt.startedAt, outside.hits);
-          await maybeRunSectionStills(projectDir, next.id);
-          await maybeRunBeauty(projectDir, next.id);
+          if (!chatSiteBuildActive(projectDir)) {
+            await maybeRunSectionStills(projectDir, next.id);
+            await maybeRunBeauty(projectDir, next.id);
+          }
         } catch (error: unknown) {
           const reason = error instanceof Error ? publicText(error.message) : "The build did not finish.";
           const text = reason === "" ? "The build did not finish." : reason;
@@ -1547,6 +1825,283 @@ async function runQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> 
       return;
     }
   }
+}
+
+async function runChatQueue(projectDir: string, spawnFn: BuildSpawn): Promise<void> {
+  for (;;) {
+    if (readRunFile(projectDir)?.paused === true) return;
+    const queue = await loadBuildQueue(projectDir);
+    if (queue?.pause !== undefined) return;
+    const queued = queue?.items.filter((item) => item.status === "queued" && PROMPT_ID.test(item.id)) ?? [];
+    const next = queued[0];
+    if (next === undefined) return;
+    const plan = readChatBuildPlan(projectDir);
+    const step = plan?.steps.find((row) => row.id === next.id);
+    if (step?.kind === "quality" && !(await chatQualityBrowserReady(projectDir))) {
+      await settleItem(projectDir, next.id, "passed", "", [], []);
+      const remaining = (await loadBuildQueue(projectDir))?.items.filter((item) => item.status !== "passed") ?? [];
+      if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+      continue;
+    }
+    if (step?.kind === "section") {
+      const batch = [];
+      for (const item of queued) {
+        const row = plan?.steps.find((entry) => entry.id === item.id);
+        if (row?.kind !== "section") break;
+        batch.push(item.id);
+      }
+      const ok = await runChatSectionBatch(projectDir, spawnFn, batch);
+      if (!ok) return;
+      continue;
+    }
+    const ok = await runChatOneShot(projectDir, spawnFn, next.id);
+    if (!ok) return;
+  }
+}
+
+async function runChatSectionBatch(projectDir: string, spawnFn: BuildSpawn, ids: readonly string[]): Promise<boolean> {
+  const replies = await Promise.all(ids.map((id) => spawnChatOnce(projectDir, spawnFn, id)));
+  for (let index = 0; index < ids.length; index += 1) {
+    const id = ids[index] ?? "";
+    const reply = replies[index];
+    if (reply === undefined || reply.halt) return false;
+    const wrote = applyChatReply(projectDir, id, reply.stdout);
+    if (!wrote.ok) {
+      const corrected = await correctChatStep(projectDir, spawnFn, id, wrote.reason);
+      if (!corrected) return false;
+    }
+  }
+  afterChatBuildStep(projectDir, ids[0] ?? "002");
+  let buildError = runChatAstroBuild(projectDir);
+  if (buildError !== "") {
+    for (const id of ids) {
+      const corrected = await correctChatStep(projectDir, spawnFn, id, buildError);
+      if (!corrected) return false;
+    }
+    afterChatBuildStep(projectDir, ids[0] ?? "002");
+    buildError = runChatAstroBuild(projectDir);
+    if (buildError !== "") {
+      await settleItem(projectDir, ids[0] ?? "002", "failed", buildError, [], []);
+      noteChatBuildStopped(projectDir, buildError);
+      return false;
+    }
+  }
+  for (const id of ids) {
+    const closed = await closeChatStep(projectDir, id);
+    if (!closed) return false;
+  }
+  return true;
+}
+
+async function runChatOneShot(projectDir: string, spawnFn: BuildSpawn, promptId: string): Promise<boolean> {
+  const step = readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId);
+  if (step?.kind === "quality") {
+    const shot = await renderChatQualityShot(projectDir);
+    if (shot === "") {
+      await settleItem(projectDir, promptId, "passed", "", [], []);
+      const remaining = (await loadBuildQueue(projectDir))?.items.filter((item) => item.status !== "passed") ?? [];
+      if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+      return true;
+    }
+  }
+  const reply = await spawnChatOnce(projectDir, spawnFn, promptId);
+  if (reply.halt) return false;
+  const wrote = applyChatReply(projectDir, promptId, reply.stdout);
+  if (!wrote.ok) {
+    const corrected = await correctChatStep(projectDir, spawnFn, promptId, wrote.reason);
+    if (!corrected) return false;
+  } else {
+    afterChatBuildStep(projectDir, promptId);
+    const buildError = runChatAstroBuild(projectDir);
+    if (buildError !== "") {
+      const corrected = await correctChatStep(projectDir, spawnFn, promptId, buildError);
+      if (!corrected) return false;
+    }
+  }
+  return closeChatStep(projectDir, promptId);
+}
+
+async function correctChatStep(projectDir: string, spawnFn: BuildSpawn, promptId: string, error: string): Promise<boolean> {
+  const step = readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId);
+  if (step === undefined) {
+    await settleItem(projectDir, promptId, "failed", error, [], []);
+    noteChatBuildStopped(projectDir, error);
+    return false;
+  }
+  const file = path.join(projectDir, ".hitchhiker", "tmp", `correct-${promptId}.md`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, chatCorrectionPrompt(projectDir, step, error), "utf8");
+  const reply = await spawnChatOnce(projectDir, spawnFn, promptId, file);
+  if (reply.halt) return false;
+  const wrote = applyChatReply(projectDir, promptId, reply.stdout);
+  if (!wrote.ok) {
+    await settleItem(projectDir, promptId, "failed", wrote.reason, reply.lines, wrote.files, reply.startedAt);
+    noteChatBuildStopped(projectDir, wrote.reason);
+    return false;
+  }
+  afterChatBuildStep(projectDir, promptId);
+  const buildError = runChatAstroBuild(projectDir);
+  if (buildError !== "") {
+    await settleItem(projectDir, promptId, "failed", buildError, reply.lines, wrote.files, reply.startedAt);
+    noteChatBuildStopped(projectDir, buildError);
+    return false;
+  }
+  return true;
+}
+
+function applyChatReply(projectDir: string, promptId: string, stdout: string): { ok: boolean; reason: string; files: string[] } {
+  const step = readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId);
+  const fallback = step?.files.length === 1 ? (step.files[0] ?? "") : "";
+  const parsed = parseChatFiles(stdout, fallback);
+  const files = writeChatFiles(projectDir, parsed, step?.files ?? [], step?.kind ?? "section");
+  if (step?.kind === "section") {
+    const named = step.files[0] ?? "";
+    if (named !== "" && !existsSync(path.join(projectDir, named))) {
+      return { ok: false, reason: `${named} is missing.`, files };
+    }
+  }
+  if (files.length === 0 && (step?.files.length ?? 0) > 0 && step?.kind !== "quality") {
+    return { ok: false, reason: "The step returned no files.", files };
+  }
+  return { ok: true, reason: "", files };
+}
+
+async function closeChatStep(projectDir: string, promptId: string): Promise<boolean> {
+  const step = readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId);
+  const files = step?.files.filter((rel) => existsSync(path.join(projectDir, rel))) ?? [];
+  try {
+    enforcePromptClose(projectDir, promptId, files);
+    afterChatBuildStep(projectDir, promptId);
+    const remaining = (await loadBuildQueue(projectDir))?.items.filter((item) => item.id !== promptId && item.status !== "passed") ?? [];
+    if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+    await settleItem(projectDir, promptId, "passed", "", [], files);
+    return true;
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? publicText(error.message) : "The build did not finish.";
+    await settleItem(projectDir, promptId, "failed", reason === "" ? "The build did not finish." : reason, [], files);
+    noteChatBuildStopped(projectDir, reason);
+    return false;
+  }
+}
+
+async function spawnChatOnce(
+  projectDir: string,
+  spawnFn: BuildSpawn,
+  promptId: string,
+  promptPath = path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`),
+): Promise<{ halt: true } | { halt: false; stdout: string; lines: string[]; startedAt: string }> {
+  if (!existsSync(promptPath)) {
+    await settleItem(projectDir, promptId, "failed", "The prompt file is missing.", [], []);
+    noteChatBuildStopped(projectDir, "The prompt file is missing.");
+    return { halt: true };
+  }
+  const startedAt = new Date().toISOString();
+  const lines: string[] = [];
+  let stdout = "";
+  const effort = effortForPrompt(projectDir, promptId);
+  const images = chatPromptImages(projectDir, promptId);
+  const qualityShot = path.join(projectDir, ".hitchhiker", "tmp", "quality-home.png");
+  if (readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId)?.kind === "quality" && existsSync(qualityShot)) {
+    images.push(qualityShot);
+  }
+  const stepTitle = chatBuildStepTitle(projectDir, promptId);
+  noteChatBuildProgress(projectDir, promptId);
+  resetBuildLog(projectDir, promptId);
+  let handle: BuildSpawnHandle;
+  try {
+    handle = spawnFn({
+      command: "grok",
+      args: buildSpawnArgs(projectDir, promptPath, undefined, {
+        effort,
+        images,
+        chat: true,
+        maxTurns: chatTurnCap(projectDir, promptId),
+      }),
+      cwd: projectDir,
+      promptId,
+      model: BUILD_MODEL,
+      effort,
+      onOutput: (chunk) => {
+        stdout += chunk;
+        appendBuildLog(projectDir, promptId, chunk);
+        pushLines(lines, chunk);
+      },
+    });
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? publicText(error.message) : "The build did not start.";
+    await settleItem(projectDir, promptId, "failed", reason === "" ? "The build did not start." : reason, lines, []);
+    noteChatBuildStopped(projectDir, reason);
+    return { halt: true };
+  }
+  try {
+    await setStatus(projectDir, promptId, "running");
+    writeRun(projectDir, liveRun(promptId, startedAt, lines, [], handle.pid > 0 ? handle.pid : null, effort, stepTitle));
+  } catch {
+    // Settlement still records the step.
+  }
+  const result = await handle.done;
+  if (stdout.trim() === "") stdout = result.stdout;
+  if (result.code === 0 && result.errorCode === null) return { halt: false, stdout, lines, startedAt };
+  const reason = failureReason(projectDir, result, stdout);
+  await settleItem(projectDir, promptId, "failed", reason, lines, [], startedAt);
+  noteChatBuildStopped(projectDir, reason);
+  if (classifyGrokFailure({ stdout: result.stdout, stderr: result.stderr, stream: stdout, code: result.code }).kind === "billing") {
+    await pauseQueuedPrompts(projectDir);
+    stampBilling(projectDir);
+  }
+  return { halt: true };
+}
+
+async function chatQualityBrowserReady(projectDir: string): Promise<boolean> {
+  if (!chromiumInstalled(projectDir)) return false;
+  return (await loadPlaywright()) !== null;
+}
+
+async function renderChatQualityShot(projectDir: string): Promise<string> {
+  const playwright = await loadPlaywright();
+  if (playwright === null) return "";
+  const dist = path.join(projectDir, "dist", "index.html");
+  if (!existsSync(dist)) {
+    try {
+      finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+    } catch {
+      return "";
+    }
+  }
+  if (!existsSync(dist)) return "";
+  const dest = path.join(projectDir, ".hitchhiker", "tmp", "quality-home.png");
+  mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    const browser = await playwright.chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.goto(pathToFileURL(dist).href, { waitUntil: "load" });
+      await page.screenshot({ path: dest, fullPage: true });
+    } finally {
+      await browser.close();
+    }
+  } catch {
+    return "";
+  }
+  return existsSync(dest) ? dest : "";
+}
+
+async function loadPlaywright(): Promise<{
+  chromium: { launch: (options: { headless: boolean }) => Promise<{ newPage: (options: { viewport: { width: number; height: number } }) => Promise<{ goto: (url: string, options: { waitUntil: string }) => Promise<unknown>; screenshot: (options: { path: string; fullPage: boolean }) => Promise<unknown> }>; close: () => Promise<void> }> };
+} | null> {
+  const candidates = ["playwright", pathToFileURL(path.join(projectDirPlaywright(), "index.js")).href];
+  for (const spec of candidates) {
+    try {
+      return (await import(spec)) as never;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function projectDirPlaywright(): string {
+  return path.join(packagedPackage("qa"), "node_modules", "playwright");
 }
 
 async function recoverBody(projectDir: string): Promise<void> {
@@ -1626,7 +2181,13 @@ async function adoptDeadRun(projectDir: string): Promise<"continue" | "halt" | "
     await settleItem(projectDir, run.promptId, "failed", disk, run.lastLines, run.filesWritten, run.startedAt, outside.hits);
     return "halt";
   }
-  const cap = judgeTurnCap({ stdout: "", stderr: "", log, code: null, turnCap: null });
+  const cap = judgeTurnCap({
+    stdout: "",
+    stderr: "",
+    log,
+    code: null,
+    turnCap: chatSiteBuildActive(projectDir) ? chatTurnCap(projectDir, run.promptId) : null,
+  });
   if (cap !== null) {
     const reason = turnLimitReason(cap.turns, cap.turnCap);
     appendBuildLog(projectDir, run.promptId, `${reason}\n`);
@@ -1689,21 +2250,31 @@ async function adoptDeadRun(projectDir: string): Promise<"continue" | "halt" | "
       const gate = buildGates.get(path.resolve(projectDir));
       if (gate !== undefined) await gate({ projectDir, promptId: run.promptId, files });
       enforcePromptClose(projectDir, run.promptId, files);
-      const comp = await closeWithCompGate(
-        projectDir,
-        run.promptId,
-        runnerFor(projectDir),
-        run.lastLines,
-        files,
-        run.startedAt,
-        outside.hits,
-      );
-      if (comp !== "ok") return "halt";
+      if (chatSiteBuildActive(projectDir)) {
+        afterChatBuildStep(projectDir, run.promptId);
+        const queueNow = await loadBuildQueue(projectDir);
+        const remaining = queueNow?.items.filter((item) => item.id !== run.promptId && item.status !== "passed") ?? [];
+        if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+      }
+      if (!chatSiteBuildActive(projectDir)) {
+        const comp = await closeWithCompGate(
+          projectDir,
+          run.promptId,
+          runnerFor(projectDir),
+          run.lastLines,
+          files,
+          run.startedAt,
+          outside.hits,
+        );
+        if (comp !== "ok") return "halt";
+      }
       const recovered = recoveredReason(run.promptId);
       const reason = outside.readPath !== "" ? outsideWarning(outside.readPath) : recovered;
       await settleItem(projectDir, run.promptId, "passed", reason, run.lastLines, files, run.startedAt, outside.hits);
-      await maybeRunSectionStills(projectDir, run.promptId);
-      await maybeRunBeauty(projectDir, run.promptId);
+      if (!chatSiteBuildActive(projectDir)) {
+        await maybeRunSectionStills(projectDir, run.promptId);
+        await maybeRunBeauty(projectDir, run.promptId);
+      }
       stampRecovery(projectDir, recovered, false);
       return "continue";
     } catch (error: unknown) {
@@ -1843,11 +2414,11 @@ function continuationPath(projectDir: string, promptId: string): string {
 function writeContinuation(projectDir: string, promptId: string): string {
   const file = continuationPath(projectDir, promptId);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(
-    file,
-    "You stopped at the turn limit. Check what exists, finish the task, and run the gate.\n",
-    "utf8",
-  );
+  const written = readRunFile(projectDir)?.filesWritten ?? [];
+  const text = chatSiteBuildActive(projectDir)
+    ? chatContinuationText(projectDir, promptId, written)
+    : "You stopped at the turn limit. Check what exists, finish the task, and run the gate.\n";
+  writeFileSync(file, text.endsWith("\n") ? text : `${text}\n`, "utf8");
   return file;
 }
 
@@ -2199,12 +2770,14 @@ function liveRun(
   lines: readonly string[],
   files: readonly string[],
   pid: number | null,
+  effort: string = BUILD_EFFORT,
+  stepTitle = "",
 ): RunFile {
   return {
     promptId,
     status: "running",
     model: BUILD_MODEL,
-    effort: BUILD_EFFORT,
+    effort: effort === "" ? BUILD_EFFORT : effort,
     startedAt,
     elapsedMs: Math.max(0, Date.now() - Date.parse(startedAt)),
     lastLines: [...lines],
@@ -2213,6 +2786,7 @@ function liveRun(
     pid,
     recovery: "",
     recoveryRerun: false,
+    ...(stepTitle === "" ? {} : { stepTitle }),
   };
 }
 
@@ -2234,7 +2808,7 @@ async function finishItem(
     promptId,
     status,
     model: BUILD_MODEL,
-    effort: BUILD_EFFORT,
+    effort: previous?.promptId === promptId && previous.effort !== "" ? previous.effort : effortForPrompt(projectDir, promptId),
     startedAt: started,
     elapsedMs: Math.max(0, Date.now() - Date.parse(started)),
     lastLines: [...lines],
@@ -2243,6 +2817,7 @@ async function finishItem(
     pid: null,
     recovery: "",
     recoveryRerun: false,
+    ...(previous?.stepTitle ? { stepTitle: previous.stepTitle } : {}),
   };
   if (outside !== undefined) record.outsideAccess = outside;
   if (stamp !== undefined) applyStamp(record, stamp);
@@ -2398,6 +2973,10 @@ function renderPrompt(
     "## Site Brief",
     "",
     brief,
+    "",
+    "## Approved build inputs",
+    "",
+    approvedRendererBlock(projectDir),
     "",
     "## Rules",
     "",
@@ -3215,6 +3794,11 @@ async function noteCompPause(
 /** Save leftover project files, then fail the prompt when dist it owns still has bad visitor copy, a placeholder contact, a repeated sentence, a bad document head, a listing structure its requirements own, a hero that misses its variant structure, or a broken signature moment. */
 function enforcePromptClose(projectDir: string, promptId: string, files: readonly string[]): void {
   commitGeneratedFiles(projectDir, promptId);
+  if (chatSiteBuildActive(projectDir)) {
+    const findings = chatCloseFindings(projectDir, promptId, files);
+    if (findings.length > 0) throw new Error(`Chat check failed. ${findings.join(" ")}`);
+    return;
+  }
   const promptText = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
   const copyReason = visibleCopyCloseReason(projectDir, promptId, promptText, files);
   const surfaceReason = surfaceCloseReason(projectDir, promptId, promptText, files);
@@ -3539,6 +4123,7 @@ function ownedPageDistHits(projectDir: string, promptText: string, files: readon
 
 /** Session text only. The prompt file's task stays as it was written. */
 function writeSessionPrompt(projectDir: string, promptId: string, promptPath: string, priorRecovery: string): string {
+  if (chatSiteBuildActive(projectDir)) return promptPath;
   const promptText = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
   const ownedFiles = parseExpectedFiles(promptText);
   const surface = isSurfaceCloseReason(priorRecovery);
@@ -3605,8 +4190,31 @@ async function failOrRerunCloseFailure(
   const run = readRunFile(projectDir);
   const already = run?.promptId === promptId && run.recoveryRerun === true;
   const promptText = readOptional(path.join(projectDir, ".hitchhiker", "prompts", `${promptId}.md`));
-  if (!canRerunCloseFailure(reason, startedOverPrevious, promptText, files) || already) {
+  const chatRepair = chatSiteBuildActive(projectDir) && reason.startsWith("Chat check failed.");
+  if (chatRepair && !already) {
+    writeChatRepairPrompt(projectDir, promptId, reason.replace(/^Chat check failed\.\s*/, ""));
+    await setStatus(projectDir, promptId, "queued");
+    const current = readRunFile(projectDir) ?? run;
+    const same = current?.promptId === promptId;
+    writeRun(projectDir, {
+      promptId,
+      status: "interrupted",
+      model: current?.model && current.model !== "" ? current.model : BUILD_MODEL,
+      effort: current?.effort && current.effort !== "" ? current.effort : effortForPrompt(projectDir, promptId),
+      startedAt: same && current !== null ? current.startedAt : startedAt,
+      elapsedMs: same && current !== null ? elapsed(current) : 0,
+      lastLines: [...lines],
+      filesWritten: [...files],
+      reason,
+      pid: null,
+      recovery: reason,
+      recoveryRerun: true,
+    });
+    return "rerun";
+  }
+  if (chatSiteBuildActive(projectDir) || !canRerunCloseFailure(reason, startedOverPrevious, promptText, files) || already) {
     await settleItem(projectDir, promptId, "failed", reason, lines, files, startedAt, outside);
+    if (chatSiteBuildActive(projectDir)) noteChatBuildStopped(projectDir, reason);
     return "failed";
   }
   await setStatus(projectDir, promptId, "queued");
@@ -3727,6 +4335,7 @@ function recordVisibleCopyBaseline(projectDir: string, promptId: string, started
 }
 
 async function refreshUnpassedPrompts(projectDir: string, onlyId?: string): Promise<void> {
+  if (chatSiteBuildActive(projectDir)) return;
   const queue = await loadBuildQueue(projectDir);
   if (queue === null) return;
   for (const item of queue.items) {

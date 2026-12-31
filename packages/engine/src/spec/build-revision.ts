@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadQueue } from "../queue-file.ts";
-import { playwrightBrowsersCache } from "../tool-install/plan.ts";
+import { chromiumBinaryRelatives, playwrightBrowsersCache } from "../tool-install/plan.ts";
 import { fileContentHash, hashBlueprintInput } from "./blueprint-cache.ts";
 import { BLUEPRINT_LAYERS_REL, readBlueprintLayers } from "./blueprint-layers.ts";
 import { transitionMotionKey } from "./blueprint-motion.ts";
@@ -24,6 +24,7 @@ import {
   seamApprovalHolds,
 } from "./scene-blueprints.ts";
 import { readSectionLineup } from "./section-lineup.ts";
+import { compileApprovedBuildInputs, stableApprovedSerialize } from "../guide/approved-build-inputs.ts";
 import { visualTargetOf } from "./site-prompts.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "./site-output.ts";
 import { readVisualIdentity } from "./visual-identity.ts";
@@ -242,6 +243,7 @@ export function approvedRevisionDigest(projectDir: string): string {
     fileContentHash(projectDir, "DESIGN.md"),
     fileContentHash(projectDir, ".hitchhiker/research/STACK-DECISION.md"),
     fileContentHash(projectDir, ".hitchhiker/SITE-BRIEF.md"),
+    stableApprovedSerialize(compileApprovedBuildInputs(projectDir)),
   ]);
 }
 
@@ -539,12 +541,7 @@ function probeChromiumCache(): boolean {
   } catch {
     return false;
   }
-  const relatives =
-    process.platform === "win32"
-      ? ["chrome-win64/chrome.exe", "chrome-win/chrome.exe"]
-      : process.platform === "darwin"
-        ? ["chrome-mac/Chromium.app/Contents/MacOS/Chromium", "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium"]
-        : ["chrome-linux64/chrome", "chrome-linux/chrome"];
+  const relatives = chromiumBinaryRelatives();
   for (const entry of entries) {
     if (!entry.startsWith("chromium-") || entry.includes("headless")) continue;
     for (const relative of relatives) {

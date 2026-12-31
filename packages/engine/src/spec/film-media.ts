@@ -4,15 +4,31 @@
  */
 
 import type { ArtDirection } from "./art-direction.ts";
+import {
+  briefAsksForFilm,
+  hasVideoChoice,
+  mediaPlanFromAnswers,
+  type MotionVideoAnswer,
+} from "./media-plan.ts";
 
 export const FILM_CREDIT = "Concept video, generated with Grok Imagine";
 
-export function artCallsForFilm(brief: string, art: Pick<ArtDirection, "signatureHero" | "scroll" | "motionCharacter" | "motion">): boolean {
+export function artCallsForFilm(
+  brief: string,
+  art: Pick<ArtDirection, "signatureHero" | "scroll" | "motionCharacter" | "motion">,
+  answers: readonly MotionVideoAnswer[] = [],
+): boolean {
+  if (hasVideoChoice(answers)) return mediaPlanFromAnswers(answers).source === "imagine";
+  if (briefAsksForFilm(brief)) return true;
   const text = [brief, art.signatureHero, art.scroll, art.motionCharacter, art.motion.techniques.join(" ")].join("\n");
-  return /hero film|scroll film|scroll-scrubbed video|image sequence/i.test(text);
+  return briefAsksForFilm(text);
 }
 
-export function filmVideoSlot(art: Pick<ArtDirection, "light" | "motion">, brief: string): {
+export function filmVideoSlot(
+  art: Pick<ArtDirection, "light" | "motion">,
+  brief: string,
+  opening = "",
+): {
   id: string;
   kind: "video";
   model: string;
@@ -27,11 +43,16 @@ export function filmVideoSlot(art: Pick<ArtDirection, "light" | "motion">, brief
 } {
   const tight = art.motion.performanceCost === "high";
   const loop = /pinned last frame|\bloop\b/i.test(brief);
+  const subject = opening.trim();
+  const prompt =
+    subject === ""
+      ? "A silent concept film from the approved hero still. No real person, place, product, or listing. No spoken audio."
+      : `A silent concept film of ${subject}. Start from the approved hero still. No spoken audio.`;
   return {
     id: "hero-film",
     kind: "video",
     model: loop ? "grok-imagine-video-1.5" : "grok-imagine-video-1.5-lite",
-    prompt: "A silent concept film from the approved hero still. No real person, place, product, or listing. No spoken audio.",
+    prompt,
     aspect: "16:9",
     n: 1,
     subjectIsReal: false,

@@ -31,6 +31,7 @@ import { onDesignLocked } from "./page-renders.ts";
 import { runPrebuildChecks, type PrebuildReport } from "./prebuild-checks.ts";
 import { compsWaiting } from "./comps.ts";
 import { countGateReferenceImages } from "./reference-shots.ts";
+import { readSectionFlow, readyForBuild } from "./section-design-flow.ts";
 
 export const SITEMAP_REL = ".hitchhiker/sitemap.md";
 export const WIREFRAME_REL = ".hitchhiker/wireframe.md";
@@ -155,7 +156,7 @@ export function advanceDesignStages(projectDir: string, input: DesignStageReques
 export function designGateReason(projectDir: string, stage: GateStage): string {
   if (!hasValidPick(projectDir)) return PICK_REASON;
   const minimum = minReferenceImages(projectDir);
-  if (countGateReferenceImages(projectDir) < minimum) {
+  if (countGateReferenceImages(projectDir) < minimum && !chosenFlowReferencesReady(projectDir)) {
     return `Add at least ${minimum} reference images before the build.`;
   }
   const designReason = designFileReason(projectDir);
@@ -174,6 +175,7 @@ export function designReadyForBuild(projectDir: string, brief: string): DesignBu
       critique !== undefined && /missing/i.test(critique.detail) ? critique.detail : "The brief is missing.";
     return { ok: false, reason, checks };
   }
+  if (chatFlowReady(projectDir)) return chatDesignReady(projectDir, brief, checks);
   if (!hasValidPick(projectDir)) {
     clearLostPick(projectDir);
     return { ok: false, reason: PICK_REASON, checks };
@@ -222,7 +224,39 @@ function recordText(state: StageApprovals, key: keyof StageApprovals, text: stri
   state[key] = trimmed;
 }
 
+function chatFlowReady(projectDir: string): boolean {
+  if (existsSync(path.join(projectDir, ".hitchhiker", "chat-site-build.json"))) return true;
+  try {
+    const flow = readSectionFlow(projectDir);
+    return readyForBuild(flow) && flow.picks.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Chat builds already chose sections. Legacy designer checks must not block them. */
+function chatDesignReady(projectDir: string, brief: string, checks: PrebuildReport): DesignBuildGate {
+  if (brief.trim() === "") return { ok: false, reason: "The brief is missing.", checks };
+  try {
+    const flow = readSectionFlow(projectDir);
+    if (!readyForBuild(flow) || flow.picks.length === 0) {
+      return { ok: false, reason: "Choose a design for every section before the build.", checks };
+    }
+  } catch {
+    return { ok: false, reason: "Choose a design for every section before the build.", checks };
+  }
+  const designReason = designFileReason(projectDir);
+  if (designReason !== "") {
+    return { ok: false, reason: "The site style guide could not be written. Press Build again.", checks };
+  }
+  if (!designLockMatches(projectDir)) {
+    return { ok: false, reason: "The site style guide is not ready. Press Build again.", checks };
+  }
+  return { ok: true, reason: "", checks };
+}
+
 function hasValidPick(projectDir: string): boolean {
+  if (chatFlowReady(projectDir)) return true;
   try {
     const deal = readDirectionDeal(projectDir);
     if (deal === null || deal.pickedId === null) return false;
@@ -258,6 +292,17 @@ function clearLostPick(projectDir: string): void {
 
 function minReferenceImages(projectDir: string): number {
   return loadConfig(projectDir).design.minReferenceImages;
+}
+
+/** A finished section flow can build from the logo and section pictures the person chose. */
+function chosenFlowReferencesReady(projectDir: string): boolean {
+  const flow = readSectionFlow(projectDir);
+  if (!readyForBuild(flow) || flow.picks.length === 0) return false;
+  const dest = path.join(projectDir, "reference", "flow");
+  if (!existsSync(dest)) return false;
+  return flow.picks.every((pick) =>
+    ["png", "jpg", "jpeg", "webp"].some((ext) => existsSync(path.join(dest, `chosen-${pick.sectionId}-${pick.optionId}.${ext}`))),
+  );
 }
 
 function designFileReason(projectDir: string): string {
@@ -366,12 +411,46 @@ function pagesFromBrief(projectDir: string, brief: string, answers: readonly Bra
   const planned = planFromBrief(brief, briefAnswers(answers));
   const direction = pickedHomeSections(projectDir);
   const corpus = briefCorpus(brief, answers);
+  const chosen = chosenFlowSectionIds(projectDir);
   return planned.pages.map((page) => ({
     title: page.title,
     route: page.route,
-    sections: sectionsForPage(page, planned.features, direction, corpus),
+    sections: page.id === "home" && chosen.length > 0 ? chosen : sectionsForPage(page, planned.features, direction, corpus),
     group: FOOTER_TITLES.has(page.title.toLowerCase()) ? "footer" : "primary",
   }));
+}
+
+/** Chosen chat-flow sections, in the order the person kept them. */
+export function chosenFlowSectionIds(projectDir: string): string[] {
+  const approved = path.join(projectDir, ".hitchhiker", "approved-build-inputs.json");
+  if (existsSync(approved)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(approved, "utf8"));
+      if (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { sections?: unknown }).sections)) {
+        const ids = ((parsed as { sections: Array<{ id?: unknown }> }).sections)
+          .map((section) => (typeof section.id === "string" ? section.id.trim() : ""))
+          .filter((id) => id !== "");
+        if (ids.length > 0) return ids;
+      }
+    } catch {
+      // Fall through to the live section flow.
+    }
+  }
+  try {
+    return readSectionFlow(projectDir)
+      .sections.filter((section) => section.included)
+      .map((section) => section.id);
+  } catch {
+    return [];
+  }
+}
+
+/** Rewrite sitemap and wireframe from the chosen sections. Used by the chat build. */
+export function writeChosenSitemap(projectDir: string, brief: string, answers: readonly BrandAnswer[] = []): void {
+  mkdirSync(path.join(projectDir, ".hitchhiker"), { recursive: true });
+  const sitemap = renderSitemap(projectDir, brief, answers);
+  writeFileSync(path.join(projectDir, SITEMAP_REL), sitemap, "utf8");
+  writeFileSync(path.join(projectDir, WIREFRAME_REL), renderWireframe(projectDir, sitemap, brief, answers), "utf8");
 }
 
 const SECTION_KEYWORDS: readonly { id: string; pattern: RegExp }[] = [

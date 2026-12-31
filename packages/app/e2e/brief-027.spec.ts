@@ -58,7 +58,7 @@ test("a finished interview drafts the brief, approves it, and starts one build",
     await expect(page.locator("[data-plan-coverage]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Change something" })).toBeVisible();
-    await expect(page.locator("body")).not.toContainText("Nothing is waiting for a yes");
+    await expect(page.locator("body")).not.toContainText("Nothing needs your approval right now");
     await page.reload();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.locator("[data-plan-coverage]")).toBeVisible();

@@ -104,7 +104,7 @@ test("the brand page does not say the build started until the build exists", () 
   } as BriefDeskView;
   const waiting = brandBriefMain(view);
   assert.equal(waiting.includes("The build is started."), false);
-  assert.match(waiting, /The design is waiting for a yes/);
+  assert.match(waiting, /The design needs your approval/);
   const drafted = brandBriefMain({ ...view, planApproved: false });
   assert.equal(drafted.includes("The build is started."), false);
   assert.match(drafted, /The plan is drafted/);
@@ -141,11 +141,11 @@ test("after the interview every counter says 61 of 61", async () => {
     });
     assert.notEqual(handle.port, 4175);
     const html = await (await fetch(handle.url)).text();
-    assert.match(html, /Interview done \(33 of 33\)/);
+    assert.match(html, /Interview done \(30 of 30\)/);
     assert.equal(html.includes("Question 1 of 1"), false);
     assert.equal(html.includes("question 1 of 1"), false);
     const again = await (await fetch(handle.url)).text();
-    assert.match(again, /Interview done \(33 of 33\)/);
+    assert.match(again, /Interview done \(30 of 30\)/);
     assert.equal(again.includes("1 of 1"), false);
   } finally {
     if (handle !== undefined) await handle.close();

@@ -314,6 +314,7 @@ questions:
 
   - id: Q-14
     topic: taste
+    surface: default
     module: taste-and-brand
     part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]
@@ -329,6 +330,7 @@ questions:
 
   - id: Q-14a
     topic: taste
+    surface: default
     module: taste-and-brand
     part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]
@@ -390,6 +392,7 @@ questions:
 
   - id: Q-18
     topic: references
+    surface: default
     module: taste-and-brand
     part: "Part 4 of 6. Taste and brand"
     depth: [express, standard, deep]
@@ -450,7 +453,7 @@ questions:
     module: motion-and-video
     part: "Part 5 of 6. Motion and video"
     depth: [express, standard, deep]
-    ask: "Do you want video on the site? If yes, should Grok Imagine make it, or will you use your own videos or images?"
+    ask: "Where should video come from?"
     why: "Video choice sets the hero film slot and the imagery plan. Generation uses your Grok subscription."
     input: [choice, upload, text, voice]
     buttons: ["Make videos with Grok Imagine", "I will upload my own videos", "Photos only, no video"]
@@ -496,7 +499,7 @@ questions:
     part: "Part 6 of 6. Practical"
     depth: [express, standard, deep]
     ask: "Which legal pages do you need? And is there anything else, such as a web address you already own?"
-    why: "Privacy and Terms start selected. Hosting can wait. Say if there is anything the site must not say."
+    why: "Privacy and Terms start selected. Hosting can wait."
     input: [choice, text, voice]
     multi: true
     buttons: ["Privacy", "Terms", "Cookies", "Disclaimer"]

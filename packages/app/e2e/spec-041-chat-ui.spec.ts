@@ -97,6 +97,13 @@ test.describe("spec 041 chat ui", () => {
       await expect(page.locator("[data-action='answer']")).toBeVisible();
       await expect(page.locator("[data-answers-toggle]")).toBeVisible();
       await expect(page.locator("#hh-card-ask")).toBeVisible();
+      const composer = page.locator("[data-chat-composer]");
+      await expect(composer).toHaveCSS("position", "fixed");
+      await expect(composer).toBeInViewport({ ratio: 1 });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(composer).toHaveCSS("background-color", "rgb(18, 20, 23)");
+      await expect(composer).toHaveCSS("color", "rgb(244, 245, 246)");
+      await page.emulateMedia({ colorScheme: "light" });
       await page.screenshot({ path: path.join(ARTIFACTS, "chat-mobile.png"), fullPage: false });
       if (await page.locator("[data-answers-toggle]").count()) {
         await page.locator("[data-answers-toggle]").click();
@@ -125,12 +132,15 @@ test.describe("spec 041 chat ui", () => {
       const url = await readUrl(child);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(url, { waitUntil: "domcontentloaded" });
+      const summary = page.locator("[data-summary-fold]");
+      await expect(summary).toBeVisible();
+      await expect(summary).toHaveJSProperty("open", false);
+      await summary.locator("summary").click();
+      await expect(summary).toHaveJSProperty("open", true);
       await expect(page.locator("[data-interview-summary], [data-project-summary]")).toBeVisible();
-      await expect(
-        page
-          .getByRole("button", { name: "Choose the sections of your site" })
-          .or(page.getByRole("link", { name: "Review the Site Brief" })),
-      ).toBeVisible();
+      await expect(page.locator("[data-chat-shell]")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Do you like this one or this one?" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Skip taste finding" })).toHaveCount(1);
       await expect(page.locator("[data-summary-edit]").first()).toBeVisible();
       await expect(page.locator("[data-project-summary]")).toContainText("Project");
       await shot(page, "summary-desktop");
