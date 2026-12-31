@@ -12,10 +12,14 @@ import {
   failLogoImagine,
   logoIdeasFailed,
   logoIdeasPending,
+  pickLogo,
   readLogoIdeas,
+  recordImagineLogo,
   retryLogoImagine,
+  savePickedLogo,
   savedLogoFile,
   startLogoIdeas,
+  useUploadedLogo,
 } from "../src/brand/logo-ideas.ts";
 import { removeTempDir } from "./remove-temp.ts";
 
@@ -47,7 +51,26 @@ test("retryLogoImagine puts failed options back to loading with the same prompts
   }
 });
 
-test("savedLogoFile finds a logo written at .hitchhiker/brand/logo.png", () => {
+test("savedLogoFile follows uploaded and picked replacements across formats", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-logo-replace-"));
+  try {
+    const brand = path.join(dir, ".hitchhiker", "brand");
+    useUploadedLogo(dir, "mark.svg", Buffer.from("<svg/>"));
+    useUploadedLogo(dir, "mark.png", Buffer.from("uploaded-png"));
+    assert.equal(savedLogoFile(dir), path.join(brand, "logo.png"));
+
+    const option = startLogoIdeas(dir, "Finca Directa").options[0];
+    assert.ok(option);
+    recordImagineLogo(dir, option.id, Buffer.from("picked-webp"), "webp");
+    pickLogo(dir, option.id);
+    savePickedLogo(dir);
+    assert.equal(savedLogoFile(dir), path.join(brand, "logo.webp"));
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("savedLogoFile finds a brand logo when the asset record is absent or stale", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-logo-saved-"));
   try {
     assert.equal(savedLogoFile(dir), null);
@@ -55,6 +78,8 @@ test("savedLogoFile finds a logo written at .hitchhiker/brand/logo.png", () => {
     mkdirSync(brand, { recursive: true });
     const file = path.join(brand, "logo.png");
     writeFileSync(file, Buffer.from("saved-logo-png"));
+    assert.equal(savedLogoFile(dir), file);
+    writeFileSync(path.join(brand, "logo-asset.json"), JSON.stringify({ file: ".hitchhiker/brand/logo.svg" }));
     assert.equal(savedLogoFile(dir), file);
   } finally {
     removeTempDir(dir);
