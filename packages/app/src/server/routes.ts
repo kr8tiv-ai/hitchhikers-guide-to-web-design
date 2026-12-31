@@ -2745,8 +2745,11 @@ async function handleApproveForm(
         await deliverHtml(req, res, 409, renderPublishPage(token, projectDir, "Confirm the host before publishing."), projectDir, token, false);
         return;
       }
-      // Host preference only. Do not start a deployment or a live accounts check.
-      const result = await saveHostingChoice(projectDir);
+      // A local preference can be saved before launch. Report any missing
+      // step without advancing the project or contacting a host or database.
+      const readiness = await enterFlow(projectDir, "so-long", { publish: false, write: false });
+      const saved = await saveHostingChoice(projectDir);
+      const result = readiness.ok ? saved : `${saved} ${readiness.reason}`;
       await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, result), projectDir, token, false);
       return;
     }

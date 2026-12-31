@@ -235,6 +235,7 @@ test("a built site shows the preview actions and Publish site leads to a host co
       `csrf=${tokenFrom(landed.body)}&action=${action}&confirmHost=yes`);
     const choice = await submit("publish");
     assert.match(choice.body, /Your site is still local\. Nothing was sent/);
+    assert.match(choice.body, /Finish the brief before publishing/);
     writeFileSync(path.join(dir, ".hitchhiker", "private.txt"), "private-project-marker");
     const download = await submit("download-site");
     assert.equal(download.status, 200);
