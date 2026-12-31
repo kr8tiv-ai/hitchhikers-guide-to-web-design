@@ -20,6 +20,32 @@ function tempDir(): string {
   return mkdtempSync(path.join(os.tmpdir(), "hh-media-239-"));
 }
 
+test("CLI login and credit failures explain the next step without leaking diagnostics", async () => {
+  const dir = tempDir();
+  try {
+    for (const [status, stderr, stdout, expected] of [
+      [1, 'WARN model fallback Auth("No auth credentials for cli-chat-proxy")', "", /grok login/],
+      [0, "", "Created image. Media generation credits are used up for now.", /credits.*reset/i],
+      [1, "", "You've used all your credits", /credits.*reset/i],
+    ] as const) {
+      const provider = grokCliProvider(dir, async () => ({
+        status, stdout, stderr: "private diagnostic " + stderr, timedOut: false, errorCode: null,
+      }));
+      await assert.rejects(
+        provider.generateImage({ model: "grok-imagine-image-2.0", prompt: "A field", aspect: "16:9", n: 1 }),
+        (error: Error) => {
+          assert.ok(error instanceof ImagineHandsBack);
+          assert.match(error.message, expected);
+          assert.doesNotMatch(error.message, /private diagnostic/);
+          return true;
+        },
+      );
+    }
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("the CLI provider names image_gen and video_gen and strips API keys", async () => {
   const dir = tempDir();
   try {

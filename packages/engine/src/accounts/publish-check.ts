@@ -119,11 +119,11 @@ async function runLiveCheck(
 ): Promise<PublishCheck> {
   const stamp = randomUUID();
   const credentials = verified ?? { email: `publish-check-${stamp}@example.test`, password: randomUUID() };
-  const headers = {
+  const headers: Record<string, string> = {
     apikey: anonKey,
-    Authorization: `Bearer ${anonKey}`,
     "Content-Type": "application/json",
   };
+  if (!anonKey.startsWith("sb_publishable_")) headers.Authorization = `Bearer ${anonKey}`;
   let access = "";
   let owner = "";
   let listingId = "";

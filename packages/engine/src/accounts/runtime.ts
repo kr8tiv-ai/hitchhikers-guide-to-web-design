@@ -31,10 +31,11 @@ function setControls(ready) {
 }
 
 function headers(auth) {
-  const token = auth && session ? session.access_token : config.anonKey;
+  const anonToken = config.anonKey.startsWith("sb_publishable_") ? null : config.anonKey;
+  const token = auth && session ? session.access_token : anonToken;
   return {
     apikey: config.anonKey,
-    Authorization: "Bearer " + token,
+    ...(token === null ? {} : { Authorization: "Bearer " + token }),
     "Content-Type": "application/json",
   };
 }

@@ -923,6 +923,24 @@ test("section photos share one browser profile even across independently resolve
   }
 });
 
+test("a blocked Imagine account stops photo retries and preserves the recovery message", async () => {
+  const dir = bakeryProject();
+  let attempts = 0;
+  setChatImagineProvider(dir, {
+    async generateImage() {
+      attempts += 1;
+      throw Object.assign(new Error("Wait for your media credits to reset."), { name: "ImagineHandsBack" });
+    },
+  });
+  try {
+    await assert.rejects(prepareChatSectionMedia(dir, { generate: true }), /credits to reset/);
+    assert.equal(attempts, 1);
+  } finally {
+    setChatImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});
+
 test("photo generation fails twice with Retry and does not ship a design crop", async () => {
   const dir = bakeryProject();
   let attempts = 0;

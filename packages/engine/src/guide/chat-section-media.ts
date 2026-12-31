@@ -368,6 +368,8 @@ async function generatePhotoTwice(
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "generation failed";
       logMedia(projectDir, `fail ${section.id} ${rel} attempt ${attempt}: ${message}`);
+      // The media package requests user intervention for sign-in, quota or CAPTCHA.
+      if (error instanceof Error && error.name === "ImagineHandsBack") throw error;
     }
   }
   return false;
