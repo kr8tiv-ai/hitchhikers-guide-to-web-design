@@ -830,6 +830,23 @@ async function shutPreview(session: CompPreviewSession): Promise<void> {
   await withTimeout(session.close(), CLOSE_MS, "Preview close timed out.").catch(() => undefined);
 }
 
+/** Capture the served homepage for the chat reviewer using the same preview as the compare gate. */
+export async function captureChatViews(projectDir: string, deps: CompGateDeps, files: readonly [string, string]): Promise<void> {
+  const preview = deps.preview ?? (await loadBrowserDeps()).preview;
+  const shoot = deps.shoot ?? (await loadBrowserDeps()).shoot;
+  const session = await preview(projectDir);
+  try {
+    for (const view of ["desktop", "mobile"] as const) {
+      const viewport = view === "desktop" ? { width: 1440, height: 900 } : { width: 375, height: 812 };
+      const out = files[view === "desktop" ? 0 : 1];
+      await shoot({ url: session.url, route: "/", view, viewport, fullPage: true, out, timeoutMs: 30_000 });
+      if (!existsSync(out) || readFileSync(out).length === 0) throw new Error("No screenshot was saved.");
+    }
+  } finally {
+    await shutPreview(session);
+  }
+}
+
 let browserDeps: Promise<BrowserDeps> | null = null;
 
 function loadBrowserDeps(): Promise<BrowserDeps> {

@@ -15,6 +15,7 @@ import {
   askSectionChange,
   beginSectionDesign,
   canStartPhase,
+  CHAT_REVIEW_UNAVAILABLE,
   chooseTransition,
   clearTransitionError,
   compileApprovedBuildInputs,
@@ -231,7 +232,7 @@ export function openSections(projectDir: string): string {
       error,
       run?.promptId || (job?.jobId && job.jobId !== "build" ? job.jobId : ""),
       line,
-      siteReady,
+      siteReady || (!busy && error.startsWith(CHAT_REVIEW_UNAVAILABLE) && siteOutputReady(projectDir)),
       projectDir,
       transitionPending,
       siteNeedsRebuild(projectDir).needed,
@@ -613,7 +614,7 @@ async function settleChatBuild(projectDir: string): Promise<void> {
       });
       return;
     }
-    await finishBuiltSiteWithFilm(projectDir);
+    await finishBuiltSiteWithFilm(projectDir, true);
     const job = readFlowBuildJob(projectDir);
     writeFlowBuildJob(projectDir, {
       jobId: "",

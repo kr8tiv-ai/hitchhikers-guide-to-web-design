@@ -418,7 +418,7 @@ export function sectionProgress(state: SectionFlowState): { current: number; tot
 }
 
 export function clickToEditHint(): string {
-  return "Click any part of a design to change it.";
+  return "Open Edit this design and describe the variation you want.";
 }
 
 export function askSectionChange(
@@ -438,16 +438,21 @@ export function askSectionChange(
     ...designFor(state, current, context ?? plainContext("the site", "")),
     changeNote: text,
   };
-  const fresh = optionsFor(current, design, generation);
-  const options =
-    optionId === ""
-      ? fresh
-      : state.options.map((option) => {
-          if (option.id !== optionId) return option;
-          const replacement = fresh[0];
-          if (replacement === undefined) return option;
-          return { ...replacement, id: `${option.id}-edit-${generation}`, letter: option.letter, title: `${option.letter} · Revised` };
-        });
+  if (optionId !== "" && !state.options.some((option) => option.id === optionId)) return state;
+  const options = optionId === ""
+    ? optionsFor(current, design, generation)
+    : state.options.map((option) => {
+        if (option.id !== optionId) return option;
+        const id = `${option.id}-edit-${generation}`;
+        const revision = ` Change requested: ${text}.`;
+        return {
+          ...option,
+          id,
+          imageRel: `.hitchhiker/section-design/${id}.png`,
+          prompt: `${option.prompt}${revision}`,
+          status: "loading" as const,
+        };
+      });
   return writeSectionFlow(projectDir, {
     ...state,
     options,

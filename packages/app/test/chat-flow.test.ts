@@ -109,7 +109,7 @@ test("the chat walks taste, four gallery sites, logo ideas, and section design",
     assert.match(designs.body, /Section 1 of/);
     assert.equal((designs.body.match(/<article class="hh-design/g) ?? []).length, 4);
     assert.match(designs.body, /\/section-design\/opening-1-a\.png/);
-    assert.match(designs.body, /Click any part of a design to change it/);
+    assert.match(designs.body, /Open Edit this design and describe the variation/);
     const option = /name="value" value="([^"]+)"/.exec(designs.body)?.[1];
     assert.ok(option);
     await post(handle.port, "/flow/sections", token, "pick", option);

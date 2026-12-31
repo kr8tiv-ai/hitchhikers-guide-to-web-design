@@ -16,6 +16,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { crc32 } from "node:zlib";
+import { isPrivateSitePath } from "@hitchhiker/engine";
 
 /** The desk already listens here. A preview must not bind it. */
 const DESK_PORT = 4175;
@@ -154,7 +155,7 @@ async function pageRoot(projectDir: string, outputDir: string): Promise<string> 
     throw error;
   }
   const realRel = path.relative(realProject, realOutput);
-  if (realRel === "" || realRel.startsWith("..") || path.isAbsolute(realRel)) throw new Error(OUTSIDE);
+  if (isPrivateSitePath(rel) || isPrivateSitePath(realRel) || realRel === "" || realRel.startsWith("..") || path.isAbsolute(realRel)) throw new Error(OUTSIDE);
   const info = await stat(realOutput);
   if (!info.isDirectory()) throw new Error(NOT_BUILT);
   return realOutput;
@@ -166,7 +167,7 @@ async function collectPages(root: string): Promise<PackedFile[]> {
   let total = 0;
 
   async function addFile(real: string): Promise<void> {
-    if (!inside(root, real) || seen.has(real)) return;
+    if (!inside(root, real) || isPrivateSitePath(path.relative(root, real)) || seen.has(real)) return;
     seen.add(real);
     const info = await stat(real);
     if (!info.isFile()) return;
@@ -181,7 +182,7 @@ async function collectPages(root: string): Promise<PackedFile[]> {
 
   async function walk(dir: string): Promise<void> {
     const realDir = await realpath(dir);
-    if (!inside(root, realDir) || seen.has(realDir)) return;
+    if (!inside(root, realDir) || isPrivateSitePath(path.relative(root, realDir)) || seen.has(realDir)) return;
     seen.add(realDir);
     let entries;
     try {
@@ -191,6 +192,7 @@ async function collectPages(root: string): Promise<PackedFile[]> {
       throw error;
     }
     for (const entry of entries) {
+      if (isPrivateSitePath(entry.name)) continue;
       const full = path.join(realDir, entry.name);
       if (entry.isSymbolicLink()) {
         let linked: string;
@@ -281,7 +283,7 @@ async function resolvePage(root: string, frontName: string, pathname: string): P
   const trimmed = decoded.replace(/^\/+/, "");
   const mapped = trimmed === "" || trimmed.toLowerCase() === "index.html" ? frontName : trimmed;
   const candidate = path.resolve(root, mapped);
-  if (!inside(root, candidate)) return null;
+  if (!inside(root, candidate) || isPrivateSitePath(mapped)) return null;
   let real: string;
   try {
     real = await realpath(candidate);
@@ -289,7 +291,7 @@ async function resolvePage(root: string, frontName: string, pathname: string): P
     if (isCode(error, "ENOENT") || isCode(error, "ENOTDIR")) return null;
     throw error;
   }
-  if (!inside(root, real)) return null;
+  if (!inside(root, real) || isPrivateSitePath(path.relative(root, real))) return null;
   const info = await stat(real);
   if (info.isDirectory()) {
     const index = path.join(real, "index.html");
@@ -300,7 +302,7 @@ async function resolvePage(root: string, frontName: string, pathname: string): P
       if (isCode(error, "ENOENT")) return null;
       throw error;
     }
-    if (!inside(root, indexReal)) return null;
+    if (!inside(root, indexReal) || isPrivateSitePath(path.relative(root, indexReal))) return null;
     const indexInfo = await stat(indexReal);
     return indexInfo.isFile() ? indexReal : null;
   }
@@ -414,8 +416,8 @@ async function listenLoop(server: Server): Promise<number> {
  * Serve the built pages on this computer and write the zip handoff.
  * The returned close stops the page. The zip stays until the next preview.
  */
-/** Write the handoff zip after a candidate revision has passed QA. */
-export async function writePreviewZip(request: PreviewRequest): Promise<string> {
+/** Pack only the preview root. A local download must not overwrite the verified handoff. */
+export async function previewZipBytes(request: PreviewRequest): Promise<Buffer> {
   if (typeof request.projectDir !== "string" || request.projectDir.trim() === "") {
     throw new Error(OUTSIDE);
   }
@@ -426,7 +428,12 @@ export async function writePreviewZip(request: PreviewRequest): Promise<string> 
   const files = await collectPages(root);
   const front = files.find((file) => file.name.toLowerCase() === "index.html");
   if (front === undefined) throw new Error(NO_FRONT);
-  const zipBytes = packPreviewZip(files);
+  return packPreviewZip(files);
+}
+
+/** Write the handoff zip after a candidate revision has passed QA. */
+export async function writePreviewZip(request: PreviewRequest): Promise<string> {
+  const zipBytes = await previewZipBytes(request);
   const zipPath = previewZipPath(request.projectDir);
   const tempPath = `${zipPath}.tmp`;
   await mkdir(path.dirname(zipPath), { recursive: true });

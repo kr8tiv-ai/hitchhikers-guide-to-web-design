@@ -81,6 +81,8 @@ function scripted(initial: string): Scripted {
         return { status: 0, stdout: "Open the Grok page in your browser and sign in there.\n", stderr: "", errorCode: null };
       }
       if (args.includes("-p") || args.includes("--print") || args.includes("--prompt-file")) {
+        if (mode === "no-flag-limit") return { status: 0, stdout: "Out of credits", stderr: "", errorCode: null };
+        if (mode === "no-flag-other") return { status: 0, stdout: "Welcome", stderr: "", errorCode: null };
         if (mode === "no-flag-ok" || mode === "signed-in") {
           return { status: 0, stdout: "ready\n", stderr: "", errorCode: null };
         }
@@ -227,11 +229,71 @@ test("signed in with a status flag is connected after the status check", async (
 test("a CLI with no status flag is connected only after a tiny official request succeeds", async () => {
   const fake = scripted("no-flag-ok");
   const runtime = createGrokConnectionRuntime({ runner: fake.runner });
-  const snap = await runtime.snapshot();
+  assert.equal((await runtime.snapshot()).canInterview, false);
+  assert.equal(fake.calls.some((call) => call.includes(" -p")), false);
+  const snap = await runtime.recheck();
+  assert.equal((await runtime.snapshot()).canInterview, true);
+  assert.equal(fake.calls.filter((call) => call.includes(" -p")).length, 1);
   assert.equal(snap.label, CONNECTED_LABEL);
   assert.equal(snap.check, "passed");
   assert.equal(fake.calls.some((call) => call.startsWith("grok ") && (call.includes(" -p") || call.includes("--print") || call.includes("--prompt-file"))), true);
   assert.equal(fake.calls.includes("grok login"), false);
+});
+
+test("only an explicit POST can prompt, and unexpected output or exhausted credits never unlock a project", async () => {
+  const fake = scripted("no-flag-limit");
+  const runtime = createGrokConnectionRuntime({ runner: fake.runner });
+  await withDesk(runtime, async (handle) => {
+    const html = await (await fetch(handle.url)).text();
+    assert.match(html, /Check connection/);
+    const check = () => fetch(new URL("/api/grok/recheck", handle.url), {
+      method: "POST", headers: { "content-type": "application/json", "x-hh-csrf": tokenFrom(html) }, body: "{}",
+    });
+    const count = () => fake.calls.filter((line) => line.includes(" -p")).length;
+    for (const path of ["/api/grok/status", "/api/grok/recheck-status"]) {
+      const response = await fetch(new URL(path, handle.url));
+      assert.equal(response.status, 200);
+    }
+    assert.equal(count(), 0);
+    const limited = await check();
+    assert.equal(limited.status, 200);
+    assert.match(await limited.text(), /out of credits/);
+    assert.equal((await runtime.snapshot()).canInterview, false);
+    assert.equal(count(), 1);
+    fake.setMode("no-flag-other");
+    assert.equal((await runtime.recheck()).canInterview, false);
+    fake.setMode("no-flag-ok");
+    assert.equal((await runtime.recheck()).canInterview, true);
+    assert.equal(count(), 3);
+  });
+});
+
+test("without Grok, a local site can be previewed and exported but never launched", async () => {
+  const fake = scripted("missing");
+  await withDesk(createGrokConnectionRuntime({ runner: fake.runner }), async (handle, dir) => {
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    writeFileSync(path.join(dir, "dist", "index.html"), "<!doctype html><h1>Local sample</h1>");
+    writeFileSync(path.join(dir, "dist", ".env.local"), "DO_NOT_LEAK");
+    const home = await (await fetch(handle.url)).text();
+    assert.match(home, /Preview local site/);
+    assert.match(home, /Download preview ZIP/);
+    const preview = await fetch(new URL("/site-preview/", handle.url));
+    assert.equal(preview.status, 200);
+    assert.match(await preview.text(), /Local sample/);
+    assert.equal((await fetch(new URL("/site-preview/.env.local", handle.url))).status, 404);
+    const submit = (action: string, csrf = tokenFrom(home)) => fetch(new URL("/approve", handle.url), {
+      method: "POST", redirect: "manual", body: new URLSearchParams({ action, csrf, confirmHost: "yes" }),
+    });
+    assert.equal((await submit("publish")).status, 303);
+    assert.equal((await submit("download-site", "invalid")).status, 403);
+    const download = await submit("download-site");
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get("content-type"), "application/zip");
+    const zip = Buffer.from(await download.arrayBuffer()).toString();
+    assert.match(zip, /Local sample/);
+    assert.doesNotMatch(zip, /DO_NOT_LEAK/);
+    assert.equal(fake.calls.some((call) => call.includes(" -p")), false);
+  });
 });
 
 test("overlapping status checks share one tiny request", async () => {
@@ -248,7 +310,7 @@ test("overlapping status checks share one tiny request", async () => {
     return inner(command, args);
   };
   const runtime = createGrokConnectionRuntime({ runner: fake.runner });
-  const [first, second] = await Promise.all([runtime.snapshot(), runtime.snapshot()]);
+  const [first, second] = await Promise.all([runtime.recheck(), runtime.recheck()]);
   assert.equal(first.label, CONNECTED_LABEL);
   assert.equal(second.label, CONNECTED_LABEL);
   assert.equal(tinyCalls, 1);
@@ -257,7 +319,7 @@ test("overlapping status checks share one tiny request", async () => {
 test("a CLI with no status flag stays not connected when the tiny request fails", async () => {
   const fake = scripted("no-flag-fail");
   const runtime = createGrokConnectionRuntime({ runner: fake.runner });
-  const snap = await runtime.snapshot();
+  const snap = await runtime.recheck();
   assert.equal(snap.label, NOT_CONNECTED_LABEL);
   assert.equal(snap.canInterview, false);
   assert.match(snap.checkDetail, /could not confirm|not signed in|Sign in/i);

@@ -247,7 +247,11 @@ Hard quality gates, an anti-slop audit, and a jury of three Awwwards-style judge
 ### 6. So Long and Thanks for All the Fish: the launch
 > *Your site leaves the nest. We wave a small, sentimental towel.*
 
-Deploys to Hostinger, Vercel, Netlify or Cloudflare with your explicit go-ahead, and writes a `DEPLOY.md` with the manual steps too. Then it runs post-deploy checks on the live site, puts together a launch kit (OG images, launch posts in your brand voice, an announcement email), writes a handoff doc, and leaves you a ranked list of post-launch upgrades for when you're ready for round two.
+**Publishing from the desk.** Open **Publish site** to save a hosting choice or download a preview ZIP. The desk keeps the site local. The ZIP contains the built output, so check its contents and set up any server functionality separately before uploading to your host. Hostinger, Vercel, Netlify and Cloudflare deployments require a connected client in the deploy package. A saved hosting choice does not authorize an upload.
+
+**Chat visual review.** After the site builds, the reviewer receives a desktop and phone capture of the served homepage. If capture fails, the review stops with a retry option. The local preview remains available. Review other routes separately before launch.
+
+**Existing Supabase listings sites.** The generated schema now makes the dedicated `listing-media` bucket private, including on reapplication. Deploy the matching generated listings runtime with the schema change. Old public links will stop working. The new page requests five-minute signed links for published media. Test draft visibility and published playback on a staging project before updating an existing site. Saving credentials alone does not verify the backend.
 
 Before any of that, you can look at the built pages on this computer. The preview picks a free port, leaves the desk's port alone, and writes a zip of those pages under `.hitchhiker/deploy/`. No account, no keychain, and nothing leaves the machine. A site that still needs a server to answer each visit is told so, in plain language, instead of being pretended into a folder of pages. The details are in [Look before you publish](#look-before-you-publish).
 
@@ -551,6 +555,16 @@ The critique, the research addendum, and the prompt package are written. The ind
 ---
 
 ## Requirements
+
+### Using the desk on your own computer
+
+The desk runs on loopback and saves project files on disk. You do not need Supabase, a hosting account or an API key for a static site. The offline sample works without Grok. To reopen an existing build, run `pnpm exec hh app --project <dir>` from the checkout. Even while signed out you can preview that project and download a ZIP of its completed, up-to-date site. Inspect the generated files before sharing them.
+
+For live design and generation, choose **Sign in to Grok** to use the official CLI login, or **Check connection** if you already signed in through the terminal. When the CLI has no sign-in status command, either action sends a short test from an empty temporary folder. It can use subscription credits. The desk remembers that result until it closes or you check again. Opening the page and polling status never send test prompts.
+
+Grok receives prompts and content used for generation, including selected references and screenshots used for review. Browser-based Imagine may also require a signed-in browser session. Visitor accounts and owner-managed listings on a generated site need a separate backend to go live. Only configure that service for a site that needs it. Saving a host choice in the desk keeps the site local. Use the preview ZIP for manual deployment.
+
+### Live builds
 
 - **A SuperGrok subscription.** Grok Build usage runs on your plan. The base workflow is that signed-in Grok CLI plus browser-operated Grok Imagine. Paid per-call xAI APIs stay opt-in.
 - **[Grok Build](https://x.ai) CLI** (`grok`), installed and logged in.

@@ -188,6 +188,10 @@ test("a Q-22 upload lands in .hitchhiker/uploads/Q-22 and the build finds it", a
 });
 
 test("backend connection stays separate from Grok and asks only for the public key", () => {
+  const saved = renderBackendConnectForm(true);
+  assert.match(saved, /have not been verified/);
+  assert.match(saved, /Replace settings/);
+  assert.doesNotMatch(saved, /are connected/);
   const html = renderBackendConnectForm(false);
   assert.match(html, /separate from the Grok connection/);
   assert.match(html, /Public anon key/);

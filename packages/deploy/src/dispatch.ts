@@ -270,16 +270,20 @@ export async function deploy(host: DeployHost, dir: string, deps: DispatchDeps):
   const decision = await readSiteShape(dir);
   const maxPolls = deps.maxPolls ?? DEFAULT_MAX_POLLS;
   if (host === "preview") return runPreview(dir, decision, deps);
-  await assertAccountsReady(dir);
   if (host === "hostinger") {
     const client = deps.clients.hostinger;
     if (client === undefined) throw new Error(notConnected("hostinger"));
+    await assertAccountsReady(dir);
     return runHostinger(dir, decision, client, maxPolls);
   }
   if (host === "vercel") {
     const client = deps.clients.vercel;
     if (client === undefined) throw new Error(notConnected("vercel"));
+    await assertAccountsReady(dir);
     return runVercel(client, decision, maxPolls);
   }
-  return runDirectoryHost(host, directoryClient(host, decision.shape, deps.clients), decision, maxPolls);
+  const client = directoryClient(host, decision.shape, deps.clients);
+  // Server sites are refused by the directory hosts without an upload.
+  if (decision.shape === "static") await assertAccountsReady(dir);
+  return runDirectoryHost(host, client, decision, maxPolls);
 }

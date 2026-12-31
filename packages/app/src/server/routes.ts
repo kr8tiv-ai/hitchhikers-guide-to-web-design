@@ -88,11 +88,10 @@ import {
   siteOutputReady,
   readFlowBuildJob,
   writeApprovedBuildInputs,
-  finishBuiltSiteWithFilm,
+  finishBuiltSite,
   markSiteNeedsRebuild,
   siteNeedsRebuild,
   accountsNeeded,
-  assertAccountsReady,
   backendConnected,
   readBackendConnection,
   writeBackendConnection,
@@ -269,7 +268,7 @@ import { renderFriendly, splitPublicError } from "../friendly.ts";
 import { renderReplayControl, renderTour } from "../tour.ts";
 import { renderElevatePickCards, type ElevatePickModel } from "../brand/approve-cards.ts";
 import { renderLaunchCard } from "../approval.ts";
-import { attemptConfirmedPublish } from "./publish-site.ts";
+import { downloadBuiltSite } from "./publish-site.ts";
 import { renderBackendConnectForm } from "../accounts/connect-form.ts";
 import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } from "./brand-desk.ts";
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
@@ -765,7 +764,6 @@ export async function createDeskApp(opts: {
         notice,
         () => preflight,
         holding,
-        grokConnection,
         connectionSnapshot,
       );
     },
@@ -1251,6 +1249,10 @@ async function handlePost(
     const snap = await grokConnection.snapshot();
     const guided = isGuidedSampleProject(liveProjectDir(req, projectDir));
     if (interviewBlocked(pathname, snap, guided) || connectionPostBlocked(pathname, snap, guided)) {
+      if (pathname === "/approve" && !holding) {
+        await handleApproveForm(req, res, token, projectDir, guideThink, reloadInterview, "download-only");
+        return;
+      }
       if (pathname.startsWith("/api/")) {
         sendJson(req, res, 409, { error: GROK_BLOCK_MESSAGE });
         return;
@@ -2556,6 +2558,7 @@ async function handleApproveForm(
   projectDir: string,
   guideThink: GuideThink,
   reloadInterview: () => Promise<void>,
+  access: "full" | "download-only" = "full",
 ): Promise<void> {
   if (contentLengthExceeds(req.headers["content-length"], JSON_LIMIT)) {
     sendJson(req, res, 413, { error: "That request is too large." });
@@ -2706,6 +2709,11 @@ async function handleApproveForm(
     backendKey = params.get("anonKey") ?? "";
     momentIds = params.getAll("moment");
   }
+  if (access === "download-only" && action !== "download-site") {
+    res.writeHead(303, { location: "/" });
+    res.end();
+    return;
+  }
   try {
     if (action === "launch") {
       // Publish starts with a host confirmation. Nothing is sent on this step.
@@ -2716,12 +2724,28 @@ async function handleApproveForm(
     if (action === "connect-backend") {
       try {
         writeBackendConnection(projectDir, backendUrl, backendKey);
-        if (siteOutputReady(projectDir)) await finishBuiltSiteWithFilm(projectDir);
-        await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "The database and sign-in service are connected."), projectDir, token, false);
+        // Saving credentials must never submit an opening-film request.
+        if (siteOutputReady(projectDir)) finishBuiltSite(projectDir);
+        await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "Backend settings saved."), projectDir, token, false);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message.trim() : "The service did not connect.";
         await deliverHtml(req, res, 400, renderPublishPage(token, projectDir, message, message), projectDir, token, false);
       }
+      return;
+    }
+    if (action === "download-site") {
+      if (!chatSiteBuilt(projectDir) || siteNeedsRebuild(projectDir).needed) {
+        await deliverHtml(req, res, 409, renderPublishPage(token, projectDir, "Finish the current build before downloading the site."), projectDir, token, false);
+        return;
+      }
+      const zip = await downloadBuiltSite(projectDir);
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": 'attachment; filename="site-preview.zip"',
+        "content-length": zip.length,
+        "cache-control": "no-store",
+      });
+      res.end(zip);
       return;
     }
     if (action === "publish") {
@@ -2730,9 +2754,11 @@ async function handleApproveForm(
         await deliverHtml(req, res, 409, renderPublishPage(token, projectDir, "Confirm the host before publishing."), projectDir, token, false);
         return;
       }
-      // The phase table still sees the publish step. Nothing is sent until the host is confirmed.
-      await enterFlow(projectDir, "so-long", { publish: false, write: false });
-      const result = await publishConfirmedSite(projectDir);
+      // A local preference can be saved before launch. Report any missing
+      // step without advancing the project or contacting a host or database.
+      const readiness = await enterFlow(projectDir, "so-long", { publish: false, write: false });
+      const saved = await saveHostingChoice(projectDir);
+      const result = readiness.ok ? saved : `${saved} ${readiness.reason}`;
       await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, result), projectDir, token, false);
       return;
     }
@@ -3416,7 +3442,6 @@ async function handleGet(
   notice: string | null = null,
   getPreflight: () => DeskPreflight | null = () => null,
   holding = false,
-  grokConnection: GrokConnectionRuntime | null = null,
   connectionSnapshot: () => Promise<GrokConnectionSnapshot | null> = async () => null,
 ): Promise<void> {
   if (pathname === "/src/splash/hold" || pathname === "/src/splash/release") {
@@ -3451,10 +3476,7 @@ async function handleGet(
     return;
   }
   if (pathname === "/api/grok/status" || pathname === "/api/grok/recheck-status") {
-    const snap =
-      pathname === "/api/grok/recheck-status" && grokConnection !== null
-        ? await grokConnection.recheck()
-        : await connectionSnapshot();
+    const snap = await connectionSnapshot();
     const guidedSample = isGuidedSampleProject(liveProjectDir(req, projectDir));
     sendJson(
       req,
@@ -3506,7 +3528,11 @@ async function handleGet(
         req,
         res,
         200,
-        renderConnectionPage({ token, snapshot: snap, notice, holding }),
+        renderConnectionPage({
+          token, snapshot: snap, notice, holding,
+          localPreview: !holding && siteOutputReady(projectDir),
+          localDownload: !holding && chatSiteBuilt(projectDir) && !siteNeedsRebuild(projectDir).needed,
+        }),
         projectDir,
         token,
         false,
@@ -5419,10 +5445,10 @@ function renderPublishPage(token: string, projectDir: string, notice: string | n
     notice,
     token,
     title: "Publish site",
-    description: "Confirm the host and approve the publish.",
+    description: "Review your hosting choice and preview the built site.",
     current: "/approve",
     kicker: "Publish",
-    status: "Nothing is sent until you confirm the host.",
+    status: "Saving a host does not upload the site.",
     main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref, backendHtml: publishBackendHtml(projectDir, token, backendError) })}`,
   });
 }
@@ -5437,14 +5463,9 @@ function publishBackendHtml(projectDir: string, token: string, error = ""): stri
   }
 }
 
-async function publishConfirmedSite(projectDir: string): Promise<string> {
+async function saveHostingChoice(projectDir: string): Promise<string> {
   if (!siteOutputReady(projectDir)) return "The site is not built yet. Nothing was sent.";
-  try {
-    await assertAccountsReady(projectDir);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message.trim() : "";
-    return message === "" ? "Sign-in is not live yet. Connect the database and sign-in service before publish." : message;
-  }
+  if (siteNeedsRebuild(projectDir).needed) return "Rebuild the site to include your latest changes. Nothing was sent.";
   const named = namedHostFromBrief(briefHostingText(projectDir));
   const file = path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json");
   await mkdir(path.dirname(file), { recursive: true });
@@ -5453,8 +5474,7 @@ async function publishConfirmedSite(projectDir: string): Promise<string> {
     file,
     `${JSON.stringify({ yes: true, host: recorded.host, cost: recorded.cost, previewCost: "none", confirmed: true }, null, 2)}\n`,
   );
-  const sent = await attemptConfirmedPublish(projectDir, named?.id ?? "hostinger");
-  return `The host is confirmed as ${named?.label ?? "Hostinger"}. ${sent}`;
+  return `The host is confirmed as ${named?.label ?? "Hostinger"}. Your site is still local. Nothing was sent.`;
 }
 
 function launchCard(token: string, projectDir: string): string {
@@ -7273,7 +7293,7 @@ async function handleGrokConnectionPost(
     sendJson(req, res, 500, { error: "The guide could not start the official Grok sign-in." });
     return;
   }
-  sendJson(req, res, 200, await grokConnection.snapshot());
+  sendJson(req, res, 200, await grokConnection.recheck());
 }
 
 function sendJson(

@@ -74,7 +74,7 @@ export function connectionPageAllowed(pathname: string): boolean {
   if (pathname.startsWith("/src/") || pathname.startsWith("/public/") || pathname.startsWith("/client/")) return true;
   if (pathname.startsWith("/vendor") || pathname.startsWith("/api/tools")) return true;
   if (DESK_PAGES.has(pathname)) return false;
-  if (pathname.startsWith("/site-preview") || pathname.startsWith("/guided-sample/preview")) return false;
+  if (pathname.startsWith("/guided-sample/preview")) return false;
   if (pathname.startsWith("/api/")) return false;
   return true;
 }
@@ -113,6 +113,8 @@ export function renderConnectionPage(input: {
   snapshot: GrokConnectionSnapshot;
   notice: string | null;
   holding: boolean;
+  localPreview?: boolean;
+  localDownload?: boolean;
 }): string {
   const snap = input.snapshot;
   const toolsFound = snap.cli === "found";
@@ -146,9 +148,10 @@ export function renderConnectionPage(input: {
         : snap.signIn === "done"
           ? "Checking"
           : "Waiting for step 2";
-  const step3 = `<div class="hh-connect-card${snap.canInterview ? "" : " hh-connect-card--wait"}" data-grok-step="check">
+  const step3 = `<div class="hh-connect-card${toolsFound ? "" : " hh-connect-card--wait"}" data-grok-step="check">
         <div class="hh-connect-card__head"><span class="hh-connect-num${snap.check === "passed" ? " hh-connect-num--done" : ""}">${snap.check === "passed" ? "✓" : "3"}</span><b>3. Check it works</b></div>
-        <p>The guide sends one tiny test and confirms your subscription answers.</p>
+        <p>If the CLI cannot report sign-in status, signing in or checking sends one short test to Grok. It may use credits.</p>
+        <button class="hh-connect-btn" type="button" data-grok-check-now ${toolsFound ? "" : "disabled"}>Check connection</button>
         <p class="hh-connect-muted" data-grok-check>${escapeHtml(checkLine)}</p>
       </div>`;
   const notice = input.notice === null || input.notice === "" ? "" : `<p class="hh-connect-notice">${escapeHtml(input.notice)}</p>`;
@@ -183,8 +186,17 @@ export function renderConnectionPage(input: {
     </nav>
     <main class="hh-connect-main">
       <h1>Connect your Grok account</h1>
-      <p class="hh-connect-lead">The guide designs and builds with your own Grok subscription. This takes about a minute, and you only do it once.</p>
+      <p class="hh-connect-lead">Projects stay on this computer. The guide sends prompts and selected content to Grok using your subscription. No Supabase account is needed to build a static site.</p>
       ${notice}
+      ${input.localPreview ? `<aside class="hh-connect-note">
+        <a href="/site-preview/">Preview local site</a>
+        ${input.localDownload ? `<form method="post" action="/approve">
+          <input type="hidden" name="csrf" value="${escapeHtml(input.token)}" />
+          <input type="hidden" name="action" value="download-site" />
+          <button class="hh-connect-btn" type="submit">Download preview ZIP</button>
+        </form>` : "<p>Rebuild the site before exporting the latest changes.</p>"}
+      </aside>` : ""}
+      <p class="hh-connect-live" data-grok-live aria-live="polite"></p>
       <div class="hh-connect-grid">
         ${step1}
         ${step2}
@@ -200,7 +212,6 @@ export function renderConnectionPage(input: {
         <button class="hh-connect-btn hh-connect-btn--secondary" type="submit">${escapeHtml(GUIDED_SAMPLE_LABEL)}</button>
       </form>
       ${projectNote}
-      <p class="hh-connect-live" data-grok-live aria-live="polite"></p>
     </main>
     <script type="module" src="/client/grok-connection.js"></script>
   </body>

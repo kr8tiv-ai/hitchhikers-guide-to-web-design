@@ -35,19 +35,33 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
   const backendPort = await listen(backend.server);
   const dir = await mkdtemp(path.join(tmpdir(), "hh-047-market-"));
   try {
+    const origin = `http://127.0.0.1:${backendPort}`;
+    const publishableKey = "sb_publishable_test";
     writeAccountsSite(dir, [{ id: "Q-10", value: "Listings and accounts for farmers." }], "Listings and accounts.");
-    writeBackendConnection(dir, `http://127.0.0.1:${backendPort}`, "public-anon-key");
+    writeBackendConnection(dir, origin, publishableKey);
     const site = servePublic(path.join(dir, "public"));
     const sitePort = await listen(site);
+    const browse = page.waitForResponse((res) => res.url().startsWith(origin + "/rest/v1/listings?") && res.request().method() === "GET");
     await page.goto(`http://127.0.0.1:${sitePort}/listings.html`);
     await expect(page.locator("[data-sign-in] button")).toBeEnabled();
+    const browseRequest = (await browse).request();
+    expect(await browseRequest.headerValue("apikey")).toBe(publishableKey);
+    expect(await browseRequest.headerValue("authorization")).toBeNull();
 
     await page.locator("[data-sign-up] input[name=email]").fill("farmer@example.test");
     await page.locator("[data-sign-up] input[name=password]").fill("one-secret");
+    const signup = page.waitForResponse((res) => res.url() === origin + "/auth/v1/signup" && res.request().method() === "POST");
     await page.locator("[data-sign-up] button").click();
+    const signupRequest = (await signup).request();
+    expect(await signupRequest.headerValue("apikey")).toBe(publishableKey);
+    expect(await signupRequest.headerValue("authorization")).toBeNull();
     await page.locator("[data-sign-in] input[name=email]").fill("farmer@example.test");
     await page.locator("[data-sign-in] input[name=password]").fill("one-secret");
+    const signIn = page.waitForResponse((res) => res.url().startsWith(origin + "/auth/v1/token?") && res.request().method() === "POST");
     await page.locator("[data-sign-in] button").click();
+    const signInRequest = (await signIn).request();
+    expect(await signInRequest.headerValue("apikey")).toBe(publishableKey);
+    expect(await signInRequest.headerValue("authorization")).toBeNull();
     await expect(page.locator("[data-accounts-status]")).toContainText("Signed in");
 
     await page.locator("[data-listing] input[name=title]").fill("Hill farm");
@@ -69,7 +83,11 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
       mimeType: "image/jpeg",
       buffer: Buffer.from("jpeg-bytes"),
     });
+    const draft = page.waitForResponse((res) => res.url().startsWith(origin + "/rest/v1/listings?") && res.request().method() === "POST");
     await page.locator("[data-listing] button").click();
+    const draftRequest = (await draft).request();
+    expect(await draftRequest.headerValue("apikey")).toBe(publishableKey);
+    expect(await draftRequest.headerValue("authorization")).toBe("Bearer token-user-1");
     await expect(page.locator("[data-accounts-status]")).toContainText("did not upload");
     expect(backend.listings.filter((row) => row.published).length).toBe(0);
 
@@ -82,6 +100,7 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     await expect(page.locator("[data-listings]")).toContainText("Hill farm north");
 
     await page.locator("[data-sign-out]").click();
+    await expect(page.locator("[data-owner-action]")).toHaveCount(0);
     await page.locator("[data-sign-in] input[name=email]").fill("farmer@example.test");
     await page.locator("[data-sign-in] input[name=password]").fill("one-secret");
     await page.locator("[data-sign-in] button").click();
@@ -92,7 +111,7 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     await page.getByRole("button", { name: /Hill farm north/ }).click();
     await expect(page.locator("[data-listing-body]")).toHaveText("Goats and coffee.");
     await expect(page.locator("[data-listing-photo]")).toBeVisible();
-    await expect(page.locator("[data-listing-photo]")).toHaveAttribute("src", /\/farm%20%231\.jpg$/);
+    await expect(page.locator("[data-listing-photo]")).toHaveAttribute("src", /\/farm%20%231\.jpg\?token=fixture$/);
     expect(backend.uploads.has("user-1/listing-1/farm #1.jpg")).toBe(true);
 
     await page.locator("[data-sign-up] input[name=email]").fill("buyer@example.test");
@@ -188,7 +207,7 @@ test("a double submit and a lost upload confirmation leave one playable listing 
     const video = page.locator("[data-listing-detail] video[data-listing-video]");
     await expect(video).toBeVisible();
     await expect(video).toHaveJSProperty("controls", true);
-    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/public/listing-media/user-1/listing-1/tour%20%232.mp4`);
+    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/sign/listing-media/user-1/listing-1/tour%20%232.mp4?token=fixture`);
     await expect(page.locator("[data-listing-photo]")).toHaveCount(0);
   } finally {
     site.close();
@@ -255,6 +274,8 @@ test("a listings recovery email opens a fresh page and changes the password", as
     const recovery = page.waitForResponse((res) => res.url().startsWith(origin + "/auth/v1/recover") && res.request().method() === "POST");
     await page.locator("[data-reset] button").click();
     const request = (await recovery).request();
+    expect(await request.headerValue("apikey")).toBe("public-anon-key");
+    expect(await request.headerValue("authorization")).toBe("Bearer public-anon-key");
     expect(request.postDataJSON()).toMatchObject({ email: "farmer@example.test" });
     const redirect = new URL(request.url()).searchParams.get("redirect_to");
     expect(redirect).toBe(listings);
@@ -421,7 +442,22 @@ async function handle(
     return;
   }
   const storage = "/storage/v1/object/listing-media/";
-  const publicStorage = "/storage/v1/object/public/listing-media/";
+  const signedStorage = "/storage/v1/object/sign/listing-media/";
+  if (url.pathname === "/auth/v1/logout" && req.method === "POST") {
+    json(res, 200, {});
+    return;
+  }
+  if (url.pathname.startsWith(signedStorage) && req.method === "POST") {
+    const key = decodeURIComponent(url.pathname.slice(signedStorage.length));
+    const link = store.media.find((item) => item.path === key);
+    const published = link && store.listings.some((row) => row.id === link.listing_id && row.published);
+    if (!published || JSON.parse(body).expiresIn !== 300) {
+      json(res, 403, { message: "Attachment unavailable." });
+      return;
+    }
+    json(res, 200, { signedURL: url.pathname.slice("/storage/v1".length) + "?token=fixture" });
+    return;
+  }
   if (url.pathname === "/storage/v1/object/listing-media" && req.method === "DELETE") {
     const { prefixes } = JSON.parse(body) as { prefixes: string[] };
     store.state.deleteRequests.push(prefixes);
@@ -454,8 +490,8 @@ async function handle(
     json(res, 200, {});
     return;
   }
-  if (url.pathname.startsWith(publicStorage)) {
-    const file = store.state.uploads.get(decodeURIComponent(url.pathname.slice(publicStorage.length)));
+  if (url.pathname.startsWith(signedStorage) && url.searchParams.get("token") === "fixture") {
+    const file = store.state.uploads.get(decodeURIComponent(url.pathname.slice(signedStorage.length)));
     if (!file) {
       json(res, 404, { message: "Missing upload." });
       return;

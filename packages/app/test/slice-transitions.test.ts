@@ -29,6 +29,7 @@ import {
 } from "../src/flow/flow-imagine.ts";
 import { removeTempDir } from "./remove-temp.ts";
 import { renderSectionView } from "../src/flow/views.ts";
+import { transitionClipsNeeded } from "../src/flow/transition-clips.ts";
 
 process.env.HH_CASSETTE = "replay";
 
@@ -72,7 +73,7 @@ test("transition clips use both neighbouring pictures after every section is pic
     scheduleFlowImagine(dir);
     await awaitFlowImagine(dir);
     const drawn = videos.filter((video) => video.prompt.includes("Motion:"));
-    assert.equal(drawn.length > 0, true);
+    assert.equal(drawn.length, 3, "only the three alternatives for the visible pair");
     assert.equal(
       drawn.every((video) => (video.referenceImages?.length ?? 0) === 2 && video.seconds === 6),
       true,
@@ -94,6 +95,7 @@ test("transition clips use both neighbouring pictures after every section is pic
     await awaitFlowImagine(dir);
     const state = readSectionFlow(dir);
     assert.equal(state.seams.length > 0, true);
+    assert.equal(videos.length, 3 + state.seams.length - 1, "only the chosen style for remaining pairs");
     assert.equal(state.seams.every((seam) => seam.transition === "slide-up"), true);
     for (const seam of state.seams) {
       const clip = path.join(dir, transitionClipRel(seam.from, seam.to, "slide-up"));
@@ -148,6 +150,41 @@ test("finished transition clips do not start Imagine again on the next visit", a
     await awaitFlowImagine(dir);
     assert.equal(videos.length, drawn);
     assert.equal(flowImaginePending(dir), false);
+  } finally {
+    setFlowImagineProvider(dir, null);
+    removeTempDir(dir);
+  }
+});
+
+test("transition cache expires when source bytes or prompt motion changes", async () => {
+  const dir = projectDir();
+  const videos: VideoCall[] = [];
+  try {
+    installVideoStub(dir, videos);
+    await designAndPickAll(dir);
+    scheduleFlowImagine(dir);
+    await awaitFlowImagine(dir);
+    assert.equal(transitionClipsNeeded(dir), false);
+
+    const image = pickedImage(dir, readSectionFlow(dir).picks[0]?.sectionId ?? "");
+    const original = readFileSync(path.join(dir, image));
+    writeFileSync(path.join(dir, image), "edited source image bytes");
+    assert.equal(transitionClipsNeeded(dir), true);
+    writeFileSync(path.join(dir, image), original);
+    assert.equal(transitionClipsNeeded(dir), false);
+
+    const interviewFile = path.join(dir, ".hitchhiker", "interview.json");
+    const interview = JSON.parse(readFileSync(interviewFile, "utf8")) as {
+      answers: Array<{ id: string; value: string; status: string }>;
+    };
+    const motion = interview.answers.find((answer) => answer.id === "Q-21");
+    assert.ok(motion);
+    motion.value = "Gentle fade";
+    writeFileSync(interviewFile, `${JSON.stringify(interview)}\n`);
+    assert.equal(transitionClipsNeeded(dir), true);
+    const updated = readSectionFlow(dir);
+    const review = renderSectionView(updated, "Bakery", "", "", "", false, dir);
+    assert.doesNotMatch(review, /hh-transition__clip/);
   } finally {
     setFlowImagineProvider(dir, null);
     removeTempDir(dir);

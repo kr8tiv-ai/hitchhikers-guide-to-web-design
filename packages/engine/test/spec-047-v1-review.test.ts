@@ -40,6 +40,23 @@ test("no listings stays out of accounts scope and sign up brings accounts in", (
   assert.equal(managed.listedSubject.includes("land"), false);
 });
 
+test("a newsletter form needs no accounts backend, even when mentioned in the brief", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-newsletter-"));
+  try {
+    const answer = "A portfolio with a newsletter sign-up form.";
+    const rows = [{ id: "Q-10", value: answer }];
+    assert.equal(featuresWithAccounts(answer), answer);
+    const result = await checkAccountsPublish(dir, rows, "Sign up for our newsletter", undefined, async () => {
+      throw new Error("A static site should not contact a backend.");
+    });
+    assert.equal(result.needed, false);
+    assert.equal(result.ok, true);
+    assert.equal(accountsScopeFromAnswers([{ id: "Q-10", value: answer + " Members also log in." }]).needed, true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("saving a backend connection rewrites the listings page", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-047-connect-"));
   try {
@@ -126,9 +143,14 @@ test("publish check matches the new listing id and reports a failed delete", asy
   const listings: Array<{ id: string; title: string; published: boolean }> = [
     { id: "old-listing", title: "Publish check listing", published: true },
   ];
+  const anonKey = "public-anon-key";
+  const signupHeaders: Array<{ apikey: unknown; authorization: unknown }> = [];
   let deleteOk = true;
   const server = createServer((req, res) => {
     const url = req.url ?? "";
+    if (url.startsWith("/auth/v1/signup")) {
+      signupHeaders.push({ apikey: req.headers.apikey, authorization: req.headers.authorization });
+    }
     if (url.startsWith("/auth/v1/signup") || url.startsWith("/auth/v1/logout")) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end("{}");
@@ -178,15 +200,17 @@ test("publish check matches the new listing id and reports a failed delete", asy
   const address = server.address();
   const port = typeof address === "object" && address !== null ? address.port : 0;
   try {
-    writeBackendConnection(dir, `http://127.0.0.1:${port}`, "public-anon-key");
+    writeBackendConnection(dir, `http://127.0.0.1:${port}`, anonKey);
     const answers = [{ id: "Q-10", value: "Listings and accounts for farmers." }];
-    const ok = await checkAccountsPublish(dir, answers, "Listings and accounts.");
+    const check = () => checkAccountsPublish(dir, answers, "Listings and accounts.", undefined, fetch, {});
+    const ok = await check();
     assert.equal(ok.ok, true);
+    assert.deepEqual(signupHeaders, [{ apikey: anonKey, authorization: `Bearer ${anonKey}` }]);
     assert.equal(listings.some((row) => row.id === "listing-new"), false);
     assert.equal(listings.some((row) => row.id === "old-listing"), true);
 
     deleteOk = false;
-    const failed = await checkAccountsPublish(dir, answers, "Listings and accounts.");
+    const failed = await check();
     assert.equal(failed.ok, false);
     assert.match(failed.message, /could not be removed/);
   } finally {
@@ -199,18 +223,22 @@ test("a confirmed test account can publish twice without new signups and only on
   const dir = mkdtempSync(path.join(tmpdir(), "hh-047-verified-"));
   const answers = [{ id: "Q-10", value: "Accounts and listings" }];
   const origin = "https://listings.example.test";
+  const publishableKey = "sb_publishable_test";
   const env = {
     HH_PUBLISH_CHECK_URL: origin + "/",
     HH_PUBLISH_CHECK_EMAIL: "review@example.test",
     HH_PUBLISH_CHECK_PASSWORD: "fixture-only",
   };
   const requests: string[] = [];
+  const requestHeaders: Array<{ apikey: string | null; authorization: string | null }> = [];
   const bodies: unknown[] = [];
   const redirects: Array<RequestRedirect | undefined> = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     requests.push(method + " " + url.pathname);
+    const headers = new Headers(init?.headers);
+    requestHeaders.push({ apikey: headers.get("apikey"), authorization: headers.get("authorization") });
     if (url.pathname === "/auth/v1/token") {
       bodies.push(JSON.parse(String(init?.body)));
       redirects.push(init?.redirect);
@@ -221,7 +249,7 @@ test("a confirmed test account can publish twice without new signups and only on
     return new Response(null, { status: 400 });
   };
   try {
-    writeBackendConnection(dir, origin, "public-key");
+    writeBackendConnection(dir, origin, publishableKey);
     const check = () => checkAccountsPublish(dir, answers, "", undefined, fakeFetch, env);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = await check();
@@ -230,10 +258,14 @@ test("a confirmed test account can publish twice without new signups and only on
     const sequence = ["POST /auth/v1/token", "POST /rest/v1/listings", "PATCH /rest/v1/listings",
       "GET /rest/v1/listings", "DELETE /rest/v1/listings", "POST /auth/v1/logout"];
     assert.deepEqual(requests, [...sequence, ...sequence]);
+    const anonymous = { apikey: publishableKey, authorization: null };
+    const authenticated = { apikey: publishableKey, authorization: "Bearer test-session" };
+    const expectedHeaders = [anonymous, authenticated, authenticated, anonymous, authenticated, authenticated];
+    assert.deepEqual(requestHeaders, [...expectedHeaders, ...expectedHeaders]);
     assert.deepEqual(redirects, ["error", "error"]);
     assert.deepEqual(bodies[0], { email: env.HH_PUBLISH_CHECK_EMAIL, password: env.HH_PUBLISH_CHECK_PASSWORD });
     assert.equal(readFileSync(path.join(dir, ".hitchhiker", "backend.json"), "utf8").includes(env.HH_PUBLISH_CHECK_PASSWORD), false);
-    writeBackendConnection(dir, "https://another.example.test", "public-key");
+    writeBackendConnection(dir, "https://another.example.test", publishableKey);
     const mismatch = await check();
     assert.equal(mismatch.ok, false);
     assert.ok(!mismatch.message.includes(env.HH_PUBLISH_CHECK_PASSWORD));

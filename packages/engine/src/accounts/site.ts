@@ -66,11 +66,13 @@ function planMarkdown(live: boolean): string {
     "# Accounts and listings",
     "",
     live
-      ? "The backend is connected. Sign-in, listings, and uploads can go live."
+      ? "Backend settings saved. Check sign-in, listings and uploads before publishing."
       : NOT_LIVE_LINE,
     "",
     "Connect the project URL and the public anon key at publish. This is separate from the Grok connection.",
     "Run the generated schema.sql on the connected project. Add the full published listings.html URL to the sign-in service’s allowed redirect URLs for password reset emails.",
+    "The schema makes listing-media private, including an existing bucket. Update the generated listings runtime alongside the schema. Older public media links will stop working. Only use a bucket dedicated to this site.",
+    "Check that a visitor can view a published photo and video while draft files remain private. Issued links expire after five minutes.",
     "Never paste a service-role secret. Passwords stay with the sign-in service.",
     VIDEO_LIMIT_LINE,
     "Payments stay out of scope unless asked.",

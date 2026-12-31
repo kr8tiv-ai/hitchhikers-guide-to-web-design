@@ -94,7 +94,7 @@ export function compileApprovedBuildInputs(projectDir: string): ApprovedBuildInp
   const lineup = readSectionLineup(projectDir);
   const routes = routesFrom(facts.answers, lineup.map((section) => section.title));
   const note = flow.changeNote.trim();
-  const noteOwner = changeNoteOwner(included, flow.picks, note);
+  const noteOwner = changeNoteOwner(included, flow.picks, note, flow.changeNoteSection);
   const sections = included.flatMap((section) => {
     const pick = flow.picks.find((row) => row.sectionId === section.id);
     if (pick === undefined) return [];
@@ -340,8 +340,10 @@ function changeNoteOwner(
   included: ReadonlyArray<{ id: string }>,
   picks: ReadonlyArray<{ sectionId: string; optionId: string; title: string }>,
   note: string,
+  explicitOwner: string,
 ): string {
   if (note === "") return "";
+  if (explicitOwner !== "") return explicitOwner;
   const revised = included.find((section) => {
     const pick = picks.find((row) => row.sectionId === section.id);
     if (pick === undefined) return false;

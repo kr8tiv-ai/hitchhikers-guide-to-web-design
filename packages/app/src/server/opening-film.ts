@@ -13,6 +13,7 @@ import {
   writeSectionStillPlan,
 } from "@hitchhiker/engine";
 import { deskImagineDeps } from "./desk-imagine.ts";
+import { liveFlowImagineAllowed } from "../flow/flow-imagine.ts";
 
 interface StillModule {
   resolveDeskProvider(
@@ -32,6 +33,8 @@ interface StillModule {
 }
 
 export async function generateOpeningFilm(projectDir: string): Promise<void> {
+  // A replay must never discover a real CLI or sign in to a browser for the final film.
+  if (!liveFlowImagineAllowed()) return;
   const facts = loadFacts(projectDir);
   const brief = readSiteBrief(projectDir) ?? "";
   const { resolved } = resolveProjectMedia(projectDir, facts.answers, brief);

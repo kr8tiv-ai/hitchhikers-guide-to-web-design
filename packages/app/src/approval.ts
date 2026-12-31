@@ -279,14 +279,14 @@ function renderLaunchCardBody(rawToken: string, confirmed: boolean, hosting: str
       ? "Cost for a preview on this computer: none. Cost for a host: your host plan."
       : `Cost for a preview on this computer: none. Cost for ${named.label}: ${named.cost}.`;
   const state = confirmed
-    ? `<p data-launch-state>The host is confirmed. Open the publish step to send the site.</p>`
-    : `<p data-launch-state>Nothing is sent until you confirm the host and approve the publish.</p>`;
+    ? `<p data-launch-state>The host is confirmed. Your site is still local.</p>`
+    : `<p data-launch-state>Choose where you plan to publish.</p>`;
   const openPreview = `<a class="hh-btn hh-btn--secondary" href="${preview}" data-open-preview>Open preview</a>`;
   const button = `<a class="hh-btn hh-btn--primary" href="/approve?publish=confirm" data-launch-yes data-publish-site>Publish site</a>`;
   return `<div class="hh-launch" data-launch-card role="region" aria-labelledby="launch-title">
       <h2 class="hh-title" id="launch-title">Publish</h2>
-      <p data-launch-happens>The quality check runs first. If it is clear, you confirm the host and approve the publish. A failed live check is explained in plain language, and the last working publish can go back up after another approval.</p>
-      <p data-journey>When the quality check is clear, a preview can open on this computer. Publishing waits until you confirm the host.</p>
+      <p data-launch-happens>Review the preview and run the quality check before publishing. This desk can save your hosting choice. It has no connected uploader.</p>
+      <p data-journey>Open the local preview and review the quality check before sending files to your host.</p>
       <p data-launch-host>${escapeHtml(hostLine)}</p>
       <p data-launch-cost>${escapeHtml(costLine)}</p>
       ${state}

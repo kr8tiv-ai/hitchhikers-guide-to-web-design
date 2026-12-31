@@ -8,7 +8,7 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSy
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { hiddenChildOptions } from "../hidden-child.ts";
-import { packagedModule, packagedPackage } from "../packaged-dir.ts";
+import { packagedModule } from "../packaged-dir.ts";
 import { GrokMissingError, resolveGrokCommand } from "../ai/grok-cli.ts";
 import { appendAiOutcome } from "../ai/think.ts";
 import {
@@ -55,6 +55,7 @@ import {
   chatSiteBuildActive,
   chatTurnCap,
   downscaleChatImage,
+  explicitChatNoChanges,
   finishChatSiteBuild,
   noteChatBuildProgress,
   noteChatPhotoProgress,
@@ -73,7 +74,7 @@ import { readFlowBuildJob, writeFlowBuildJob } from "./approved-build-inputs.ts"
 import { compsWaiting } from "../spec/comps.ts";
 import { installBlueprintBuildQueue } from "../spec/blueprint-export.ts";
 import { resolveSiteOutputDir, siteOutputReady } from "../spec/site-output.ts";
-import { readBlueprintCompareReport, runCompGate, type CompFixTurn, type CompGateDeps } from "../spec/comp-gate.ts";
+import { captureChatViews, readBlueprintCompareReport, runCompGate, type CompFixTurn, type CompGateDeps } from "../spec/comp-gate.ts";
 import {
   readSectionRepair,
   updateSectionRepair,
@@ -84,6 +85,7 @@ import {
   approvedRevisionDigest,
   outputDigest,
   readBuildRevision,
+  CHROMIUM_INSTALL,
   chromiumInstalled,
   writeBuildRevision,
 } from "../spec/build-revision.ts";
@@ -1837,12 +1839,6 @@ async function runChatQueue(projectDir: string, spawnFn: BuildSpawn): Promise<vo
     if (next === undefined) return;
     const plan = readChatBuildPlan(projectDir);
     const step = plan?.steps.find((row) => row.id === next.id);
-    if (step?.kind === "quality" && !(await chatQualityBrowserReady(projectDir))) {
-      await settleItem(projectDir, next.id, "passed", "", [], []);
-      const remaining = (await loadBuildQueue(projectDir))?.items.filter((item) => item.status !== "passed") ?? [];
-      if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
-      continue;
-    }
     if (step?.kind === "section") {
       const batch = [];
       for (const item of queued) {
@@ -1896,12 +1892,11 @@ async function runChatSectionBatch(projectDir: string, spawnFn: BuildSpawn, ids:
 async function runChatOneShot(projectDir: string, spawnFn: BuildSpawn, promptId: string): Promise<boolean> {
   const step = readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId);
   if (step?.kind === "quality") {
-    const shot = await renderChatQualityShot(projectDir);
-    if (shot === "") {
-      await settleItem(projectDir, promptId, "passed", "", [], []);
-      const remaining = (await loadBuildQueue(projectDir))?.items.filter((item) => item.status !== "passed") ?? [];
-      if (remaining.length === 0) finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
-      return true;
+    const reason = await prepareChatReview(projectDir);
+    if (reason !== "") {
+      await settleItem(projectDir, promptId, "failed", reason, [], []);
+      noteChatBuildStopped(projectDir, reason);
+      return false;
     }
   }
   const reply = await spawnChatOnce(projectDir, spawnFn, promptId);
@@ -1960,6 +1955,9 @@ function applyChatReply(projectDir: string, promptId: string, stdout: string): {
       return { ok: false, reason: `${named} is missing.`, files };
     }
   }
+  if (files.length === 0 && step?.kind === "quality" && !explicitChatNoChanges(stdout)) {
+    return { ok: false, reason: "The review returned no usable result. Return the corrected files or an explicit empty files array.", files };
+  }
   if (files.length === 0 && (step?.files.length ?? 0) > 0 && step?.kind !== "quality") {
     return { ok: false, reason: "The step returned no files.", files };
   }
@@ -2000,9 +1998,8 @@ async function spawnChatOnce(
   let stdout = "";
   const effort = effortForPrompt(projectDir, promptId);
   const images = chatPromptImages(projectDir, promptId);
-  const qualityShot = path.join(projectDir, ".hitchhiker", "tmp", "quality-home.png");
-  if (readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId)?.kind === "quality" && existsSync(qualityShot)) {
-    images.push(qualityShot);
+  if (readChatBuildPlan(projectDir)?.steps.find((row) => row.id === promptId)?.kind === "quality") {
+    images.push(...chatReviewFiles(projectDir));
   }
   const stepTitle = chatBuildStepTitle(projectDir, promptId);
   noteChatBuildProgress(projectDir, promptId);
@@ -2052,56 +2049,32 @@ async function spawnChatOnce(
   return { halt: true };
 }
 
-async function chatQualityBrowserReady(projectDir: string): Promise<boolean> {
-  if (!chromiumInstalled(projectDir)) return false;
-  return (await loadPlaywright()) !== null;
+export const CHAT_REVIEW_UNAVAILABLE = "Preview built. Visual review could not run.";
+
+function chatReviewFiles(projectDir: string): [string, string] {
+  const dir = path.join(projectDir, ".hitchhiker", "qa");
+  return [path.join(dir, "chat-desktop.png"), path.join(dir, "chat-mobile.png")];
 }
 
-async function renderChatQualityShot(projectDir: string): Promise<string> {
-  const playwright = await loadPlaywright();
-  if (playwright === null) return "";
-  const dist = path.join(projectDir, "dist", "index.html");
-  if (!existsSync(dist)) {
-    try {
-      finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
-    } catch {
-      return "";
-    }
-  }
-  if (!existsSync(dist)) return "";
-  const dest = path.join(projectDir, ".hitchhiker", "tmp", "quality-home.png");
-  mkdirSync(path.dirname(dest), { recursive: true });
+async function prepareChatReview(projectDir: string): Promise<string> {
   try {
-    const browser = await playwright.chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      await page.goto(pathToFileURL(dist).href, { waitUntil: "load" });
-      await page.screenshot({ path: dest, fullPage: true });
-    } finally {
-      await browser.close();
+    finishChatSiteBuild(projectDir, isLiveBuildRunner(projectDir));
+  } catch (error) {
+    return error instanceof Error && error.message ? error.message : "The site build did not finish.";
+  }
+  try {
+    const files = chatReviewFiles(projectDir);
+    mkdirSync(path.dirname(files[0]), { recursive: true });
+    for (const file of files) rmSync(file, { force: true });
+    const deps = compGateDepsFor(projectDir);
+    if (!deps.shoot && !chromiumInstalled(projectDir)) {
+      return `${CHAT_REVIEW_UNAVAILABLE} Install Chromium with ${CHROMIUM_INSTALL} and retry.`;
     }
-  } catch {
+    await captureChatViews(projectDir, deps, files);
     return "";
+  } catch {
+    return `${CHAT_REVIEW_UNAVAILABLE} Check the preview and retry the desktop and phone screenshots.`;
   }
-  return existsSync(dest) ? dest : "";
-}
-
-async function loadPlaywright(): Promise<{
-  chromium: { launch: (options: { headless: boolean }) => Promise<{ newPage: (options: { viewport: { width: number; height: number } }) => Promise<{ goto: (url: string, options: { waitUntil: string }) => Promise<unknown>; screenshot: (options: { path: string; fullPage: boolean }) => Promise<unknown> }>; close: () => Promise<void> }> };
-} | null> {
-  const candidates = ["playwright", pathToFileURL(path.join(projectDirPlaywright(), "index.js")).href];
-  for (const spec of candidates) {
-    try {
-      return (await import(spec)) as never;
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
-
-function projectDirPlaywright(): string {
-  return path.join(packagedPackage("qa"), "node_modules", "playwright");
 }
 
 async function recoverBody(projectDir: string): Promise<void> {

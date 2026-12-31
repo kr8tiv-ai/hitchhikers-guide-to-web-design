@@ -708,6 +708,15 @@ async function runCli(
     throw new Error(`Grok CLI media generation timed out after ${timeoutMs}ms.${detail}`);
   }
   const heard = `${result.stderr}\n${result.stdout}`;
+  // A CLI reply can exit successfully with a quota notice and no media.
+  if (result.status !== 0 || !existsSync(dest) || statSync(dest).size === 0) {
+    if (/no auth credentials for cli-chat-proxy|not authenticated|not logged in|sign in to grok|run [`'"]?grok login/i.test(heard)) {
+      throw new ImagineHandsBack("Grok CLI is signed out. Run grok login in a terminal, then press Retry.");
+    }
+    if (/media generation credits are used up|used all your credits|out of (?:media |image )?credits|insufficient credits/i.test(heard)) {
+      throw new ImagineHandsBack("Grok media credits are used up. Wait for the quota to reset, then press Retry.");
+    }
+  }
   if (privacyBlocksVideo(heard)) {
     throw new Error(PRIVACY_VIDEO_MESSAGE);
   }

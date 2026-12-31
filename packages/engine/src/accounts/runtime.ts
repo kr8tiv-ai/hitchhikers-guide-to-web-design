@@ -31,10 +31,11 @@ function setControls(ready) {
 }
 
 function headers(auth) {
-  const token = auth && session ? session.access_token : config.anonKey;
+  const anonToken = config.anonKey.startsWith("sb_publishable_") ? null : config.anonKey;
+  const token = auth && session ? session.access_token : anonToken;
   return {
     apikey: config.anonKey,
-    Authorization: "Bearer " + token,
+    ...(token === null ? {} : { Authorization: "Bearer " + token }),
     "Content-Type": "application/json",
   };
 }
@@ -81,11 +82,31 @@ async function mediaFor(listingId) {
   return Array.isArray(rows) ? rows : [];
 }
 
+async function signedMediaUrl(path) {
+  const endpoint = "/storage/v1/object/sign/listing-media/" + storagePath(path);
+  const reply = await api(endpoint, {
+    method: "POST",
+    headers: headers(false),
+    body: JSON.stringify({ expiresIn: 300 }),
+  });
+  const signed = reply?.signedURL;
+  if (typeof signed !== "string" || !signed.includes("?token=")) throw new Error("Media link unavailable.");
+  // Use the known, encoded object path even when a file name contains # or spaces.
+  return config.url + endpoint + signed.slice(signed.lastIndexOf("?token="));
+}
+
+let detailRequest = 0;
 async function showDetail(row) {
   if (!detail) return;
-  const media = await mediaFor(row.id).catch(() => []);
+  const request = ++detailRequest;
+  const media = await mediaFor(row.id);
   const photo = media.find((item) => String(item.kind || "").startsWith("image/"));
-  const src = photo ? config.url + "/storage/v1/object/public/listing-media/" + storagePath(photo.path) : "";
+  const selected = media.filter((item) => item === photo || item.kind === "video/mp4" || item.kind === "video/webm");
+  const urls = new Map(await Promise.all(selected.map(async (item) => [
+    item.path, await signedMediaUrl(item.path).catch(() => ""),
+  ])));
+  if (request !== detailRequest) return;
+  const src = photo ? urls.get(photo.path) : "";
   detail.hidden = false;
   detail.replaceChildren();
   const title = document.createElement("h2");
@@ -96,6 +117,11 @@ async function showDetail(row) {
   body.setAttribute("data-listing-body", "");
   body.textContent = row.body || "";
   detail.append(title, place, body);
+  if (selected.some((item) => !urls.get(item.path))) {
+    const warning = document.createElement("p");
+    warning.textContent = "Some media could not load. Reopen this listing to try again.";
+    detail.append(warning);
+  }
   if (src !== "") {
     const image = document.createElement("img");
     image.setAttribute("data-listing-photo", "");
@@ -105,13 +131,14 @@ async function showDetail(row) {
   }
   for (const item of media) {
     if (item.kind !== "video/mp4" && item.kind !== "video/webm") continue;
+    if (!urls.get(item.path)) continue;
     const video = document.createElement("video");
     video.setAttribute("data-listing-video", "");
     video.setAttribute("aria-label", row.title);
     video.controls = true;
     video.playsInline = true;
     video.preload = "metadata";
-    video.src = config.url + "/storage/v1/object/public/listing-media/" + storagePath(item.path);
+    video.src = urls.get(item.path);
     detail.append(video);
   }
 }
@@ -138,10 +165,12 @@ async function browse(filter) {
       const edit = document.createElement("button");
       edit.type = "button";
       edit.textContent = "Edit listing";
+      edit.setAttribute("data-owner-action", "");
       edit.addEventListener("click", () => editListing(row));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Remove listing";
+      remove.setAttribute("data-owner-action", "");
       remove.addEventListener("click", async () => {
         remove.disabled = true;
         try {
@@ -326,16 +355,17 @@ setControls(false);
 if (!config.live || !config.url || !config.anonKey) {
   say(NOT_LIVE);
 } else {
-  say("Sign-in is ready. " + LIMIT);
+  say("Sign in to manage your listings. " + LIMIT);
   setControls(true);
   bindRecovery();
   bind("[data-sign-up]", async (data) => {
-    await api("/auth/v1/signup", {
+    const created = await api("/auth/v1/signup", {
       method: "POST",
       headers: headers(false),
       body: JSON.stringify({ email: String(data.get("email") || ""), password: String(data.get("password") || "") }),
     });
-    say("Account created. Sign in to add a listing.");
+    const confirm = !created?.access_token && (created?.confirmation_sent_at || created?.user?.confirmation_sent_at);
+    say(confirm ? "Check your email to confirm your account before signing in." : "Account created. Sign in to add a listing.");
   });
   bind("[data-sign-in]", async (data) => {
     session = await api("/auth/v1/token?grant_type=password", {
@@ -347,9 +377,17 @@ if (!config.live || !config.url || !config.anonKey) {
     await browse("");
   });
   const signOut = document.querySelector("[data-sign-out]");
-  if (signOut) signOut.addEventListener("click", () => {
+  if (signOut) signOut.addEventListener("click", async () => {
+    const auth = session ? headers(true) : null;
     session = null;
+    for (const action of document.querySelectorAll("[data-owner-action]")) action.remove();
     say("Signed out.");
+    if (!auth) return;
+    try {
+      await api("/auth/v1/logout?scope=local", { method: "POST", headers: auth });
+    } catch {
+      if (!session) say("Signed out on this page. The service could not confirm sign-out.");
+    }
   });
   bind("[data-reset]", async (data) => {
     const returnTo = location.origin + location.pathname;

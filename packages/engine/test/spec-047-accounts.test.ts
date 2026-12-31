@@ -28,6 +28,16 @@ test("the generated schema binds writes to the parent owner and keys retries per
   assert.match(LISTINGS_SCHEMA_SQL, /create unique index .* on listing_media \(listing_id, path\)/);
 });
 
+test("listing storage keeps drafts private on initial setup and schema upgrades", () => {
+  assert.match(LISTINGS_SCHEMA_SQL, /'listing-media', 'listing-media', false/);
+  assert.match(LISTINGS_SCHEMA_SQL, /on conflict \(id\) do update set public = false/);
+  const policy = LISTINGS_SCHEMA_SQL.split("create policy listing_media_public_objects on storage.objects")[1]?.split(";")[0] ?? "";
+  assert.match(policy, /l\.published = true and m\.path = storage\.objects\.name/);
+  assert.match(policy, /l\.id = m\.listing_id and l\.owner = m\.owner/);
+  assert.match(policy, /m\.owner::text = .*\[1\]/);
+  assert.match(policy, /m\.listing_id::text = .*\[2\]/);
+});
+
 test("fake backend covers sign-in, listing ownership, and upload limits", () => {
   const backend = new FakeAccountsBackend(true);
   backend.signUp("ana@example.test", "one-secret");

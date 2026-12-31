@@ -3,7 +3,7 @@
  * Imagine and Grok stay off.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -90,6 +90,7 @@ test("approvedRendererBlock includes the saved logo, font sample, section picks,
           built: false,
           stale: [],
           changeNote: CHANGE_NOTE,
+          changeNoteSection: "menu",
           generation: 1,
           chosenTransition: "gentle-fade",
           imagineError: "",
@@ -108,6 +109,8 @@ test("approvedRendererBlock includes the saved logo, font sample, section picks,
     assert.match(inputs.sections.find((section) => section.id === "opening")?.description ?? "", /wide opening picture/);
     assert.match(inputs.sections.find((section) => section.id === "menu")?.description ?? "", /calm list/);
     assert.equal(inputs.changeNote, CHANGE_NOTE);
+    assert.match(inputs.sections.find((section) => section.id === "menu")?.description ?? "", /Change requested: Make the welcome line shorter/);
+    assert.doesNotMatch(inputs.sections.find((section) => section.id === "opening")?.description ?? "", /Change requested/);
     assert.equal(inputs.transitions[0]?.clip, clipRel);
 
     const block = approvedRendererBlock(dir);
@@ -119,6 +122,15 @@ test("approvedRendererBlock includes the saved logo, font sample, section picks,
     assert.match(block, /calm list/);
     assert.match(block, /Make the welcome line shorter/);
     assert.match(block, new RegExp(clipRel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+
+    const flowPath = path.join(dir, ".hitchhiker", "section-design.json");
+    const flow = JSON.parse(readFileSync(flowPath, "utf8")) as { sections: Array<{ id: string }>; changeNoteSection: string };
+    flow.sections = flow.sections.filter((section) => section.id !== "menu");
+    flow.changeNoteSection = "menu";
+    writeFileSync(flowPath, `${JSON.stringify(flow, null, 2)}\n`);
+    const removedOwner = compileApprovedBuildInputs(dir);
+    assert.ok(removedOwner.sections.every((section) => !section.description.includes("Change requested")));
+
   } finally {
     removeTempDir(dir);
   }
