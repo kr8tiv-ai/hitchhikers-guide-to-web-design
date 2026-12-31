@@ -4,11 +4,11 @@
  * if the opening subject is dropped, or if the film is only a standalone page.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { finishBuiltSiteWithFilm, setOpeningFilmGenerator } from "../src/spec/built-site.ts";
+import { finishBuiltSiteWithFilm, markSiteNeedsRebuild, setOpeningFilmGenerator, siteNeedsRebuild } from "../src/spec/built-site.ts";
 import { writeSectionStillPlan } from "../src/spec/section-stills.ts";
 import { mediaPlanFromAnswers, resolveMedia, resolveProjectMedia } from "../src/spec/media-plan.ts";
 import { homepagePath, writeScrollFilm } from "../src/spec/scroll-film.ts";
@@ -142,6 +142,40 @@ test("concurrent finishers share each project's opening film and allow retry aft
     assert.equal(await finishBuiltSiteWithFilm(dir), true);
     assert.match(readFileSync(path.join(dir, "dist", "index.html"), "utf8"), /data-scroll-film/);
     assert.equal(calls.length, 3);
+  } finally {
+    setOpeningFilmGenerator(null);
+    removeTempDir(dir);
+  }
+});
+
+test("only a successful full build finish clears the rebuild mark, including a joined finish", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-043-rebuild-mark-"));
+  try {
+    mkdirSync(path.join(dir, "dist"), { recursive: true });
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(dir, "dist", "index.html"), "<html><body>Home</body></html>");
+    mkdirSync(path.join(dir, ".hitchhiker", "assets", "generated"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "interview.json"), JSON.stringify({ answers: [
+      { id: "Q-22", value: "Make videos with Grok Imagine", status: "ANSWERED" },
+    ] }));
+    setOpeningFilmGenerator(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      writeFileSync(path.join(dir, ".hitchhiker", "assets", "generated", "hero-film.mp4"), "generated film");
+    });
+
+    markSiteNeedsRebuild(dir);
+    await finishBuiltSiteWithFilm(dir);
+    assert.equal(siteNeedsRebuild(dir).needed, true);
+
+    markSiteNeedsRebuild(dir);
+    const generated = path.join(dir, ".hitchhiker", "assets", "generated", "hero-film.mp4");
+    unlinkSync(generated);
+    setOpeningFilmGenerator(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      writeFileSync(generated, "generated film");
+    });
+    await Promise.all([finishBuiltSiteWithFilm(dir), finishBuiltSiteWithFilm(dir, true)]);
+    assert.equal(siteNeedsRebuild(dir).needed, false);
   } finally {
     setOpeningFilmGenerator(null);
     removeTempDir(dir);

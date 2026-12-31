@@ -27,6 +27,8 @@ import {
   setFlowImagineProvider,
 } from "../src/flow/flow-imagine.ts";
 import { removeTempDir } from "./remove-temp.ts";
+import { generateOpeningFilm } from "../src/server/opening-film.ts";
+import { setDeskDrawSpawn } from "../src/server/desk-imagine.ts";
 
 const ANSWERS = [
   { id: "Q-01", value: "Northwind Bakery" },
@@ -36,6 +38,29 @@ const ANSWERS = [
   { id: "Q-10", value: "A menu and online orders" },
   { id: "Q-15", value: "Warm and plain" },
 ];
+
+test("a replay never submits an opening film through the desk CLI", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-replay-film-"));
+  let submissions = 0;
+  try {
+    const answers = [...ANSWERS, { id: "Q-22", value: "Make videos with Grok Imagine" },
+      { id: "Q-22a", value: "Opening film of fresh bread" }];
+    mkdirSync(path.join(dir, ".hitchhiker"), { recursive: true });
+    writeFileSync(path.join(dir, ".hitchhiker", "interview.json"), JSON.stringify({
+      version: 1, answers: answers.map((answer) => ({ ...answer, status: "ANSWERED" })),
+    }));
+    setDeskDrawSpawn(dir, async () => {
+      submissions++;
+      throw new Error("Unexpected provider call");
+    });
+    await generateOpeningFilm(dir);
+    assert.equal(submissions, 0);
+    assert.equal(liveFlowImagineAllowed({ HH_PLAYWRIGHT: "1" }), false);
+  } finally {
+    setDeskDrawSpawn(dir, null);
+    removeTempDir(dir);
+  }
+});
 
 test("section suggestions follow the business and Imagine draws each choice", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-imagine-flow-"));

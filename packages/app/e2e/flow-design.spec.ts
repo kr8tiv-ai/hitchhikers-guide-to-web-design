@@ -111,7 +111,7 @@ test("taste, logo ideas, section choice, designs, and transitions are visible", 
     await page.getByRole("button", { name: "Design the opening section" }).click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
     await expect(page.locator(".hh-design img")).toHaveCount(4, { timeout: 30_000 });
-    await expect(page.getByText("Click any part of a design to change it.")).toBeVisible();
+    await expect(page.getByText("Open Edit this design and describe the variation you want.")).toBeVisible();
     await page.getByRole("button", { name: "Pick" }).first().click();
     await expect(page.locator("#hh-sections")).toHaveAttribute("data-phase", "design");
     for (let step = 0; step < 12; step += 1) {

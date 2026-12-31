@@ -29,6 +29,9 @@ import {
   setChatImagineDeps,
   setChatImagineProvider,
   setChatMediaRunner,
+  setChromiumProbe,
+  setCompGateDeps,
+  retrySiteBuild,
   setProjectBuildRunner,
   siteBuildSettled,
   startChatSiteBuild,
@@ -38,7 +41,7 @@ import {
   type BuildSpawn,
 } from "../src/index.ts";
 import { contrastRatio } from "../src/brand/kit-from-interview.ts";
-import { finishChatSiteBuild } from "../src/guide/chat-site-build.ts";
+import { explicitChatNoChanges, finishChatSiteBuild } from "../src/guide/chat-site-build.ts";
 import { chatSectionVideoRel } from "../src/guide/chat-section-media.ts";
 import { designDriftFindings } from "../src/spec/design-drift.ts";
 import { removeTempDir } from "./remove-temp.ts";
@@ -358,8 +361,76 @@ function chatReply(files: Array<{ path: string; content: string }>): { pid: numb
   return { pid: 424242, done: Promise.resolve({ code: 0, stdout: JSON.stringify({ files }), stderr: "", errorCode: null }) };
 }
 
-test("chat runner passes post-step checks when fonts are stacks and skips legacy drift", async () => {
+test("only an explicit no-change result counts as an empty visual review", () => {
+  assert.equal(explicitChatNoChanges(""), false);
+  assert.equal(explicitChatNoChanges("Files were not returned"), false);
+  assert.equal(explicitChatNoChanges(JSON.stringify({ files: [{}] })), false);
+  assert.equal(explicitChatNoChanges(JSON.stringify({ structured_output: { files: [] } })), true);
+});
+
+function offlineReview(dir: string, views: string[] = []): void {
+  setCompGateDeps(dir, {
+    preview: async () => ({ url: "http://127.0.0.1:1234/", port: 1234, close: async () => {} }),
+    shoot: async ({ view, out, viewport }) => {
+      views.push(view);
+      writeFileSync(out, PNG);
+      return viewport;
+    },
+  });
+}
+
+test("a missing browser stops only the visual review and retry captures both views", async () => {
   const dir = project();
+  const calls: string[] = [];
+  const views: string[] = [];
+  setProjectBuildRunner(dir, (req) => {
+    calls.push(req.promptId);
+    return chatReply(filesForPrompt(req.promptId));
+  });
+  setChromiumProbe(() => false, dir);
+  try {
+    await prepareSiteBuild(dir, BRIEF);
+    const quality = readChatBuildPlan(dir)?.steps.find((step) => step.kind === "quality");
+    assert.ok(quality);
+    await ensureSiteBuild(dir);
+    await siteBuildSettled(dir);
+    assert.equal(readBuildRun(dir)?.status, "failed");
+    assert.match(readBuildRun(dir)?.reason ?? "", /Visual review could not run.*Chromium/);
+    assert.equal(existsSync(path.join(dir, "dist", "index.html")), true);
+    const queue = await loadQueue(dir);
+    assert.equal(queue?.items.find((item) => item.id === quality.id)?.status, "failed");
+    assert.ok(queue?.items.filter((item) => item.id !== quality.id).every((item) => item.status === "passed"));
+    assert.equal(calls.includes(quality.id), false);
+    const count = calls.length;
+    let closed = false;
+    setCompGateDeps(dir, {
+      preview: async () => ({ url: "http://127.0.0.1:1234/", port: 1234, close: async () => { closed = true; } }),
+      shoot: async () => { throw new Error("no capture"); },
+    });
+    await retrySiteBuild(dir, quality.id);
+    await siteBuildSettled(dir);
+    assert.equal(closed, true);
+    assert.equal(readBuildRun(dir)?.status, "failed");
+    assert.match(readBuildRun(dir)?.reason ?? "", /desktop and phone screenshots/);
+    assert.equal(calls.length, count);
+    offlineReview(dir, views);
+    await retrySiteBuild(dir, quality.id);
+    await siteBuildSettled(dir);
+    assert.deepEqual(views, ["desktop", "mobile"]);
+    assert.deepEqual(calls.slice(count), [quality.id]);
+    assert.equal(readBuildRun(dir)?.status, "passed");
+  } finally {
+    setChromiumProbe(null, dir);
+    setCompGateDeps(dir, null);
+    clearProjectBuildRunner(dir);
+    removeTempDir(dir);
+  }
+});
+
+test("chat runner passes post-step checks when fonts are stacks and skips legacy drift", async (t) => {
+  const dir = project();
+  offlineReview(dir);
+  t.after(() => setCompGateDeps(dir, null));
   const prompts: string[] = [];
   const spawn: BuildSpawn = (request) => {
     const promptFile = request.args[request.args.indexOf("--prompt-file") + 1] ?? "";
@@ -393,8 +464,10 @@ test("chat runner passes post-step checks when fonts are stacks and skips legacy
   }
 });
 
-test("a missing section file is sent back once for a corrected file", async () => {
+test("a missing section file is sent back once for a corrected file", async (t) => {
   const dir = project();
+  offlineReview(dir);
+  t.after(() => setCompGateDeps(dir, null));
   const seen: string[] = [];
   let corrections = 0;
   const spawn: BuildSpawn = (request) => {
@@ -619,8 +692,10 @@ function chatSpawn(): BuildSpawn {
   return (request) => chatReply(filesForPrompt(request.promptId));
 }
 
-test("chat build starts from a bakery project with no DESIGN.md and finishes the queue", async () => {
+test("chat build starts from a bakery project with no DESIGN.md and finishes the queue", async (t) => {
   const dir = bakeryProject();
+  offlineReview(dir);
+  t.after(() => setCompGateDeps(dir, null));
   try {
     assert.equal(existsSync(path.join(dir, "DESIGN.md")), false);
     const blocked = await startChatSiteBuild(dir);
@@ -790,8 +865,10 @@ test("chat close ignores install artifacts, accepts token fonts, and dedupes fin
   }
 });
 
-test("desk start generates section photos before the first model step", async () => {
+test("desk start generates section photos before the first model step", async (t) => {
   const dir = bakeryProject();
+  offlineReview(dir);
+  t.after(() => setCompGateDeps(dir, null));
   const calls: string[] = [];
   const modelPrompts: string[] = [];
   let photosReadyAtFirstStep = false;

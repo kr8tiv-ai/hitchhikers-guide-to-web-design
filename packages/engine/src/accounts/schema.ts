@@ -64,13 +64,21 @@ grant select on table listing_media to anon, authenticated;
 grant select, insert, update, delete on table listing_media to authenticated;
 
 insert into storage.buckets (id, name, public)
-values ('listing-media', 'listing-media', true)
-on conflict (id) do nothing;
+values ('listing-media', 'listing-media', false)
+on conflict (id) do update set public = false;
 
 drop policy if exists listing_media_public_objects on storage.objects;
 drop policy if exists listing_media_owner_objects on storage.objects;
 create policy listing_media_public_objects on storage.objects
-  for select using (bucket_id = 'listing-media');
+  for select using (
+    bucket_id = 'listing-media' and exists (
+      select 1 from public.listing_media m
+      join public.listings l on l.id = m.listing_id and l.owner = m.owner
+      where l.published = true and m.path = storage.objects.name
+        and m.owner::text = (storage.foldername(storage.objects.name))[1]
+        and m.listing_id::text = (storage.foldername(storage.objects.name))[2]
+    )
+  );
 
 create policy listing_media_owner_objects on storage.objects
   for all to authenticated using (bucket_id = 'listing-media' and auth.uid()::text = (storage.foldername(name))[1])

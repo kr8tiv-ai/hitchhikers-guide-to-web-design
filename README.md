@@ -247,7 +247,11 @@ Hard quality gates, an anti-slop audit, and a jury of three Awwwards-style judge
 ### 6. So Long and Thanks for All the Fish: the launch
 > *Your site leaves the nest. We wave a small, sentimental towel.*
 
-Deploys to Hostinger, Vercel, Netlify or Cloudflare with your explicit go-ahead, and writes a `DEPLOY.md` with the manual steps too. Then it runs post-deploy checks on the live site, puts together a launch kit (OG images, launch posts in your brand voice, an announcement email), writes a handoff doc, and leaves you a ranked list of post-launch upgrades for when you're ready for round two.
+**Publishing from the desk.** Open **Publish site** to save a hosting choice or download a preview ZIP. The desk keeps the site local. The ZIP contains the built output, so check its contents and set up any server functionality separately before uploading to your host. Hostinger, Vercel, Netlify and Cloudflare deployments require a connected client in the deploy package. A saved hosting choice does not authorize an upload.
+
+**Chat visual review.** After the site builds, the reviewer receives a desktop and phone capture of the served homepage. If capture fails, the review stops with a retry option. The local preview remains available. Review other routes separately before launch.
+
+**Existing Supabase listings sites.** The generated schema now makes the dedicated `listing-media` bucket private, including on reapplication. Deploy the matching generated listings runtime with the schema change. Old public links will stop working. The new page requests five-minute signed links for published media. Test draft visibility and published playback on a staging project before updating an existing site. Saving credentials alone does not verify the backend.
 
 Before any of that, you can look at the built pages on this computer. The preview picks a free port, leaves the desk's port alone, and writes a zip of those pages under `.hitchhiker/deploy/`. No account, no keychain, and nothing leaves the machine. A site that still needs a server to answer each visit is told so, in plain language, instead of being pretended into a folder of pages. The details are in [Look before you publish](#look-before-you-publish).
 

@@ -123,6 +123,13 @@ function photosOnly(projectDir: string): boolean {
 }
 
 export function chatSectionVideoRel(projectDir: string, sectionId: string): string {
+  const choice = readSectionMedia(projectDir)[sectionId];
+  if (choice !== undefined) {
+    if (choice.kind !== "video") return "";
+    const ext = path.extname(choice.file).toLowerCase() || ".mp4";
+    const rel = `${CHAT_SECTION_PHOTO_DIR}/${sectionId}-bg${ext}`;
+    return !photosOnly(projectDir) && existsSync(path.join(projectDir, rel)) ? rel : "";
+  }
   for (const ext of VIDEO_EXTS) {
     const rel = `${CHAT_SECTION_PHOTO_DIR}/${sectionId}-bg${ext}`;
     if (existsSync(path.join(projectDir, rel))) return photosOnly(projectDir) ? "" : rel;

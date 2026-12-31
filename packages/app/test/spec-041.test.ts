@@ -229,6 +229,22 @@ test("a built site shows the preview actions and Publish site leads to a host co
     assert.match(landed.body, /confirm/i);
     assert.match(landed.body, /host/i);
     assert.equal(landed.body.includes("Yes recorded. Nothing has been sent."), false);
+    assert.match(landed.body, /Download preview ZIP/);
+    const submit = (action: string) => raw(handle.port, "POST", "/approve",
+      { "content-type": "application/x-www-form-urlencoded" },
+      `csrf=${tokenFrom(landed.body)}&action=${action}&confirmHost=yes`);
+    const choice = await submit("publish");
+    assert.match(choice.body, /Your site is still local\. Nothing was sent/);
+    writeFileSync(path.join(dir, ".hitchhiker", "private.txt"), "private-project-marker");
+    const download = await submit("download-site");
+    assert.equal(download.status, 200);
+    assert.ok(download.body.startsWith("PK"));
+    assert.match(download.body, /index\.html/);
+    assert.match(download.body, /Farmland/);
+    assert.doesNotMatch(download.body, /private-project-marker|launch-yes/);
+    const { markSiteNeedsRebuild } = await import("@hitchhiker/engine");
+    markSiteNeedsRebuild(dir);
+    assert.equal((await submit("download-site")).status, 409);
   });
 });
 

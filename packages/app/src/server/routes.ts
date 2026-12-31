@@ -88,11 +88,10 @@ import {
   siteOutputReady,
   readFlowBuildJob,
   writeApprovedBuildInputs,
-  finishBuiltSiteWithFilm,
+  finishBuiltSite,
   markSiteNeedsRebuild,
   siteNeedsRebuild,
   accountsNeeded,
-  assertAccountsReady,
   backendConnected,
   readBackendConnection,
   writeBackendConnection,
@@ -269,7 +268,7 @@ import { renderFriendly, splitPublicError } from "../friendly.ts";
 import { renderReplayControl, renderTour } from "../tour.ts";
 import { renderElevatePickCards, type ElevatePickModel } from "../brand/approve-cards.ts";
 import { renderLaunchCard } from "../approval.ts";
-import { attemptConfirmedPublish } from "./publish-site.ts";
+import { downloadBuiltSite } from "./publish-site.ts";
 import { renderBackendConnectForm } from "../accounts/connect-form.ts";
 import { dressBrandKit, loadBrandKit, postBrandDecision, renderBrandKitError } from "./brand-desk.ts";
 import { postDirectionChoice, renderDirectionPicker } from "./direction-desk.ts";
@@ -2716,12 +2715,28 @@ async function handleApproveForm(
     if (action === "connect-backend") {
       try {
         writeBackendConnection(projectDir, backendUrl, backendKey);
-        if (siteOutputReady(projectDir)) await finishBuiltSiteWithFilm(projectDir);
-        await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "The database and sign-in service are connected."), projectDir, token, false);
+        // Saving credentials must never submit an opening-film request.
+        if (siteOutputReady(projectDir)) finishBuiltSite(projectDir);
+        await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, "Backend settings saved."), projectDir, token, false);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message.trim() : "The service did not connect.";
         await deliverHtml(req, res, 400, renderPublishPage(token, projectDir, message, message), projectDir, token, false);
       }
+      return;
+    }
+    if (action === "download-site") {
+      if (!chatSiteBuilt(projectDir) || siteNeedsRebuild(projectDir).needed) {
+        await deliverHtml(req, res, 409, renderPublishPage(token, projectDir, "Finish the current build before downloading the site."), projectDir, token, false);
+        return;
+      }
+      const zip = await downloadBuiltSite(projectDir);
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": 'attachment; filename="site-preview.zip"',
+        "content-length": zip.length,
+        "cache-control": "no-store",
+      });
+      res.end(zip);
       return;
     }
     if (action === "publish") {
@@ -2730,9 +2745,8 @@ async function handleApproveForm(
         await deliverHtml(req, res, 409, renderPublishPage(token, projectDir, "Confirm the host before publishing."), projectDir, token, false);
         return;
       }
-      // The phase table still sees the publish step. Nothing is sent until the host is confirmed.
-      await enterFlow(projectDir, "so-long", { publish: false, write: false });
-      const result = await publishConfirmedSite(projectDir);
+      // Host preference only. Do not start a deployment or a live accounts check.
+      const result = await saveHostingChoice(projectDir);
       await deliverHtml(req, res, 200, renderPublishPage(token, projectDir, result), projectDir, token, false);
       return;
     }
@@ -5419,10 +5433,10 @@ function renderPublishPage(token: string, projectDir: string, notice: string | n
     notice,
     token,
     title: "Publish site",
-    description: "Confirm the host and approve the publish.",
+    description: "Review your hosting choice and preview the built site.",
     current: "/approve",
     kicker: "Publish",
-    status: "Nothing is sent until you confirm the host.",
+    status: "Saving a host does not upload the site.",
     main: `${note}${renderPublishConfirm({ token, hostLine: lines.hostLine, costLine: lines.costLine, previewHref: lines.previewHref, backendHtml: publishBackendHtml(projectDir, token, backendError) })}`,
   });
 }
@@ -5437,14 +5451,9 @@ function publishBackendHtml(projectDir: string, token: string, error = ""): stri
   }
 }
 
-async function publishConfirmedSite(projectDir: string): Promise<string> {
+async function saveHostingChoice(projectDir: string): Promise<string> {
   if (!siteOutputReady(projectDir)) return "The site is not built yet. Nothing was sent.";
-  try {
-    await assertAccountsReady(projectDir);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message.trim() : "";
-    return message === "" ? "Sign-in is not live yet. Connect the database and sign-in service before publish." : message;
-  }
+  if (siteNeedsRebuild(projectDir).needed) return "Rebuild the site to include your latest changes. Nothing was sent.";
   const named = namedHostFromBrief(briefHostingText(projectDir));
   const file = path.join(projectDir, ".hitchhiker", "deploy", "launch-yes.json");
   await mkdir(path.dirname(file), { recursive: true });
@@ -5453,8 +5462,7 @@ async function publishConfirmedSite(projectDir: string): Promise<string> {
     file,
     `${JSON.stringify({ yes: true, host: recorded.host, cost: recorded.cost, previewCost: "none", confirmed: true }, null, 2)}\n`,
   );
-  const sent = await attemptConfirmedPublish(projectDir, named?.id ?? "hostinger");
-  return `The host is confirmed as ${named?.label ?? "Hostinger"}. ${sent}`;
+  return `The host is confirmed as ${named?.label ?? "Hostinger"}. Your site is still local. Nothing was sent.`;
 }
 
 function launchCard(token: string, projectDir: string): string {

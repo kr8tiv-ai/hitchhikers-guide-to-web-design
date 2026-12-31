@@ -653,7 +653,7 @@ function taskFor(
     return "Add the features named in the brief, with real copy and working controls. Keep the chosen section designs intact.";
   }
   if (step.kind === "quality") {
-    return "Compare the rendered page with the attached chosen designs. Return corrected section files only where the layout, color, type, spacing, or copy misses those designs.";
+    return "The final two images show the built homepage on desktop and phone, in that order. Compare both with the chosen designs. Return corrected section files where layout, color, type, spacing, or copy misses those designs. Return an empty files array only when both views match.";
   }
   return "Write the named files for this step.";
 }
@@ -1381,6 +1381,17 @@ function extractModelText(stdout: string): string {
   if (structured !== "") return structured;
   if (sawJson && streamed !== "") return streamed;
   return trimmed;
+}
+
+/** A blank response or a rejected write is never a review verdict. */
+export function explicitChatNoChanges(stdout: string): boolean {
+  try {
+    const reply: unknown = JSON.parse(extractModelText(stdout));
+    return typeof reply === "object" && reply !== null && "files" in reply &&
+      Array.isArray(reply.files) && reply.files.length === 0;
+  } catch {
+    return false;
+  }
 }
 
 function filesFromJson(text: string): Array<{ path: string; content: string }> {

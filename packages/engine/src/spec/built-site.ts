@@ -64,19 +64,21 @@ export function finishBuiltSite(projectDir: string): boolean {
   applyHomepageFilm(projectDir, facts.answers, brief);
   applyMotionStyle(projectDir, facts.answers, brief);
   linkListingsFromHome(projectDir);
-  clearSiteRebuildMark(projectDir);
   return true;
 }
 
 // A build and a backend connection can finish the same site concurrently.
 // Share the film request and the final write until both settle.
-export function finishBuiltSiteWithFilm(projectDir: string): Promise<boolean> {
+export async function finishBuiltSiteWithFilm(projectDir: string, successfulFullBuild = false): Promise<boolean> {
   const key = path.resolve(projectDir);
-  const pending = finishingSites.get(key);
-  if (pending !== undefined) return pending;
-  const job = finishWithOpeningFilm(projectDir).finally(() => finishingSites.delete(key));
-  finishingSites.set(key, job);
-  return job;
+  let job = finishingSites.get(key);
+  if (!job) {
+    job = finishWithOpeningFilm(projectDir).finally(() => finishingSites.delete(key));
+    finishingSites.set(key, job);
+  }
+  const finished = await job;
+  if (finished && successfulFullBuild) clearSiteRebuildMark(projectDir);
+  return finished;
 }
 
 async function finishWithOpeningFilm(projectDir: string): Promise<boolean> {

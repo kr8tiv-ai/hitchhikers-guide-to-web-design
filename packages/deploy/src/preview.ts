@@ -414,8 +414,8 @@ async function listenLoop(server: Server): Promise<number> {
  * Serve the built pages on this computer and write the zip handoff.
  * The returned close stops the page. The zip stays until the next preview.
  */
-/** Write the handoff zip after a candidate revision has passed QA. */
-export async function writePreviewZip(request: PreviewRequest): Promise<string> {
+/** Pack only the preview root. A local download must not overwrite the verified handoff. */
+export async function previewZipBytes(request: PreviewRequest): Promise<Buffer> {
   if (typeof request.projectDir !== "string" || request.projectDir.trim() === "") {
     throw new Error(OUTSIDE);
   }
@@ -426,7 +426,12 @@ export async function writePreviewZip(request: PreviewRequest): Promise<string> 
   const files = await collectPages(root);
   const front = files.find((file) => file.name.toLowerCase() === "index.html");
   if (front === undefined) throw new Error(NO_FRONT);
-  const zipBytes = packPreviewZip(files);
+  return packPreviewZip(files);
+}
+
+/** Write the handoff zip after a candidate revision has passed QA. */
+export async function writePreviewZip(request: PreviewRequest): Promise<string> {
+  const zipBytes = await previewZipBytes(request);
   const zipPath = previewZipPath(request.projectDir);
   const tempPath = `${zipPath}.tmp`;
   await mkdir(path.dirname(zipPath), { recursive: true });

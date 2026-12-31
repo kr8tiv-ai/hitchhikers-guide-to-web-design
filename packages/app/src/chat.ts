@@ -166,17 +166,23 @@ export function renderPublishConfirm(input: {
   backendHtml?: string;
 }): string {
   return `<section class="hh-publish" data-publish-confirm>
-      <h1>Confirm the host and publish</h1>
-      <p>Publishing sends the built site to the host you confirm. Nothing is sent until you approve this step.</p>
+      <h1>Confirm the host</h1>
+      <p>This saves your choice locally. No uploader is connected. Publish the built files through your host.</p>
       <p data-launch-host>${escapeHtml(input.hostLine)}</p>
       <p data-launch-cost>${escapeHtml(input.costLine)}</p>
       ${input.backendHtml ?? ""}
       <p><a href="${escapeHtml(input.previewHref)}">Open preview</a></p>
+      <form method="post" action="/approve" data-download-form>
+        <input type="hidden" name="csrf" value="${escapeHtml(input.token)}" />
+        <input type="hidden" name="action" value="download-site" />
+        <button class="hh-btn hh-btn--secondary" type="submit">Download preview ZIP</button>
+        <p>Contains the built files only. Review them before uploading. Server features may need separate setup.</p>
+      </form>
       <form method="post" action="/approve" data-publish-form>
         <input type="hidden" name="csrf" value="${escapeHtml(input.token)}" />
         <input type="hidden" name="action" value="publish" />
-        <label class="hh-publish__confirm"><input type="checkbox" name="confirmHost" value="yes" required /> I confirm this host and approve the publish.</label>
-        <button class="hh-btn hh-btn--primary" type="submit" data-publish-approve>Confirm the host and publish</button>
+        <label class="hh-publish__confirm"><input type="checkbox" name="confirmHost" value="yes" required /> I confirm this host for my site.</label>
+        <button class="hh-btn hh-btn--primary" type="submit" data-publish-approve>Save hosting choice</button>
       </form>
     </section>`;
 }

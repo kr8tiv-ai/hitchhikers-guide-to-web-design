@@ -100,6 +100,7 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     await expect(page.locator("[data-listings]")).toContainText("Hill farm north");
 
     await page.locator("[data-sign-out]").click();
+    await expect(page.locator("[data-owner-action]")).toHaveCount(0);
     await page.locator("[data-sign-in] input[name=email]").fill("farmer@example.test");
     await page.locator("[data-sign-in] input[name=password]").fill("one-secret");
     await page.locator("[data-sign-in] button").click();
@@ -110,7 +111,7 @@ test("marketplace save, retry, detail, ownership, and remove work on the listing
     await page.getByRole("button", { name: /Hill farm north/ }).click();
     await expect(page.locator("[data-listing-body]")).toHaveText("Goats and coffee.");
     await expect(page.locator("[data-listing-photo]")).toBeVisible();
-    await expect(page.locator("[data-listing-photo]")).toHaveAttribute("src", /\/farm%20%231\.jpg$/);
+    await expect(page.locator("[data-listing-photo]")).toHaveAttribute("src", /\/farm%20%231\.jpg\?token=fixture$/);
     expect(backend.uploads.has("user-1/listing-1/farm #1.jpg")).toBe(true);
 
     await page.locator("[data-sign-up] input[name=email]").fill("buyer@example.test");
@@ -206,7 +207,7 @@ test("a double submit and a lost upload confirmation leave one playable listing 
     const video = page.locator("[data-listing-detail] video[data-listing-video]");
     await expect(video).toBeVisible();
     await expect(video).toHaveJSProperty("controls", true);
-    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/public/listing-media/user-1/listing-1/tour%20%232.mp4`);
+    await expect(video).toHaveAttribute("src", `${origin}/storage/v1/object/sign/listing-media/user-1/listing-1/tour%20%232.mp4?token=fixture`);
     await expect(page.locator("[data-listing-photo]")).toHaveCount(0);
   } finally {
     site.close();
@@ -441,7 +442,22 @@ async function handle(
     return;
   }
   const storage = "/storage/v1/object/listing-media/";
-  const publicStorage = "/storage/v1/object/public/listing-media/";
+  const signedStorage = "/storage/v1/object/sign/listing-media/";
+  if (url.pathname === "/auth/v1/logout" && req.method === "POST") {
+    json(res, 200, {});
+    return;
+  }
+  if (url.pathname.startsWith(signedStorage) && req.method === "POST") {
+    const key = decodeURIComponent(url.pathname.slice(signedStorage.length));
+    const link = store.media.find((item) => item.path === key);
+    const published = link && store.listings.some((row) => row.id === link.listing_id && row.published);
+    if (!published || JSON.parse(body).expiresIn !== 300) {
+      json(res, 403, { message: "Attachment unavailable." });
+      return;
+    }
+    json(res, 200, { signedURL: url.pathname.slice("/storage/v1".length) + "?token=fixture" });
+    return;
+  }
   if (url.pathname === "/storage/v1/object/listing-media" && req.method === "DELETE") {
     const { prefixes } = JSON.parse(body) as { prefixes: string[] };
     store.state.deleteRequests.push(prefixes);
@@ -474,8 +490,8 @@ async function handle(
     json(res, 200, {});
     return;
   }
-  if (url.pathname.startsWith(publicStorage)) {
-    const file = store.state.uploads.get(decodeURIComponent(url.pathname.slice(publicStorage.length)));
+  if (url.pathname.startsWith(signedStorage) && url.searchParams.get("token") === "fixture") {
+    const file = store.state.uploads.get(decodeURIComponent(url.pathname.slice(signedStorage.length)));
     if (!file) {
       json(res, 404, { message: "Missing upload." });
       return;

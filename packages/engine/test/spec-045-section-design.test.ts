@@ -88,7 +88,7 @@ test("each section stores the picked option and each seam stores a transition", 
     assert.equal(previousDesign.options.length, 4);
     assert.ok(previousDesign.options.every(row => row.status === "ready"));
     assert.equal(previousDesign.options[0]?.id, state.picks.at(-1)?.optionId);
-    assert.match(clickToEditHint(), /Click any part/);
+    assert.match(clickToEditHint(), /Edit this design/);
   } finally {
     removeTempDir(dir);
   }
@@ -127,6 +127,33 @@ test("retrySectionImagine restores failed section options to loading", () => {
       retried.options.map((option) => option.prompt),
       prompts,
     );
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
+test("targeted section change revises D while preserving its design and A-C", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-section-045-targeted-change-"));
+  try {
+    startSectionChoice(dir, BAKERY, "Sunrise Bakery");
+    const designed = beginSectionDesign(dir, "Sunrise Bakery");
+    const selected = designed.options.find((option) => option.letter === "D");
+    assert.ok(selected);
+    const changed = askSectionChange(dir, "make the type larger", undefined, selected.id);
+    const revised = changed.options.find((option) => option.letter === "D");
+    assert.ok(revised);
+    assert.notEqual(revised.id, selected.id);
+    assert.match(revised.id, /-edit-/);
+    assert.equal(revised.imageRel, `.hitchhiker/section-design/${revised.id}.png`);
+    assert.equal(revised.letter, selected.letter);
+    assert.equal(revised.title, selected.title);
+    assert.equal(revised.caption, selected.caption);
+    assert.match(revised.prompt, /make the type larger/);
+    assert.equal(revised.prompt.startsWith(selected.prompt), true);
+    assert.equal(revised.status, "loading");
+    for (const letter of ["A", "B", "C"]) {
+      assert.deepEqual(changed.options.find((option) => option.letter === letter), designed.options.find((option) => option.letter === letter));
+    }
   } finally {
     removeTempDir(dir);
   }

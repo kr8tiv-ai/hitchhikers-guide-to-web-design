@@ -349,7 +349,7 @@ export function renderSectionView(
     const preview = siteReady ? `<p><a class="hh-btn hh-btn--primary" href="/site-preview/">Open the built site</a></p>` : "";
     return `<section id="hh-sections" data-phase="ready"${running ? ' data-build="running"' : ""}>
   <h1 class="hh-headline">Every chosen section has a design</h1>
-  <p>${escapeHtml(clickToEditHint())}</p>
+  <p>Review your choices. Go back to change a design.</p>
   <div class="hh-picked">${review}</div>
   ${building}
   ${error}
@@ -397,7 +397,7 @@ export function renderSectionView(
   return `<section id="hh-sections" data-phase="design" data-imagine="${pending ? "pending" : "ready"}">
   <p class="hh-kicker">Section ${progress.current} of ${progress.total} · ${escapeHtml(progress.title)}</p>
   <h1 class="hh-headline">Here are four designs for your ${escapeHtml(progress.title.toLowerCase())} section.</h1>
-  <p>Each one uses your logo, your taste and your photos. Pick one, or ask for changes.</p>
+  <p>These variations use your brief and style preferences. Pick one, or ask for changes.</p>
   ${changeNote}
   ${pending ? `<p class="hh-loading" data-imagine-loading>Drawing these designs with Grok Imagine.</p>` : ""}
   ${error}

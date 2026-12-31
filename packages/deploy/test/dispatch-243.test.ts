@@ -428,6 +428,21 @@ test("a server site on Netlify is still rejected when no client was injected", a
   }
 });
 
+test("a missing host is rejected before probing accounts on any supported host", async () => {
+  const dir = await makeProject(stack("astro"), {
+    "dist/index.html": "<title>Listings</title>",
+    ".hitchhiker/SITE-BRIEF.md": "Visitors sign up and add a listing.",
+  });
+  try {
+    for (const target of ["hostinger", "vercel", "netlify", "cloudflare"] as const) {
+      await assert.rejects(() => deploy(target, dir, { yes, clients: {} }), /not connected yet/);
+    }
+    await absent(path.join(dir, ".hitchhiker", "deploy", "DEPLOYS.md"));
+  } finally {
+    await removeTempDir(dir);
+  }
+});
+
 test("a missing connection is named and nothing is sent", async () => {
   const dir = await makeProject(stack("astro"), { "dist/index.html": "<title>Milliways</title>" });
   try {
