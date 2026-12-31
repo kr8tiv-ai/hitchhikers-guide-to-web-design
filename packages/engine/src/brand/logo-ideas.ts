@@ -111,13 +111,14 @@ export function useUploadedLogo(projectDir: string, fileName: string, bytes?: Bu
 }
 
 export function savedLogoFile(projectDir: string): string | null {
+  // Changing formats leaves the previous file in the kit.
+  const fromAsset = logoFileFromAssetRecord(projectDir);
+  if (fromAsset !== null) return fromAsset;
   const brand = path.join(projectDir, ".hitchhiker", "brand");
   for (const name of ["logo.svg", "logo.png", "logo.jpg", "logo.jpeg", "logo.webp"]) {
     const file = path.join(brand, name);
     if (existsSync(file)) return file;
   }
-  const fromAsset = logoFileFromAssetRecord(projectDir);
-  if (fromAsset !== null) return fromAsset;
   const fromIntake = logoFileFromIntake(projectDir);
   if (fromIntake !== null) return fromIntake;
   return logoFileFromQuestionUploads(projectDir);
