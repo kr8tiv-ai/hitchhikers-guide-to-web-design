@@ -923,6 +923,36 @@ test("section photos share one browser profile even across independently resolve
   }
 });
 
+test("a blocked photo job waits for other CLI writes before offering Retry", async () => {
+  const dir = project();
+  let calls = 0;
+  let finished = 0;
+  setChatImagineDeps(dir, {
+    async spawn(request) {
+      const prompt = readFileSync(request.args[request.args.indexOf("--prompt-file") + 1]!, "utf8");
+      const file = /^Save the image bytes to (.+)$/m.exec(prompt)?.[1];
+      assert.ok(file);
+      if (++calls === 1) {
+        return { status: 1, stderr: "No auth credentials for cli-chat-proxy", stdout: "", timedOut: false, errorCode: null };
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      writeFileSync(file, PNG);
+      finished += 1;
+      return { status: 0, stderr: "", stdout: "", timedOut: false, errorCode: null };
+    },
+  });
+  try {
+    await assert.rejects(prepareChatSectionMedia(dir, { generate: true }), /grok login/);
+    assert.equal(calls, 5);
+    assert.equal(finished, 4);
+    await prepareChatSectionMedia(dir, { generate: true });
+    assert.equal(calls, 6, "Retry generates only the one missing photo");
+  } finally {
+    setChatImagineDeps(dir, null);
+    removeTempDir(dir);
+  }
+});
+
 test("a blocked Imagine account stops photo retries and preserves the recovery message", async () => {
   const dir = bakeryProject();
   let attempts = 0;

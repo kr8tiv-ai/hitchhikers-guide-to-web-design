@@ -199,8 +199,11 @@ export async function prepareChatSectionMedia(
     }
     return;
   }
-  const results = await Promise.all(jobs.map(generate));
-  if (results.some((ok) => !ok)) throw new Error(CHAT_PHOTO_FAIL);
+  // Retry reads the photo manifest. Let every in-flight writer finish first.
+  const results = await Promise.allSettled(jobs.map(generate));
+  const blocked = results.find((result) => result.status === "rejected");
+  if (blocked) throw blocked.reason;
+  if (results.some((result) => result.status === "fulfilled" && !result.value)) throw new Error(CHAT_PHOTO_FAIL);
 }
 
 function missingPhotos(projectDir: string, section: ApprovedSectionInput): string[] {
