@@ -764,7 +764,6 @@ export async function createDeskApp(opts: {
         notice,
         () => preflight,
         holding,
-        grokConnection,
         connectionSnapshot,
       );
     },
@@ -1250,6 +1249,10 @@ async function handlePost(
     const snap = await grokConnection.snapshot();
     const guided = isGuidedSampleProject(liveProjectDir(req, projectDir));
     if (interviewBlocked(pathname, snap, guided) || connectionPostBlocked(pathname, snap, guided)) {
+      if (pathname === "/approve" && !holding) {
+        await handleApproveForm(req, res, token, projectDir, guideThink, reloadInterview, "download-only");
+        return;
+      }
       if (pathname.startsWith("/api/")) {
         sendJson(req, res, 409, { error: GROK_BLOCK_MESSAGE });
         return;
@@ -2555,6 +2558,7 @@ async function handleApproveForm(
   projectDir: string,
   guideThink: GuideThink,
   reloadInterview: () => Promise<void>,
+  access: "full" | "download-only" = "full",
 ): Promise<void> {
   if (contentLengthExceeds(req.headers["content-length"], JSON_LIMIT)) {
     sendJson(req, res, 413, { error: "That request is too large." });
@@ -2704,6 +2708,11 @@ async function handleApproveForm(
     backendUrl = params.get("url") ?? "";
     backendKey = params.get("anonKey") ?? "";
     momentIds = params.getAll("moment");
+  }
+  if (access === "download-only" && action !== "download-site") {
+    res.writeHead(303, { location: "/" });
+    res.end();
+    return;
   }
   try {
     if (action === "launch") {
@@ -3433,7 +3442,6 @@ async function handleGet(
   notice: string | null = null,
   getPreflight: () => DeskPreflight | null = () => null,
   holding = false,
-  grokConnection: GrokConnectionRuntime | null = null,
   connectionSnapshot: () => Promise<GrokConnectionSnapshot | null> = async () => null,
 ): Promise<void> {
   if (pathname === "/src/splash/hold" || pathname === "/src/splash/release") {
@@ -3468,10 +3476,7 @@ async function handleGet(
     return;
   }
   if (pathname === "/api/grok/status" || pathname === "/api/grok/recheck-status") {
-    const snap =
-      pathname === "/api/grok/recheck-status" && grokConnection !== null
-        ? await grokConnection.recheck()
-        : await connectionSnapshot();
+    const snap = await connectionSnapshot();
     const guidedSample = isGuidedSampleProject(liveProjectDir(req, projectDir));
     sendJson(
       req,
@@ -3523,7 +3528,11 @@ async function handleGet(
         req,
         res,
         200,
-        renderConnectionPage({ token, snapshot: snap, notice, holding }),
+        renderConnectionPage({
+          token, snapshot: snap, notice, holding,
+          localPreview: !holding && siteOutputReady(projectDir),
+          localDownload: !holding && chatSiteBuilt(projectDir) && !siteNeedsRebuild(projectDir).needed,
+        }),
         projectDir,
         token,
         false,
@@ -7284,7 +7293,7 @@ async function handleGrokConnectionPost(
     sendJson(req, res, 500, { error: "The guide could not start the official Grok sign-in." });
     return;
   }
-  sendJson(req, res, 200, await grokConnection.snapshot());
+  sendJson(req, res, 200, await grokConnection.recheck());
 }
 
 function sendJson(

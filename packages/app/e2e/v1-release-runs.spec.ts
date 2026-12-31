@@ -207,12 +207,12 @@ test("run 3 interrupt, reconnect, photos, retry, and a failed listing upload kee
     await page.locator("[data-backend-form] input[name=url]").fill(`http://127.0.0.1:${backendPort}`);
     await page.locator("[data-backend-form] input[name=anonKey]").fill("public-anon-key");
     await page.locator("[data-backend-form] input[name=anonKey]").fill("service_role_secret");
-    await page.getByRole("button", { name: "Connect the service" }).click();
+    await page.locator("[data-backend-form]").getByRole("button", { name: "Save settings" }).click();
     await expect(page.locator("[data-backend-error]")).toBeVisible();
     await page.locator("[data-backend-form] input[name=url]").fill(`http://127.0.0.1:${backendPort}`);
     await page.locator("[data-backend-form] input[name=anonKey]").fill("public-anon-key");
-    await page.getByRole("button", { name: "Connect the service" }).click();
-    await expect(page.locator("[data-backend-connect]")).toContainText("connected");
+    await page.locator("[data-backend-form]").getByRole("button", { name: "Save settings" }).click();
+    await expect(page.locator("[data-backend-connect]")).toContainText("Settings saved. Sign-in, database access and uploads have not been verified.");
     await expect(page.locator("body")).not.toContainText("Sign-in is not live yet");
     const listings = readFileSync(path.join(projectDir, "dist", "listings.html"), "utf8");
     expect(listings).toMatch(/hh-listings/);
@@ -723,6 +723,10 @@ async function handleMock(
     if (body.published !== undefined) row.published = body.published;
     if (body.title !== undefined) row.title = body.title;
     send(200, [row]);
+    return;
+  }
+  if (url.pathname.startsWith("/storage/v1/object/sign/listing-media/") && req.method === "POST") {
+    send(200, { signedURL: url.pathname.slice("/storage/v1".length) + "?token=fixture" });
     return;
   }
   if (url.pathname.startsWith("/storage/v1/object/") && req.method === "POST") {

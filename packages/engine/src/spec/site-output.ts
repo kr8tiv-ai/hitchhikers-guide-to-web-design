@@ -4,7 +4,7 @@
  * A configured output directory wins when it stays inside the project.
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 export interface SiteOutputDir {
@@ -37,6 +37,13 @@ export function readStackPick(projectDir: string): string {
   return "astro";
 }
 
+/** Paths reserved for local configuration must never become public assets. */
+export function isPrivateSitePath(relative: string): boolean {
+  return relative.split(/[\\/]/).some((part) =>
+    /^(?:\.env(?:\..*)?|\.git|\.hitchhiker|\.grok|\.npmrc|\.netrc|\.ssh|\.git-credentials|hh\.config\.json)$/i.test(part)
+  );
+}
+
 function configuredOutput(projectDir: string): string | null {
   for (const rel of CONFIG_RELS) {
     try {
@@ -47,7 +54,7 @@ function configuredOutput(projectDir: string): string | null {
       const value = typeof raw.outputDir === "string" ? raw.outputDir : raw.build?.outputDir;
       if (typeof value !== "string" || value.trim() === "") continue;
       const cleaned = value.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+$/, "");
-      if (cleaned === "" || cleaned.includes("..") || path.isAbsolute(cleaned)) continue;
+      if (cleaned === "" || cleaned === "." || isPrivateSitePath(cleaned) || cleaned.includes("..") || path.isAbsolute(cleaned)) continue;
       return cleaned;
     } catch {
       // Try the next config file.
@@ -135,11 +142,16 @@ export function sitePreviewFile(projectDir: string, rel: string): { type: string
   const abs = path.resolve(resolved.abs, safe);
   const root = path.resolve(resolved.abs);
   const relative = path.relative(root, abs);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  if (relative.startsWith("..") || path.isAbsolute(relative) || isPrivateSitePath(relative)) return null;
   try {
-    if (!statSync(abs).isFile()) return null;
+    const realRoot = realpathSync(root);
+    const realFile = realpathSync(abs);
+    const output = path.relative(realpathSync(projectDir), realRoot);
+    const file = path.relative(realRoot, realFile);
+    if ([output, file].some((part) => !part || part.startsWith("..") || path.isAbsolute(part) || isPrivateSitePath(part))) return null;
+    if (!statSync(realFile).isFile()) return null;
+    return { type: sitePreviewMime(abs), body: readFileSync(realFile), abs };
   } catch {
     return null;
   }
-  return { type: sitePreviewMime(abs), body: readFileSync(abs), abs };
 }

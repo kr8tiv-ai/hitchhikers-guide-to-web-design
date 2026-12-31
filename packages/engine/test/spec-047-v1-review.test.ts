@@ -40,6 +40,23 @@ test("no listings stays out of accounts scope and sign up brings accounts in", (
   assert.equal(managed.listedSubject.includes("land"), false);
 });
 
+test("a newsletter form needs no accounts backend, even when mentioned in the brief", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-newsletter-"));
+  try {
+    const answer = "A portfolio with a newsletter sign-up form.";
+    const rows = [{ id: "Q-10", value: answer }];
+    assert.equal(featuresWithAccounts(answer), answer);
+    const result = await checkAccountsPublish(dir, rows, "Sign up for our newsletter", undefined, async () => {
+      throw new Error("A static site should not contact a backend.");
+    });
+    assert.equal(result.needed, false);
+    assert.equal(result.ok, true);
+    assert.equal(accountsScopeFromAnswers([{ id: "Q-10", value: answer + " Members also log in." }]).needed, true);
+  } finally {
+    removeTempDir(dir);
+  }
+});
+
 test("saving a backend connection rewrites the listings page", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "hh-047-connect-"));
   try {

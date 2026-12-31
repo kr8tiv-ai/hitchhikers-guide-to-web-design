@@ -556,6 +556,16 @@ The critique, the research addendum, and the prompt package are written. The ind
 
 ## Requirements
 
+### Using the desk on your own computer
+
+The desk runs on loopback and saves project files on disk. You do not need Supabase, a hosting account or an API key for a static site. The offline sample works without Grok. To reopen an existing build, run `pnpm exec hh app --project <dir>` from the checkout. Even while signed out you can preview that project and download a ZIP of its completed, up-to-date site. Inspect the generated files before sharing them.
+
+For live design and generation, choose **Sign in to Grok** to use the official CLI login, or **Check connection** if you already signed in through the terminal. When the CLI has no sign-in status command, either action sends a short test from an empty temporary folder. It can use subscription credits. The desk remembers that result until it closes or you check again. Opening the page and polling status never send test prompts.
+
+Grok receives prompts and content used for generation, including selected references and screenshots used for review. Browser-based Imagine may also require a signed-in browser session. Visitor accounts and owner-managed listings on a generated site need a separate backend to go live. Only configure that service for a site that needs it. Saving a host choice in the desk keeps the site local. Use the preview ZIP for manual deployment.
+
+### Live builds
+
 - **A SuperGrok subscription.** Grok Build usage runs on your plan. The base workflow is that signed-in Grok CLI plus browser-operated Grok Imagine. Paid per-call xAI APIs stay opt-in.
 - **[Grok Build](https://x.ai) CLI** (`grok`), installed and logged in.
 - **Git**, and **Node.js**. Root `engines.node` is `>=22`. The quick start below uses Node >=22.18, which strips types without a flag. The `hh` bin also starts with `node --experimental-strip-types`. `packageManager` is `pnpm@10.32.1`.

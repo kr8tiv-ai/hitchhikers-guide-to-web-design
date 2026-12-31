@@ -54,6 +54,9 @@ test("a built folder is served with 200, a zip is written, and no call leaves th
     const nested = await request(session.port, "GET", "/about/");
     assert.equal(nested.status, 200);
     assert.match(nested.body, /About/);
+    assert.equal((await request(session.port, "GET", "/.env.local")).status, 404);
+    assert.equal((await request(session.port, "GET", "/assets/.hitchhiker/session.json")).status, 404);
+    assert.equal((await request(session.port, "GET", "/.well-known/security.txt")).status, 200);
     const missing = await request(session.port, "GET", "/missing.html");
     assert.equal(missing.status, 404);
     assert.equal(missing.body.includes("DO_NOT_LEAK"), false);
@@ -148,6 +151,11 @@ async function seed(dir: string): Promise<PreviewSession> {
   await writeFile(path.join(dir, "dist", "index.html"), "<title>Milliways</title>", "utf8");
   await writeFile(path.join(dir, "dist", "assets", "app.css"), "body{color:#111}", "utf8");
   await writeFile(path.join(dir, "dist", "about", "index.html"), "<title>About</title>", "utf8");
+  await mkdir(path.join(dir, "dist", "assets", ".hitchhiker"), { recursive: true });
+  await mkdir(path.join(dir, "dist", ".well-known"), { recursive: true });
+  await writeFile(path.join(dir, "dist", ".well-known", "security.txt"), "Public contact");
+  await writeFile(path.join(dir, "dist", ".env.local"), "DO_NOT_LEAK");
+  await writeFile(path.join(dir, "dist", "assets", ".hitchhiker", "session.json"), "DO_NOT_LEAK");
   await writeFile(path.join(dir, "secret.txt"), "DO_NOT_LEAK", "utf8");
   return openPreview({ projectDir: dir, outputDir: "dist" });
 }

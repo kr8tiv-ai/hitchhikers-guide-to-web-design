@@ -23,6 +23,10 @@ export interface AccountsScope {
 }
 
 const SIGN_IN = /\b(?:accounts?|sign[- ]?in|sign[- ]?up|log[- ]?in|password|create an account)\b/i;
+// Joining a mailing list does not require a visitor account. Strip just
+// those phrases so an explicit login elsewhere still counts.
+const MAILING_SIGNUP =
+  /\b(?:(?:newsletter|mailing list|email updates?)\s+sign[- ]?up|sign[- ]?up\s+(?:for|to)\s+(?:(?:our|the|a)\s+)?(?:newsletter|mailing list|(?:email )?updates?))\b/gi;
 const OWNER_LISTINGS =
   /\b(?:post(?:ing)? (?:their|a|own) (?:land|listing|property|item)|owner[- ]managed listings|manage (?:their|own) listings|add a listing|farmers? (?:can|to) (?:post|list)|listings? (?:with|and) accounts)\b/i;
 const LISTING_WORD = /\blistings?\b|\bcatalog\b/i;
@@ -38,9 +42,10 @@ export function accountsScopeFromAnswers(
   answers: ReadonlyArray<{ id: string; value?: string; text?: string }>,
 ): AccountsScope {
   const blob = answers.map((answer) => answer.value ?? answer.text ?? "").join("\n");
-  const noAccounts = NO_ACCOUNTS.test(blob);
+  const accountText = blob.replace(MAILING_SIGNUP, "");
+  const noAccounts = NO_ACCOUNTS.test(accountText);
   const noListings = NO_LISTINGS.test(blob);
-  const accounts = SIGN_IN.test(blob) && !noAccounts;
+  const accounts = SIGN_IN.test(accountText) && !noAccounts;
   const managedListings = !noListings && (OWNER_LISTINGS.test(blob) || (LISTING_WORD.test(blob) && accounts));
   const staticListings = !noListings && LISTING_WORD.test(blob) && !managedListings;
   const listings = managedListings || staticListings;

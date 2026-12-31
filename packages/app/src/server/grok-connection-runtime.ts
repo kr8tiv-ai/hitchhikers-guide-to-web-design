@@ -4,8 +4,11 @@
  * files, and never claims connected without a check.
  */
 
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { hiddenChildOptions, launchSpec, redact, spawnProbe } from "@hitchhiker/engine";
+import { classifyGrokFailure, hiddenChildOptions, launchSpec, redact, spawnProbe } from "@hitchhiker/engine";
 
 export const CONNECTED_LABEL = "Grok connected";
 export const NOT_CONNECTED_LABEL = "Grok not connected";
@@ -15,8 +18,6 @@ export const MISSING_CLI_SENTENCE = "The Grok tools are not installed on this co
 export const UNCONFIRMED_LINE = "The guide could not confirm the Grok connection.";
 export const TINY_PROMPT = "Reply with the single word ready.";
 
-const TINY_PASS_CACHE_MS = 5 * 60 * 1000;
-const TINY_FAIL_CACHE_MS = 20 * 1000;
 const TINY_TIMEOUT_MS = 120_000;
 
 export type GrokCliName = "found" | "missing";
@@ -58,13 +59,20 @@ export interface GrokConnectionOptions {
   runner?: GrokCliRunner;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
-  now?: () => number;
+}
+
+type TinyFailure = "signed-out" | "failed" | "billing" | "rate-limit";
+
+function checkMessage(reason: TinyFailure | null): string {
+  if (reason === "billing") return "Grok is out of credits. Use the offline sample or check again when credits are available.";
+  if (reason === "rate-limit") return "Grok has reached a usage limit. Wait before checking again.";
+  if (reason === null) return "Already signed in? Check your connection here.";
+  return UNCONFIRMED_LINE;
 }
 
 interface ProbeMemory {
   tinyPassed: boolean;
-  tinyAt: number;
-  tinyFail: "signed-out" | "failed" | null;
+  tinyFail: TinyFailure | null;
   wasConnected: boolean;
   loginRunning: boolean;
 }
@@ -88,10 +96,8 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
   const env = options.env ?? process.env;
   const runner = options.runner ?? productionRunner(env);
   const log = options.log ?? (() => undefined);
-  const now = options.now ?? (() => Date.now());
   const memory: ProbeMemory = {
     tinyPassed: false,
-    tinyAt: 0,
     tinyFail: null,
     wasConnected: false,
     loginRunning: false,
@@ -119,7 +125,6 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
     const version = await runner.run("grok", ["--version"]);
     if (!cliPresent(version)) {
       memory.tinyPassed = false;
-      memory.tinyAt = 0;
       memory.tinyFail = null;
       return missingSnapshot(memory.wasConnected);
     }
@@ -130,21 +135,24 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
       const status = await runner.run("grok", [flag]);
       const verdict = classifyAuthStatus(`${status.stdout}\n${status.stderr}`);
       log(safeConnectionLog("grok status check finished"));
-      if (verdict === "signed-in") {
+      if (status.status === 0 && verdict === "signed-in") {
         memory.wasConnected = true;
         return connectedSnapshot(memory.loginRunning);
       }
       memory.tinyPassed = false;
-      memory.tinyAt = 0;
       memory.tinyFail = null;
       if (verdict === "signed-out") return signedOutSnapshot(memory);
       return unconfirmedSnapshot(memory, "The status check did not say whether Grok is signed in.");
     }
-    const cached = cachedTinySnapshot(memory, now(), forceTiny);
-    if (cached !== null) return cached;
+    // GETs and background polls must never spend credits. Remember the last
+    // explicit check only for this desk process if there is no status flag.
+    if (!forceTiny) {
+      if (memory.tinyPassed) return connectedSnapshot(memory.loginRunning);
+      if (memory.tinyFail === "signed-out") return signedOutSnapshot(memory);
+      return unconfirmedSnapshot(memory, checkMessage(memory.tinyFail));
+    }
     const tiny = await runTinyRequest(runner, helpText);
     log(safeConnectionLog("grok tiny check finished"));
-    memory.tinyAt = now();
     if (tiny === "passed") {
       memory.tinyPassed = true;
       memory.tinyFail = null;
@@ -154,7 +162,7 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
     memory.tinyPassed = false;
     memory.tinyFail = tiny;
     if (tiny === "signed-out") return signedOutSnapshot(memory);
-    return unconfirmedSnapshot(memory, UNCONFIRMED_LINE);
+    return unconfirmedSnapshot(memory, checkMessage(tiny));
   };
 
   return {
@@ -162,41 +170,31 @@ export function createGrokConnectionRuntime(options: GrokConnectionOptions = {})
       return request(false);
     },
     recheck() {
-      memory.tinyAt = 0;
       return request(true);
     },
     async startLogin() {
+      if (memory.loginRunning) throw new Error("Sign-in is already in progress.");
       memory.loginRunning = true;
-      memory.tinyAt = 0;
+      memory.tinyPassed = false;
+      memory.tinyFail = null;
       try {
         await runner.startLogin();
       } finally {
         memory.loginRunning = false;
-        memory.tinyAt = 0;
       }
     },
   };
 }
 
-function cachedTinySnapshot(memory: ProbeMemory, at: number, forceTiny: boolean): GrokConnectionSnapshot | null {
-  if (forceTiny || memory.tinyAt === 0) return null;
-  const age = at - memory.tinyAt;
-  if (memory.tinyPassed && age < TINY_PASS_CACHE_MS) {
-    memory.wasConnected = true;
-    return connectedSnapshot(memory.loginRunning);
+function productionRunner(source: NodeJS.ProcessEnv): GrokCliRunner {
+  const env = { ...source };
+  for (const key of Object.keys(env)) {
+    if (/^(XAI|GROK|OPENAI)_API_KEY$/i.test(key)) delete env[key];
   }
-  if (!memory.tinyPassed && memory.tinyFail !== null && age < TINY_FAIL_CACHE_MS) {
-    if (memory.tinyFail === "signed-out") return signedOutSnapshot(memory);
-    return unconfirmedSnapshot(memory, UNCONFIRMED_LINE);
-  }
-  return null;
-}
-
-function productionRunner(env: NodeJS.ProcessEnv): GrokCliRunner {
   return {
     run(command, args) {
       if (args.includes("-p") || args.includes("--print")) {
-        return spawnCapture(command, args, env, TINY_TIMEOUT_MS);
+        return isolatedCheck(command, args, env);
       }
       const result = spawnProbe(command, args, env);
       return {
@@ -207,9 +205,20 @@ function productionRunner(env: NodeJS.ProcessEnv): GrokCliRunner {
       };
     },
     startLogin() {
-      return spawnLogin(env);
+      const help = spawnProbe("grok", ["--help"], env);
+      const browser = flagsFromHelp(help.stdout + "\n" + help.stderr).has("--oauth");
+      return spawnLogin(env, browser);
     },
   };
+}
+
+async function isolatedCheck(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<GrokCliResult> {
+  const cwd = await mkdtemp(join(tmpdir(), "hh-check-"));
+  try {
+    return await spawnCapture(command, args, { ...env, PWD: cwd }, TINY_TIMEOUT_MS, cwd);
+  } finally {
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 function spawnCapture(
@@ -217,6 +226,7 @@ function spawnCapture(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  cwd: string,
 ): Promise<GrokCliResult> {
   return new Promise((resolve) => {
     const spec = launchSpec(command, args, env, process.platform);
@@ -225,6 +235,7 @@ function spawnCapture(
       spec.args,
       hiddenChildOptions({
         env,
+        cwd,
         windowsVerbatimArguments: spec.verbatim,
         stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"],
       }),
@@ -253,15 +264,15 @@ function spawnCapture(
     child.once("error", (error: NodeJS.ErrnoException) => {
       finish({ status: null, stdout: "", stderr: "", errorCode: error.code ?? "SPAWN" });
     });
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       finish({ status: code, stdout, stderr, errorCode: null });
     });
   });
 }
 
-function spawnLogin(env: NodeJS.ProcessEnv): Promise<void> {
+function spawnLogin(env: NodeJS.ProcessEnv, browser: boolean): Promise<void> {
   return new Promise((resolve, reject) => {
-    const spec = launchSpec("grok", ["login"], env, process.platform);
+    const spec = launchSpec("grok", browser ? ["login", "--oauth"] : ["login"], env, process.platform);
     const child = spawn(
       spec.file,
       spec.args,
@@ -274,8 +285,9 @@ function spawnLogin(env: NodeJS.ProcessEnv): Promise<void> {
     child.once("error", (error) => {
       reject(error);
     });
-    child.once("exit", () => {
-      resolve();
+    child.once("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error("Grok sign-in did not finish."));
     });
   });
 }
@@ -288,22 +300,26 @@ function cliPresent(result: GrokCliResult): boolean {
 async function runTinyRequest(
   runner: GrokCliRunner,
   helpText: string,
-): Promise<"passed" | "signed-out" | "failed"> {
+): Promise<"passed" | TinyFailure> {
   const args = tinyArgs(helpText);
   if (args === null) return "failed";
   const result = await runner.run("grok", args);
+  const { kind } = classifyGrokFailure(result);
+  if (kind !== "ordinary") return kind;
   const text = `${result.stdout}\n${result.stderr}`;
   if (classifyAuthStatus(text) === "signed-out" || /grok login|not signed in|sign in to grok/i.test(text)) {
     return "signed-out";
   }
-  if (result.status === 0 && result.stdout.trim() !== "") return "passed";
+  if (result.status === 0 && /^ready[.!]?$/i.test(result.stdout.trim())) return "passed";
   return "failed";
 }
 
 function tinyArgs(helpText: string): string[] | null {
   const flags = flagsFromHelp(helpText);
   const args: string[] = [];
-  if (flags.has("--no-auto-update")) args.push("--no-auto-update");
+  for (const flag of ["--no-auto-update", "--no-memory", "--no-subagents", "--disable-web-search", "--verbatim"]) {
+    if (flags.has(flag)) args.push(flag);
+  }
   if (flags.has("--no-alt-screen")) args.push("--no-alt-screen");
   if (flags.has("--max-turns")) args.push("--max-turns", "1");
   if (flags.has("-p")) {
@@ -337,7 +353,7 @@ function connectedSnapshot(loginRunning = false): GrokConnectionSnapshot {
     cliDetail: "Installed on this computer.",
     signIn: "done",
     check: "passed",
-    checkDetail: "Your subscription answered.",
+    checkDetail: "The Grok CLI confirmed the connection.",
     canInterview: true,
     loginRunning,
     missingCliSentence: null,

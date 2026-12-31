@@ -43,13 +43,6 @@ function live(document: ConnectDocument, text: string): void {
   if (node !== null) node.textContent = text;
 }
 
-async function refresh(): Promise<void> {
-  const response = await fetch("/api/grok/status");
-  if (!response.ok) return;
-  const snap = (await response.json()) as { canInterview?: boolean };
-  if (snap.canInterview === true) location.reload();
-}
-
 function wire(document: ConnectDocument): void {
   bindLoginButtons(document);
   const installButtons = document.querySelectorAll("[data-grok-install]");
@@ -109,38 +102,39 @@ async function runInstall(document: ConnectDocument): Promise<void> {
       if (chunk.done) break;
     }
   }
-  await post(document, "/api/grok/recheck", {});
   location.reload();
 }
 
-async function waitForConnection(document: ConnectDocument): Promise<void> {
-  for (let attempt = 0; attempt < 45; attempt += 1) {
-    const response = await fetch("/api/grok/recheck-status");
-    if (response.ok) {
-      const snap = (await response.json()) as { canInterview?: boolean };
-      if (snap.canInterview === true) {
-        if (document.querySelector("[data-grok-connect]") !== null) location.reload();
-        else await refresh();
-        return;
-      }
+const connectionButtons = "[data-grok-login], [data-grok-reconnect], [data-grok-check-now]";
+
+async function connect(document: ConnectDocument, checkOnly: boolean): Promise<void> {
+  const buttons = Array.from(document.querySelectorAll(connectionButtons));
+  for (const button of buttons) button.disabled = true;
+  live(document, checkOnly ? "Checking your Grok CLI session…" : "Finish signing in on the Grok page in your browser.");
+  try {
+    const response = await post(document, checkOnly ? "/api/grok/recheck" : "/api/grok/login", {});
+    const snap = (await response.json()) as { canInterview?: boolean; checkDetail?: string; error?: string };
+    if (response.ok && snap.canInterview === true) {
+      location.reload();
+      return;
     }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 2000);
-    });
+    live(document, snap.error ?? snap.checkDetail ?? "The guide could not confirm the Grok connection.");
+  } catch {
+    live(document, "Could not reach the desk. Reload and check the connection again.");
+  } finally {
+    for (const button of buttons) button.disabled = false;
   }
-  live(document, "The guide could not confirm the Grok connection.");
 }
 
 function bindLoginButtons(document: ConnectDocument): void {
-  const loginButtons = document.querySelectorAll("[data-grok-login], [data-grok-reconnect]");
+  const loginButtons = document.querySelectorAll(connectionButtons);
   for (let index = 0; index < loginButtons.length; index += 1) {
     const button = loginButtons[index];
     if (button === undefined || button.getAttribute("data-grok-bound") === "1") continue;
     button.setAttribute("data-grok-bound", "1");
     button.addEventListener?.("click", (event) => {
       event.preventDefault();
-      live(document, "A Grok page opens in your browser. Sign in there, the usual way.");
-      void post(document, "/api/grok/login", {}).then(() => waitForConnection(document));
+      void connect(document, button.getAttribute("data-grok-check-now") !== null);
     });
   }
 }
